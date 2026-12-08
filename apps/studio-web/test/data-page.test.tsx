@@ -2,8 +2,9 @@
 // workspace tables of the bricks that are on), then "System ledgers" with a lock; Up and Down move the selection (the
 // path) and the detail follows; the tabs Records, Fields and API are the search (a tab change pushes, a list move
 // replaces); the teaching empty states, loading, partial, review marks and the viewer's lock.
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DATA_COPY } from "../src/copy/data.ts";
 import { DEFAULT_VIEW, WALLET_LEDGER_ID, registerStudioNavigator } from "../src/navigation.ts";
 import { DataPage } from "../src/pages/data/index.tsx";
@@ -45,15 +46,30 @@ function signIn(role: "owner" | "viewer", state: BlueprintState | null, patch: P
 
 let navigations: Array<{ href: string; replace: boolean }> = [];
 let unregister: () => void = () => {};
+const fetchBefore = globalThis.fetch;
+
+// Story 10.8: Records reads through react-query; the page's tests give it a client, and requests wait unless a test answers them.
+function renderPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const page = () => (
+    <QueryClientProvider client={client}>
+      <DataPage />
+    </QueryClientProvider>
+  );
+  const rendered = render(page());
+  return { ...rendered, rerender: () => rendered.rerender(page()) };
+}
 
 beforeEach(() => {
   navigations = [];
   unregister = registerStudioNavigator((href, { replace }) => navigations.push({ href, replace: Boolean(replace) }));
+  globalThis.fetch = (() => new Promise(() => {})) as typeof fetch;
 });
 
 afterEach(() => {
   unregister();
   cleanup();
+  globalThis.fetch = fetchBefore;
 });
 
 const selection = () => useStudioStore.getState().selection;
@@ -62,14 +78,14 @@ const title = () => screen.getAllByRole("heading", { level: 1 }).map((h) => h.te
 describe("Data page (story 10.7)", () => {
   it("shows a skeleton at the list and detail layout while the project loads", () => {
     signIn("owner", null);
-    render(<DataPage />);
+    renderPage();
     expect(screen.getByTestId("view-data").getAttribute("data-state")).toBe("loading");
     expect(screen.getByRole("status", { name: DATA_COPY.loading })).toBeDefined();
   });
 
   it("lists your tables, then the bricks' tables, then System ledgers with a lock, and opens on the first table with a replace", () => {
     signIn("owner", blueprint(["multi-workspace", "dynamic-entities", "credit-wallet"], [invoices, orders]));
-    render(<DataPage />);
+    renderPage();
     const list = screen.getByTestId("data-table-list");
     const groups = within(list).getAllByRole("group");
     expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual([DATA_COPY.listLabel, DATA_COPY.ledgersGroup]);
@@ -93,7 +109,7 @@ describe("Data page (story 10.7)", () => {
 
   it("Up and Down move the selection (a replace) and the detail follows; a click adds a history entry", () => {
     signIn("owner", blueprint(["dynamic-entities"], [invoices, orders]), { selection: { kind: "entity", id: "invoices" } });
-    render(<DataPage />);
+    renderPage();
     const first = screen.getByTestId("entity-list-item-invoices");
     expect(first.getAttribute("aria-selected")).toBe("true");
     act(() => first.focus());
@@ -108,46 +124,59 @@ describe("Data page (story 10.7)", () => {
     expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/data/orders", replace: false });
   });
 
-  it("holding an arrow key loads the records only where the selection stops", () => {
-    vi.useFakeTimers();
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
-    const customers: EntityDefinition = { name: "customers", workspaceScoped: true, fields: [{ name: "email", type: "text" }] };
-    signIn("owner", blueprint(["dynamic-entities"], [invoices, orders, customers]), { selection: { kind: "entity", id: "invoices" } });
-    render(<DataPage />);
-    expect(screen.getByTestId("data-browser-view")).toBeDefined();
+  it("moving through the list gives each table its own Records tab, and aborts the records request of a table left behind", async () => {
+    const signals = new Map<string, AbortSignal>();
+    const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
+    const columns = [{ name: "id", type: "TEXT", notNull: true, primaryKey: true, readOnly: true }];
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://localhost");
+      if (url.pathname.endsWith("/data/workspaces")) return json({ ok: true, envName: "preview", workspaces: ["ws_1"] });
+      if (url.pathname.endsWith("/data/tables"))
+        return json({
+          ok: true,
+          envName: "preview",
+          readOnly: false,
+          tables: ["invoices", "orders"].map((name) => ({
+            name,
+            tableName: `ent_${name}`,
+            label: name,
+            category: "entity",
+            readOnly: false,
+            isLedger: false,
+            columns,
+          })),
+        });
+      const rows = /\/data\/tables\/([^/]+)\/rows$/.exec(url.pathname);
+      if (rows && init?.signal) signals.set(decodeURIComponent(rows[1]!), init.signal);
+      return new Promise(() => {});
+    }) as typeof fetch;
+    signIn("owner", blueprint(["dynamic-entities"], [invoices, orders]), { selection: { kind: "entity", id: "invoices" } });
+    renderPage();
+    expect(within(screen.getByTestId("data-tab-panel")).getByTestId("records-tab")).toBeDefined();
+    await waitFor(() => expect(signals.has("invoices")).toBe(true));
     act(() => screen.getByTestId("entity-list-item-invoices").focus());
     fireEvent.keyDown(screen.getByTestId("entity-list-item-invoices"), { key: "ArrowDown" });
-    act(() => {
-      vi.advanceTimersByTime(100);
-    });
-    fireEvent.keyDown(screen.getByTestId("entity-list-item-orders"), { key: "ArrowDown" });
-    expect(title()).toContain("customers");
-    // The browser waits for the selection to rest.
-    expect(screen.queryByTestId("data-browser-view")).toBeNull();
-    expect(within(screen.getByTestId("data-tab-panel")).getByRole("status", { name: DATA_COPY.loading })).toBeDefined();
-    act(() => {
-      vi.advanceTimersByTime(300);
-    });
-    expect(screen.getByTestId("data-browser-view")).toBeDefined();
+    expect(title()).toContain("orders");
+    await waitFor(() => expect(signals.has("orders")).toBe(true));
+    expect(signals.get("invoices")!.aborted).toBe(true);
+    expect(signals.get("orders")!.aborted).toBe(false);
   });
 
   it("has one h1: the open table's name, with Data as the list's heading; Data when no table is open", () => {
     signIn("owner", blueprint(["dynamic-entities"], [invoices]), { selection: { kind: "entity", id: "invoices" } });
-    render(<DataPage />);
+    renderPage();
     expect(title()).toEqual(["invoices"]);
     expect(within(screen.getByTestId("data-list-column")).getByRole("heading", { level: 2, name: DATA_COPY.title })).toBeDefined();
     cleanup();
     signIn("owner", blueprint(["dynamic-entities"], []));
-    render(<DataPage />);
+    renderPage();
     expect(title()).toEqual([DATA_COPY.title]);
   });
 
   it("a table that needs attention says why, as the row's description", () => {
     const broken: EntityDefinition = { name: "broken", workspaceScoped: true, fields: [{ name: "owner", type: "relation", relation: "people.id" }] };
     signIn("owner", blueprint(["dynamic-entities"], [invoices, broken]), { selection: { kind: "entity", id: "invoices" } });
-    render(<DataPage />);
+    renderPage();
     const row = screen.getByTestId("entity-list-item-broken");
     expect(screen.getByTestId("inline-issue-badge-broken")).toBeDefined();
     const describedBy = row.getAttribute("aria-describedby");
@@ -160,7 +189,7 @@ describe("Data page (story 10.7)", () => {
 
   it("a tab change adds a history entry and shows that tab: Fields mounts the schema designer, API points to Fields", () => {
     signIn("owner", blueprint(["dynamic-entities"], [invoices]), { selection: { kind: "entity", id: "invoices" } });
-    render(<DataPage />);
+    renderPage();
     expect(screen.getByTestId("data-tab-panel").getAttribute("data-tab")).toBe("records");
     fireEvent.click(screen.getByRole("tab", { name: /Fields/ }));
     expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/data/invoices?tab=fields", replace: false });
@@ -188,7 +217,7 @@ describe("Data page (story 10.7)", () => {
     );
     expect(useStudioStore.getState().view.dataTab).toBe("fields");
     expect(navigations.at(-1)?.href).toBe("/p/acme-saas/data/invoices?tab=fields");
-    render(<DataPage />);
+    renderPage();
     expect(screen.getByTestId("data-tab-panel").getAttribute("data-tab")).toBe("fields");
     expect((screen.getByTestId("field-name-input-0") as HTMLInputElement).value).toBe("title");
     expect(useStudioStore.getState().highlightedInspectorField).toBe("title");
@@ -196,7 +225,7 @@ describe("Data page (story 10.7)", () => {
 
   it("a brick's table says where it came from, and its Fields link to the brick on Bricks (In your app)", () => {
     signIn("owner", blueprint(["credit-wallet"], []), { selection: { kind: "entity", id: "credit_paid_marks" }, view: { ...DEFAULT_VIEW, dataTab: "fields" } });
-    render(<DataPage />);
+    renderPage();
     const brick = DEFAULT_CATALOG["credit-wallet"]!.ui!.displayName!;
     expect(screen.getByText(DATA_COPY.source.brick(brick))).toBeDefined();
     fireEvent.click(within(screen.getByTestId("data-fields-brick")).getByRole("button", { name: DATA_COPY.openBrick }));
@@ -210,7 +239,7 @@ describe("Data page (story 10.7)", () => {
       selection: { kind: "entity", id: "legacy_rows" },
       view: { ...DEFAULT_VIEW, dataTab: "api" },
     });
-    render(<DataPage />);
+    renderPage();
     expect(title()).toContain("legacy_rows");
     expect(screen.getByText(DATA_COPY.source.unknown)).toBeDefined();
     expect(screen.getByText(DATA_COPY.unknownFields)).toBeDefined();
@@ -218,7 +247,7 @@ describe("Data page (story 10.7)", () => {
 
   it("teaches when the data tables brick is off, and Turn on opens that brick in the Catalog", () => {
     signIn("owner", blueprint([], []));
-    render(<DataPage />);
+    renderPage();
     const empty = screen.getByTestId("data-empty-brick-off");
     expect(empty.textContent).toContain(DATA_COPY.brickOffTitle);
     fireEvent.click(within(empty).getByRole("button", { name: DATA_COPY.turnOn }));
@@ -228,12 +257,12 @@ describe("Data page (story 10.7)", () => {
 
   it("teaches when there are no tables yet, and New table opens the designer to create one (reset on a project switch)", () => {
     signIn("owner", blueprint(["dynamic-entities"], []));
-    const { rerender } = render(<DataPage />);
+    const { rerender } = renderPage();
     const empty = screen.getByTestId("data-empty-no-tables");
     fireEvent.click(within(empty).getByRole("button", { name: DATA_COPY.newTable }));
     expect(screen.getByTestId("entity-detail-panel-new")).toBeDefined();
     act(() => useStudioStore.setState({ activeProjectId: "beta-app" }));
-    rerender(<DataPage />);
+    rerender();
     expect(screen.queryByTestId("entity-detail-panel-new")).toBeNull();
     expect(screen.getByTestId("data-empty-no-tables")).toBeDefined();
     fireEvent.click(screen.getByTestId("data-new-table"));
@@ -249,7 +278,7 @@ describe("Data page (story 10.7)", () => {
       return { ok: true as const };
     };
     useStudioStore.setState({ commitOps: commitOps as never });
-    render(<DataPage />);
+    renderPage();
     fireEvent.click(screen.getByTestId("data-new-table"));
     fireEvent.change(screen.getByTestId("entity-name-input"), { target: { value: "orders" } });
     await act(async () => {
@@ -264,7 +293,7 @@ describe("Data page (story 10.7)", () => {
 
   it("a viewer sees the lock and the reason, no New table, and the empty state's action disabled with the reason", () => {
     signIn("viewer", blueprint(["dynamic-entities"], []));
-    render(<DataPage />);
+    renderPage();
     const lock = screen.getByTestId("data-read-only");
     expect(lock.textContent).toMatch(/Viewers can't change this project/);
     expect(screen.queryByTestId("data-new-table")).toBeNull();
@@ -274,7 +303,7 @@ describe("Data page (story 10.7)", () => {
 
   it("shows the rest and a callout when a brick that is on is missing from the catalog (partial)", () => {
     signIn("owner", blueprint(["dynamic-entities", "gone-brick"], [invoices]));
-    render(<DataPage />);
+    renderPage();
     expect(screen.getByTestId("data-partial").textContent).toContain(DATA_COPY.partialTitle(1));
     expect(screen.getByTestId("entity-list-item-invoices")).toBeDefined();
   });
@@ -293,7 +322,7 @@ describe("Data page (story 10.7)", () => {
         diff: { entities: { added: [audit], removed: [orders], updated: [{ name: "invoices" }] }, bricks: { added: [], removed: [], updated: [] } } as never,
       },
     });
-    render(<DataPage />);
+    renderPage();
     expect(screen.getByTestId("diff-badge-entity-added-audit_logs").textContent).toContain(DATA_COPY.review.added);
     expect(screen.getByTestId("diff-badge-entity-changed-invoices").textContent).toContain(DATA_COPY.review.changed);
     expect(screen.getByTestId("diff-badge-entity-removed-orders").textContent).toContain(DATA_COPY.review.removed);
@@ -301,7 +330,7 @@ describe("Data page (story 10.7)", () => {
 
   it("the wallet ledger from a link with no wallet or usage brick on teaches, and opens the credit wallet on Bricks", () => {
     signIn("owner", blueprint(["dynamic-entities"], [invoices]), { selection: { kind: "entity", id: WALLET_LEDGER_ID } });
-    render(<DataPage />);
+    renderPage();
     const empty = screen.getByTestId("data-empty-wallet-off");
     expect(screen.queryByRole("tab")).toBeNull();
     fireEvent.click(within(empty).getByRole("button", { name: DATA_COPY.openBrick }));
@@ -310,17 +339,11 @@ describe("Data page (story 10.7)", () => {
 
   it("the wallet ledger has no tabs and says it is read-only", () => {
     signIn("owner", blueprint(["credit-wallet"], []), { selection: { kind: "entity", id: WALLET_LEDGER_ID }, view: { ...DEFAULT_VIEW, dataTab: "fields" } });
-    // The legacy wallet ledger loads its data on mount; this test looks only at the page around it.
-    const fetchBefore = globalThis.fetch;
-    globalThis.fetch = (() => new Promise(() => {})) as typeof fetch;
-    try {
-      render(<DataPage />);
-      expect(title()).toContain(DATA_COPY.walletLedgerName);
-      expect(screen.getByText(DATA_COPY.source.walletLedger)).toBeDefined();
-      expect(screen.queryByRole("tab")).toBeNull();
-      expect(screen.getByTestId("wallet-ledger-view")).toBeDefined();
-    } finally {
-      globalThis.fetch = fetchBefore;
-    }
+    // The legacy wallet ledger loads its data on mount (the requests wait); this test looks only at the page around it.
+    renderPage();
+    expect(title()).toContain(DATA_COPY.walletLedgerName);
+    expect(screen.getByText(DATA_COPY.source.walletLedger)).toBeDefined();
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.getByTestId("wallet-ledger-view")).toBeDefined();
   });
 });

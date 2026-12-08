@@ -156,11 +156,12 @@ test("the top bar and the environment chip on the deployed Studio", async ({ pag
     await page.getByTestId(`environment-option-${picked}`).click();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-env", picked);
     await page.getByTestId("sidebar-item-data").click();
-    // The project's first data table (any name): its Records tab is the data browser.
+    // The project's first data table (any name): its Records tab has the environment well (story 10.8).
     await page.getByTestId("data-table-list").getByRole("group").first().getByRole("option").first().click();
-    await expect(page.getByTestId(`data-browser-env-${picked}`)).toHaveAttribute("aria-pressed", "true", { timeout: 30_000 });
+    await expect(page.getByTestId("records-env")).toHaveAttribute("data-env", picked, { timeout: 30_000 });
     await expect.poll(retrying(page, () => param(page, "env"))).toBe(picked);
-    await page.getByTestId("data-browser-env-preview").click();
+    await page.getByTestId("records-env").getByRole("combobox").click();
+    await page.getByRole("option", { name: "Preview" }).click();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-env", "preview");
     await expect.poll(retrying(page, () => param(page, "env"))).toBeNull();
   }
