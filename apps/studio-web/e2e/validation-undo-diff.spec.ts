@@ -85,8 +85,10 @@ test.describe("Inline Validation, Multi-Step Undo/Redo, Canvas Visual Diff & Con
     await saveStep(page);
 
     // Delete `noopNodeId` and wire `trigNodeId -> tplNodeId` so `tplNodeId` now has a broken pill reference to deleted `noopNodeId`
+    // Story 9.9: Delete Selected is the Delete key.
     await page.getByTestId(`canvas-node-${noopNodeId}`).click();
-    await page.getByTestId("delete-selected-button").click();
+    await page.keyboard.press("Delete");
+    await expect(page.getByTestId(`canvas-node-${noopNodeId}`)).toHaveCount(0);
 
     await wireSource.selectOption(`${trigNodeId}::out`);
     await wireTarget.selectOption(`${tplNodeId}::in`);

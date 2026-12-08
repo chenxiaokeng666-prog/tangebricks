@@ -14,6 +14,7 @@ import type { Status } from "./tag.tsx";
 // radio groups: one checked choice among several (the current project, org or environment). Story 7.14 adds a header:
 // who or what the menu is about (the account menu's name, email and role), plain text at the top that is not an item,
 // so the arrows skip it; the menu names it as its description, so a screen reader hears it when the menu opens.
+// Story 9.9 adds on/off items (`checked`): a menuitemcheckbox with a check when on.
 
 /** `data-*` attributes put on an item, for tests and for data a page reads back. */
 type DataAttributes = Record<`data-${string}`, string>;
@@ -35,6 +36,11 @@ export interface MenuAction {
   /** The item's `data-testid`. */
   testId?: string;
   data?: DataAttributes;
+  /**
+   * Story 9.9: an on/off setting ("Use pinned data"): the item is a menuitemcheckbox with aria-checked and a check when
+   * on; choosing it calls `onSelect` (which flips the setting) and closes the menu.
+   */
+  checked?: boolean;
 }
 
 interface MenuRadioOption {
@@ -116,8 +122,29 @@ function ItemText({
 }
 
 function Item({ item }: { item: MenuAction }) {
-  const { label, icon: IconComponent, kbd, onSelect, danger, disabledReason, description, status, testId, data } = item;
+  const { label, icon: IconComponent, kbd, onSelect, danger, disabledReason, description, status, testId, data, checked } = item;
   const reasonId = useId();
+  if (checked !== undefined) {
+    return (
+      <MenuPrimitive.CheckboxItem
+        {...data}
+        data-testid={testId}
+        checked={checked}
+        onCheckedChange={() => onSelect?.()}
+        closeOnClick
+        disabled={Boolean(disabledReason)}
+        aria-describedby={disabledReason ? reasonId : undefined}
+        className={ITEM_CLASS}
+      >
+        <span className="flex size-4 shrink-0 items-center justify-center">
+          <MenuPrimitive.CheckboxItemIndicator>
+            <CheckIcon size={16} aria-hidden="true" className="text-text-primary" />
+          </MenuPrimitive.CheckboxItemIndicator>
+        </span>
+        <ItemText label={label} description={description} status={status} disabledReason={disabledReason} reasonId={reasonId} />
+      </MenuPrimitive.CheckboxItem>
+    );
+  }
   return (
     <MenuPrimitive.Item
       {...data}

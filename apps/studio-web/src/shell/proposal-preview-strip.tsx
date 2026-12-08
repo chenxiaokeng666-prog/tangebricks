@@ -28,7 +28,7 @@ export function ProposalPreviewStrip({ onBack, onExit, ref }: ProposalPreviewStr
     >
       <p className="flex min-w-0 items-center gap-2 type-body text-text-secondary">
         <EyeIcon size={16} aria-hidden="true" className="shrink-0" />
-        <span>{PREVIEW_STRIP_TEXT}. Accept or reject it in Inbox.</span>
+        <span>{PREVIEW_STRIP_TEXT}. Accept or reject it in Inbox; nothing can be changed while it shows.</span>
       </p>
       <div className="flex items-center gap-2">
         <Button data-testid="proposal-back-to-inbox" size="dense" icon={ArrowLeftIcon} onClick={onBack}>

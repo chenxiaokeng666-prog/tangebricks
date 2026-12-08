@@ -23,3 +23,23 @@ export async function openUpgradeReviewFromMenu(): Promise<void> {
   await waitFor(() => expect(item.getAttribute("data-upgrade-kind")).toBeTruthy());
   await userEvent.setup().click(item);
 }
+
+/**
+ * Story 9.9: opens the Workflows header's More from the keyboard (jsdom's narrow window shows a selected step's
+ * inspector as a modal sheet, which takes pointer presses) and returns the menu.
+ */
+export async function openMore(): Promise<HTMLElement> {
+  const button = await screen.findByTestId("workflow-more-button");
+  button.focus();
+  await userEvent.setup().keyboard("{Enter}");
+  return screen.findByRole("menu");
+}
+
+/** Story 9.9: opens More and chooses the item with this test id. */
+export async function chooseMore(itemTestId: string): Promise<void> {
+  const menu = await openMore();
+  const item = menu.querySelector<HTMLElement>(`[data-testid="${itemTestId}"]`);
+  if (!item) throw new Error(`More has no item ${itemTestId}`);
+  await userEvent.setup().click(item);
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+}

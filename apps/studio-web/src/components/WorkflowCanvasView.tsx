@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useCan } from "../data/permissions.ts";
 import { sealNewSecret } from "../data/secrets.ts";
-import { REPLAY_COPY, STEP_PICKER_COPY, stepOutputLabel } from "../copy/workflows.ts";
+import { COMPARE_COPY, MORE_COPY, STEP_PICKER_COPY, stepOutputLabel } from "../copy/workflows.ts";
 import { describeError, errorText } from "../copy/errors.ts";
 import { paletteIndex, stepFace, stepIcon } from "../pages/workflows/step-face.ts";
 import {
@@ -28,7 +28,12 @@ import { Field } from "../ui/field.tsx";
 import { Input } from "../ui/input.tsx";
 import { Link } from "../ui/link.tsx";
 import type { StepNodeData, StepNodeType } from "../ui/canvas/step-node.tsx";
-import { replayLocked as replayLockedOf, useStudioStore } from "../store.ts";
+import { canvasLock, canvasLockReason, replayLocked as replayLockedOf, useStudioStore } from "../store.ts";
+import { CanvasActionsContext } from "../pages/workflows/canvas-actions.ts";
+import type { CanvasActions } from "../pages/workflows/canvas-actions.ts";
+import { outcomeProblem } from "../pages/workflows/more-outcome.ts";
+import type { CommitOutcome } from "../pages/workflows/more-outcome.ts";
+import { Tag } from "../ui/tag.tsx";
 import type { NodeLiveTelemetryState } from "../store.ts";
 import { StructuredLogsPanel } from "./StructuredLogsPanel.tsx";
 import {
@@ -287,7 +292,8 @@ export function createSynthetic200NodeBlueprint(): BlueprintState {
 
 interface UndoToastState {
   message: string;
-  inverseOps: Array<Record<string, unknown>>;
+  /** The revision the delete made: Undo replays its stored inverse while it is still the latest change to undo. */
+  revision: number;
 }
 
 interface InnerCanvasProps {
@@ -310,8 +316,13 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
   // Story 9.8 review: while the URL names a replayed run (loading, failed or shown) the canvas is read-only for real:
   // every guard below that stops a viewer stops a replay too (paste, Auto-Layout, wires, undo, Delete), and commitOps
   // refuses as well.
+  // Story 9.9 (owner decision 2026-12-08): comparing versions and previewing a suggested change are read-only too.
   const replayLocked = useStudioStore((s) => replayLockedOf(s));
-  const isViewer = viewerRole || replayLocked;
+  const lock = useStudioStore((s) => canvasLock(s));
+  const locked = lock !== null;
+  // Story 9.9 review: the page's one alert (under More), for keyboard changes the canvas refuses or that fail.
+  const setCanvasAlert = useStudioStore((s) => s.setCanvasAlert);
+  const isViewer = viewerRole || locked;
   const [canvasRef, canvasWidth] = useElementWidth<HTMLDivElement>();
   const catalog = useStudioStore((s) => s.catalog);
   const projectState = useStudioStore((s) => s.projectState);
@@ -324,11 +335,13 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
   const isMutating = useStudioStore((s) => s.isMutating);
   const currentRevision = useStudioStore((s) => s.currentRevision);
   const canvasVisualDiff = useStudioStore((s) => s.canvasVisualDiff);
-  const startCanvasVisualDiff = useStudioStore((s) => s.startCanvasVisualDiff);
   const clearCanvasVisualDiff = useStudioStore((s) => s.clearCanvasVisualDiff);
+  const activeProposalId = useStudioStore((s) => s.activeProposalId);
   const setNodeSearch = useStudioStore((s) => s.setWorkflowNodeSearch);
   const selectItem = useStudioStore((s) => s.selectItem);
   const commitOps = useStudioStore((s) => s.commitOps);
+  const undoLastBatch = useStudioStore((s) => s.undoLastBatch);
+  const lastUndoRevision = useStudioStore((s) => s.undoStack[s.undoStack.length - 1]?.revision ?? null);
   const nodeTelemetryByWorkflow = useStudioStore((s) => s.nodeTelemetryByWorkflow);
   const prefersReducedMotion = useStudioStore((s) => s.prefersReducedMotion);
   const clearWorkflowTelemetry = useStudioStore((s) => s.clearWorkflowTelemetry);
@@ -338,8 +351,6 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
   const setWorkflowDrawer = useStudioStore((s) => s.setWorkflowDrawer);
   const pinnedStepOutputs = useStudioStore((s) => s.pinnedStepOutputs);
   const pinnedOutputsByWorkflow = useStudioStore((s) => s.pinnedOutputsByWorkflow);
-  const usePinnedData = useStudioStore((s) => s.usePinnedData);
-  const setUsePinnedData = useStudioStore((s) => s.setUsePinnedData);
   const loadWorkflowPins = useStudioStore((s) => s.loadWorkflowPins);
 
   // The open drawer and its tab are the workflows page's `?drawer=` (story 7.8), mirrored in the store. Story 9.8: the
@@ -1203,9 +1214,15 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
     });
   };
 
-  const handleCopySelected = useCallback(() => {
-    const effectiveIds = selectedNodeIds.length > 0 ? selectedNodeIds : selection?.kind === "node" ? [selection.id] : [];
-    if (effectiveIds.length === 0) return;
+  const copyIds = useMemo(
+    () =>
+      (selectedNodeIds.length > 0 ? selectedNodeIds : selection?.kind === "node" ? [selection.id] : []).filter((id) => workflow.nodes.some((n) => n.id === id)),
+    [selectedNodeIds, selection, workflow.nodes],
+  );
+
+  const handleCopySelected = useCallback((): number => {
+    const effectiveIds = copyIds;
+    if (effectiveIds.length === 0) return 0;
 
     const copied: Array<{ node: WorkflowNode; position: { x: number; y: number } }> = [];
     for (const id of effectiveIds) {
@@ -1220,10 +1237,11 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
     if (copied.length > 0) {
       setClipboardNodes(copied);
     }
-  }, [selectedNodeIds, selection, workflow.nodes, positions]);
+    return copied.length;
+  }, [copyIds, workflow.nodes, positions]);
 
-  const handlePasteClipboard = useCallback(async () => {
-    if (isViewer || isMutating || clipboardNodes.length === 0) return;
+  const handlePasteClipboard = useCallback(async (): Promise<CommitOutcome | null> => {
+    if (isViewer || isMutating || clipboardNodes.length === 0) return null;
     const workflowHasTrigger = workflow.nodes.some((n) => isTriggerNodeType(n.type, catalog, projectState?.integrations));
     const stamp = Date.now();
     const ops: Array<Record<string, unknown>> = [];
@@ -1268,7 +1286,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
       newSelectedIds.push(candidateId);
     }
 
-    if (ops.length === 0) return;
+    if (ops.length === 0) return null;
 
     ops.push({
       opId: `paste-layout-${stamp}`,
@@ -1276,7 +1294,10 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
       metadata: { layout: nextLayout },
     });
 
-    const res = await commitOps(ops, `Paste ${newSelectedIds.length} node(s)`);
+    // Story 9.9: one revision, undone with one Ctrl+Z through its stored inverse; a stale base refreshes and is refused.
+    const res = await commitOps(ops, MORE_COPY.pasteSummary(newSelectedIds.length), { baseRevision: currentRevision, onStale: "refresh" });
+    // A stale base: the canvas now shows the latest workflow, and the paste is asked for again (Ctrl+V and More alike).
+    if (!res.ok && res.stale) return { ok: false, error: MORE_COPY.pasteStale };
     if (res.ok) {
       setSelectedNodeIds(newSelectedIds);
       if (newSelectedIds[0]) {
@@ -1287,7 +1308,8 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
         });
       }
     }
-  }, [isViewer, isMutating, clipboardNodes, workflow.nodes, workflow.id, catalog, layout, positions, commitOps, selectItem]);
+    return res.ok ? { ok: true } : res;
+  }, [isViewer, isMutating, clipboardNodes, workflow.nodes, workflow.id, catalog, layout, positions, commitOps, selectItem, currentRevision]);
 
   const handleDeleteSelected = useCallback(
     async (explicitNodeId?: string) => {
@@ -1305,12 +1327,8 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
 
       const stamp = Date.now();
       const forwardOps: Array<Record<string, unknown>> = [];
-      const restoreNodes: WorkflowNode[] = [];
-      const restoreEdgesMap = new Map<string, WorkflowEdge>();
-      const restoreLayout: Record<string, { x: number; y: number }> = {
-        ...layout,
-        ...positions,
-      };
+      const removedNodes: WorkflowNode[] = [];
+      let disconnected = 0;
 
       for (const edgeId of edgeIdsToDelete) {
         const existingEdge = workflow.edges.find((e) => e.id === edgeId);
@@ -1321,19 +1339,14 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
             workflowId: workflow.id,
             edgeId,
           });
-          restoreEdgesMap.set(existingEdge.id, structuredClone(existingEdge));
+          disconnected += 1;
         }
       }
 
       for (const nodeId of nodeIdsToDelete) {
         const existingNode = workflow.nodes.find((n) => n.id === nodeId);
         if (!existingNode) continue;
-        restoreNodes.push(structuredClone(existingNode));
-        for (const edge of workflow.edges) {
-          if (edge.source === nodeId || edge.target === nodeId) {
-            restoreEdgesMap.set(edge.id, structuredClone(edge));
-          }
-        }
+        removedNodes.push(existingNode);
         forwardOps.push({
           opId: `del-node-${nodeId}-${stamp}`,
           type: "remove_node",
@@ -1344,57 +1357,21 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
 
       if (forwardOps.length === 0) return;
 
-      const inverseOps: Array<Record<string, unknown>> = [];
-      for (const node of restoreNodes) {
-        inverseOps.push({
-          opId: `undo-add-node-${node.id}-${stamp}`,
-          type: "add_node",
-          workflowId: workflow.id,
-          node,
-        });
+      // Story 9.9 (AD-S2): the toast's Undo replays the inverse stored with this revision (the store's undo), so the
+      // canvas builds no inverse ops of its own.
+      const res = await commitOps(forwardOps, `Delete ${removedNodes.length} node(s), ${disconnected} edge(s)`);
+      if (!res.ok) {
+        setCanvasAlert(outcomeProblem(res));
+        return;
       }
-      const edgesToRestore = [...restoreEdgesMap.values()];
-      if (edgesToRestore.length > 0) {
-        inverseOps.push({
-          opId: `undo-connect-edges-${stamp}`,
-          type: "connect_edges",
-          workflowId: workflow.id,
-          edges: edgesToRestore,
-        });
-      }
-      if (restoreNodes.length > 0) {
-        inverseOps.push({
-          opId: `undo-layout-${stamp}`,
-          type: "set_metadata",
-          metadata: { layout: restoreLayout },
-        });
-      }
-
-      const res = await commitOps(forwardOps, `Delete ${restoreNodes.length} node(s), ${edgeIdsToDelete.length} edge(s)`);
-      if (res.ok) {
-        setSelectedNodeIds([]);
-        setSelectedEdgeIds([]);
-        setUndoToast({
-          message:
-            restoreNodes.length > 0 ? `Deleted ${restoreNodes.map((n) => n.label ?? n.id).join(", ")}` : `Disconnected ${edgeIdsToDelete.length} edge(s)`,
-          inverseOps,
-        });
-      }
+      setSelectedNodeIds([]);
+      setSelectedEdgeIds([]);
+      setUndoToast({
+        message: removedNodes.length > 0 ? `Deleted ${removedNodes.map((n) => n.label ?? n.id).join(", ")}` : `Disconnected ${disconnected} edge(s)`,
+        revision: res.revision,
+      });
     },
-    [
-      isViewer,
-      isMutating,
-      isReplayMode,
-      selectedNodeIds,
-      selectedEdgeIds,
-      selection,
-      layout,
-      positions,
-      workflow.edges,
-      workflow.nodes,
-      workflow.id,
-      commitOps,
-    ],
+    [isViewer, isMutating, isReplayMode, selectedNodeIds, selectedEdgeIds, selection, workflow.edges, workflow.nodes, workflow.id, commitOps, setCanvasAlert],
   );
 
   useEffect(() => {
@@ -1483,22 +1460,24 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
     }, 0);
   }, [connectMenuData]);
 
+  // The toast stays only while its delete is still the latest change to undo; after another change it would undo that.
+  const toastCurrent = undoToast !== null && undoToast.revision === lastUndoRevision;
   const handleUndoDelete = async () => {
-    if (!undoToast || isViewer || isMutating) return;
-    const ops = undoToast.inverseOps;
+    if (!undoToast || !toastCurrent || isViewer || isMutating) return;
     setUndoToast(null);
-    await commitOps(ops, "Undo canvas deletion");
+    const res = await undoLastBatch();
+    if (!res.ok) setCanvasAlert(outcomeProblem(res));
   };
 
-  const handleAutoLayout = async () => {
-    if (isViewer || isMutating) return;
+  const handleAutoLayout = async (): Promise<CommitOutcome | null> => {
+    if (isViewer || isMutating || workflow.nodes.length === 0) return null;
     const freshDagLayout = computeDeterministicDagLayout(workflow.nodes, workflow.edges);
     const mergedLayout = {
       ...layout,
       ...freshDagLayout,
     };
     localPositionsRef.current = freshDagLayout;
-    await commitOps(
+    const res = await commitOps(
       [
         {
           opId: `autolayout-${workflow.id}-${Date.now()}`,
@@ -1506,8 +1485,19 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
           metadata: { layout: mergedLayout },
         },
       ],
-      `Auto-layout workflow ${workflow.name}`,
+      MORE_COPY.autoLayoutSummary(workflow.name),
+      { baseRevision: currentRevision, onStale: "refresh" },
     );
+    return res.ok ? { ok: true } : res;
+  };
+
+  // Story 9.9: what the header's More menu uses (it is rendered over the canvas, inside this provider).
+  const canvasActions: CanvasActions = {
+    copyCount: copyIds.length,
+    clipboardCount: clipboardNodes.length,
+    copy: handleCopySelected,
+    paste: handlePasteClipboard,
+    autoLayout: handleAutoLayout,
   };
 
   const handleFitView = useCallback(() => {
@@ -1567,11 +1557,22 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
       }
       if (!inInput && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") {
         e.preventDefault();
-        void handlePasteClipboard();
+        if (lock) {
+          setCanvasAlert({ text: canvasLockReason(lock) });
+          return;
+        }
+        void handlePasteClipboard().then((outcome) => {
+          const problem = outcome ? outcomeProblem(outcome) : null;
+          if (problem) setCanvasAlert(problem);
+        });
         return;
       }
       if (!inInput && (e.key === "Delete" || e.key === "Backspace")) {
         e.preventDefault();
+        if (lock && (selectedNodeIds.length > 0 || selectedEdgeIds.length > 0 || selection?.kind === "node")) {
+          setCanvasAlert({ text: canvasLockReason(lock) });
+          return;
+        }
         void handleDeleteSelected();
         return;
       }
@@ -1582,7 +1583,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleFitView, handleCopySelected, handlePasteClipboard, handleDeleteSelected]);
+  }, [handleFitView, handleCopySelected, handlePasteClipboard, handleDeleteSelected, lock, setCanvasAlert, selectedNodeIds, selectedEdgeIds, selection]);
 
   // All available source output ports & target input ports on the current workflow for the accessible Wire Connector bar
   const sourcePortOptions = useMemo(() => {
@@ -1617,7 +1618,8 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
 
   return (
     <div className="space-y-2 flex-1 min-w-0">
-      {/* Canvas Toolbar: Node Search, Fit View, Auto-Layout, Copy/Paste, Delete, and Accessible Wire Port Connector */}
+      {/* Canvas Toolbar: Node Search, Fit View and the logs. Story 9.9: auto-layout, copy, paste, compare and pinned data are in
+          the header's More; Delete Selected is the Delete key. */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-surface-raised border border-border">
         <div className="flex flex-wrap items-center gap-2">
           <input
@@ -1642,74 +1644,6 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
           >
             Fit View (F)
           </button>
-          <button
-            type="button"
-            data-testid="workflow-autolayout-button"
-            disabled={isViewer || isMutating || workflow.nodes.length === 0}
-            onClick={() => void handleAutoLayout()}
-            title="Compute deterministic 320x190 DAG auto-layout"
-            className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs text-text-secondary disabled:opacity-40"
-          >
-            Auto-Layout
-          </button>
-          <button
-            type="button"
-            data-testid="canvas-copy-button"
-            disabled={isViewer || (selectedNodeIds.length === 0 && selection?.kind !== "node")}
-            onClick={handleCopySelected}
-            title="Copy selected node(s) (Ctrl+C)"
-            className="px-2 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs text-text-secondary disabled:opacity-40"
-          >
-            Copy
-          </button>
-          <button
-            type="button"
-            data-testid="canvas-paste-button"
-            disabled={isViewer || isMutating || clipboardNodes.length === 0}
-            onClick={() => void handlePasteClipboard()}
-            title="Paste copied node(s) (Ctrl+V)"
-            className="px-2 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs text-text-secondary disabled:opacity-40"
-          >
-            Paste {clipboardNodes.length > 0 ? `(${clipboardNodes.length})` : ""}
-          </button>
-          <button
-            type="button"
-            data-testid="delete-selected-button"
-            disabled={isViewer || isMutating || (selectedNodeIds.length === 0 && selectedEdgeIds.length === 0 && selection?.kind !== "node")}
-            onClick={() => void handleDeleteSelected()}
-            title="Delete selected node(s) or edge(s) (Delete)"
-            className="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-xs text-rose-300 disabled:opacity-40"
-          >
-            Delete Selected
-          </button>
-          <button
-            type="button"
-            data-testid="compare-on-canvas-button"
-            onClick={() => void startCanvasVisualDiff(Math.max(0, currentRevision - 1), currentRevision)}
-            title="Compare revisions directly on the workflow canvas"
-            className={`px-2.5 py-1 rounded border text-xs font-semibold transition ${
-              canvasVisualDiff
-                ? "bg-amber-500/20 text-amber-200 border-amber-500/50"
-                : "bg-surface-control hover:bg-slate-700 border-border-strong text-text-secondary"
-            }`}
-          >
-            ⇄ Compare on Canvas
-          </button>
-          <label
-            title="Short-circuit pinned nodes and feed their pinned outputs to downstream steps during preview rehearsal runs"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-xs font-semibold cursor-pointer select-none transition ${
-              usePinnedData ? "bg-sky-500/20 text-sky-200 border-sky-400/60" : "bg-surface-control hover:bg-slate-700 border-border-strong text-text-secondary"
-            }`}
-          >
-            <input
-              type="checkbox"
-              data-testid="use-pinned-data-toggle"
-              checked={usePinnedData}
-              onChange={(e) => setUsePinnedData(e.target.checked)}
-              className="h-3 w-3 rounded accent-sky-400 cursor-pointer"
-            />
-            <span>📌 Use pinned data</span>
-          </label>
           <button
             type="button"
             data-testid="open-structured-logs-button"
@@ -1766,66 +1700,43 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
         </div>
       )}
 
-      {/* Canvas Visual Diff Banner */}
+      {/* Story 9.9: the compare banner (restyled). Comparing is read-only; Exit compare ends it. A suggested change's
+          preview has the shell's preview strip instead (Back to Inbox, Exit preview), so it shows the counts only. */}
       {canvasVisualDiff && workflowVisualDiff && (
-        <div data-testid="canvas-visual-diff-banner" className="p-3 rounded-lg bg-slate-900/95 border border-amber-500/50 space-y-2 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="font-bold text-amber-300">
-                ⇄ Canvas Visual Diff: r{canvasVisualDiff.fromRev} → r{canvasVisualDiff.toRev}
-              </span>
-              <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono text-[11px]">
-                +{workflowVisualDiff.addedNodes.size} Added Nodes
-              </span>
-              <span className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/40 text-rose-300 font-mono text-[11px]">
-                -{workflowVisualDiff.removedNodes.size} Removed Nodes
-              </span>
-              <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono text-[11px]">
-                ~{workflowVisualDiff.changedNodeIds.size} Changed Nodes
-              </span>
-              {workflowVisualDiff.addedEdges.size > 0 && (
-                <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono text-[10px]">
-                  +{workflowVisualDiff.addedEdges.size} Added Edges
+        <section aria-label={COMPARE_COPY.label} data-testid="canvas-visual-diff-banner" className="flex min-w-0 flex-col gap-2 rounded-md elev-1 px-3 py-2">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="type-label text-text-primary">{COMPARE_COPY.heading(canvasVisualDiff.fromRev, canvasVisualDiff.toRev)}</span>
+              <Tag status="ok">{COMPARE_COPY.added(workflowVisualDiff.addedNodes.size)}</Tag>
+              <Tag status="danger">{COMPARE_COPY.removed(workflowVisualDiff.removedNodes.size)}</Tag>
+              <Tag status="warn">{COMPARE_COPY.changed(workflowVisualDiff.changedNodeIds.size)}</Tag>
+              {currentRevision > canvasVisualDiff.toRev ? (
+                <span data-testid="compare-head-moved" className="type-caption text-text-secondary">
+                  {COMPARE_COPY.headMoved(canvasVisualDiff.toRev, currentRevision)}
                 </span>
-              )}
-              {workflowVisualDiff.removedEdges.size > 0 && (
-                <span className="px-2 py-0.5 rounded bg-rose-500/10 border border-rose-500/30 text-rose-300 font-mono text-[10px]">
-                  -{workflowVisualDiff.removedEdges.size} Removed Edges
-                </span>
-              )}
+              ) : null}
             </div>
-            <button
-              type="button"
-              data-testid="exit-canvas-visual-diff-button"
-              onClick={clearCanvasVisualDiff}
-              className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-[11px] font-semibold text-text-secondary"
-            >
-              Exit Diff ✕
-            </button>
+            {activeProposalId ? null : (
+              <Button size="dense" variant="ghost" data-testid="exit-canvas-visual-diff-button" onClick={clearCanvasVisualDiff}>
+                {COMPARE_COPY.exit}
+              </Button>
+            )}
           </div>
-          {(workflowVisualDiff.addedEdges.size > 0 || workflowVisualDiff.removedEdges.size > 0) && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-border">
+          {workflowVisualDiff.addedEdges.size > 0 || workflowVisualDiff.removedEdges.size > 0 ? (
+            <ul className="flex min-w-0 flex-wrap items-center gap-1.5">
               {[...workflowVisualDiff.addedEdges.values()].map((e) => (
-                <span
-                  key={`add-edge-${e.id}`}
-                  data-testid={`diff-badge-added-edge-${e.id}`}
-                  className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono text-[10px]"
-                >
-                  + Edge {e.source} → {e.target}
-                </span>
+                <li key={`add-edge-${e.id}`} data-testid={`diff-badge-added-edge-${e.id}`}>
+                  <Tag status="ok">{COMPARE_COPY.addedWire(e.source, e.target)}</Tag>
+                </li>
               ))}
               {[...workflowVisualDiff.removedEdges.values()].map((e) => (
-                <span
-                  key={`rem-edge-${e.id}`}
-                  data-testid={`diff-badge-removed-edge-${e.id}`}
-                  className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/40 text-rose-300 font-mono text-[10px]"
-                >
-                  - Edge {e.source} → {e.target}
-                </span>
+                <li key={`rem-edge-${e.id}`} data-testid={`diff-badge-removed-edge-${e.id}`}>
+                  <Tag status="danger">{COMPARE_COPY.removedWire(e.source, e.target)}</Tag>
+                </li>
               ))}
-            </div>
-          )}
-        </div>
+            </ul>
+          ) : null}
+        </section>
       )}
 
       {/* Keyboard "Connect to..." Port Menu (AC 3) */}
@@ -2000,7 +1911,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
       )}
 
       {/* Toast with one-click Undo after deleting node(s) or edge(s) */}
-      {undoToast && (
+      {undoToast && toastCurrent && (
         <div
           role="status"
           data-testid="canvas-undo-toast"
@@ -2035,7 +1946,11 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
         }}
         className="w-full h-full flex-1 min-h-0 rounded-lg border border-border overflow-hidden relative"
       >
-        {overlay ? <div className="absolute inset-x-3 top-3 z-10 flex">{overlay}</div> : null}
+        {overlay ? (
+          <CanvasActionsContext.Provider value={canvasActions}>
+            <div className="absolute inset-x-3 top-3 z-10 flex">{overlay}</div>
+          </CanvasActionsContext.Provider>
+        ) : null}
         {emptyCanvas && workflow.nodes.length === 0 ? (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6 pt-16">
             <div className="pointer-events-auto">{emptyCanvas}</div>
@@ -2172,10 +2087,11 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas, banner }: Wo
 
   // AD-13: changing workflows follows the role helper; a denial shows its reason on the controls.
   const editGate = useCan("edit_blueprint");
-  // Story 9.8 review: a replay locks the workflow controls (create, delete) as a viewer's role does, with its reason.
-  const replayLocked = useStudioStore((s) => replayLockedOf(s));
-  const isViewer = !editGate.allowed || replayLocked;
-  const lockReason = editGate.reason ?? (replayLocked ? REPLAY_COPY.readOnly : null);
+  // Story 9.8 review: a replay locks the workflow controls as a viewer's role does, with its reason; story 9.9: so do
+  // comparing and a suggested change's preview.
+  const lock = useStudioStore((s) => canvasLock(s));
+  const isViewer = !editGate.allowed || lock !== null;
+  const lockReason = editGate.reason ?? (lock ? canvasLockReason(lock) : null);
 
   const workflows = useMemo(() => {
     if (!canvasVisualDiff) {
@@ -2196,10 +2112,9 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas, banner }: Wo
     [activeReplayRun?.historicalWorkflow, workflows, activeWorkflowId],
   );
 
-  // Workflow create / delete states (story 9.4: rename is the header's, one rename_workflow op)
+  // Workflow create state (story 9.4: rename is the header's; story 9.9: delete is the header's More)
   const [showNewWorkflowForm, setShowNewWorkflowForm] = useState(false);
   const [newWorkflowName, setNewWorkflowName] = useState("");
-  const [pendingDeleteWorkflow, setPendingDeleteWorkflow] = useState<WorkflowDefinition | null>(null);
 
   // The catalog's steps (the step cards' faces and the step picker; story 9.6 removed the permanent palette).
   const paletteItems = useMemo(
@@ -2247,32 +2162,10 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas, banner }: Wo
     }
   };
 
-  const handleConfirmDeleteWorkflow = async () => {
-    if (!pendingDeleteWorkflow || isViewer || isMutating) return;
-    const targetId = pendingDeleteWorkflow.id;
-    const res = await commitOps(
-      [
-        {
-          opId: `remove-wf-${targetId}-${Date.now()}`,
-          type: "remove_workflow",
-          workflowId: targetId,
-        },
-      ],
-      `Delete workflow ${pendingDeleteWorkflow.name}`,
-    );
-    if (res.ok) {
-      setPendingDeleteWorkflow(null);
-      const remaining = workflows.filter((w) => w.id !== targetId);
-      setActiveWorkflowId(remaining[0]?.id ?? null);
-      // Story 9.1: the URL follows (it names the workflow on the canvas).
-      selectItem(remaining[0] ? { kind: "workflow", id: remaining[0].id } : null);
-    }
-  };
-
   return (
     <div data-testid="view-workflows" className="space-y-4">
-      {/* Create and delete a workflow and the outline view (legacy, until stories 9.9-9.10). The workflow switcher and its
-          rename are the page's floating header now (stories 9.1, 9.4); steps are added at the '+' (story 9.6). */}
+      {/* Create a workflow and the outline view (legacy, until stories 9.10 and 9.12). The workflow switcher, its rename and
+          More (delete, story 9.9) are the page's floating header now; steps are added at the '+' (story 9.6). */}
       <div className="flex flex-wrap items-center justify-end gap-2">
         <button
           type="button"
@@ -2288,21 +2181,6 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas, banner }: Wo
         >
           + New Workflow
         </button>
-
-        {activeWorkflow && (
-          <>
-            <button
-              type="button"
-              data-testid={`delete-workflow-button-${activeWorkflow.id}`}
-              disabled={isViewer || isMutating}
-              title={lockReason ?? undefined}
-              onClick={() => !isViewer && setPendingDeleteWorkflow(activeWorkflow)}
-              className="px-2.5 py-1.5 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-xs text-rose-300 disabled:opacity-40"
-            >
-              Delete Workflow
-            </button>
-          </>
-        )}
 
         <button
           type="button"
@@ -2493,44 +2371,6 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas, banner }: Wo
             </ReactFlowProvider>
           </div>
         </>
-      )}
-
-      {/* Delete Workflow Confirmation Modal */}
-      {pendingDeleteWorkflow && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Delete Workflow Confirmation"
-          data-testid="delete-workflow-modal"
-          className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-4"
-        >
-          <div className="w-full max-w-md rounded-lg bg-surface-raised border border-rose-500/50 p-4 space-y-3 text-xs">
-            <h3 className="text-sm font-bold text-rose-300">Delete Workflow "{pendingDeleteWorkflow.name}"?</h3>
-            <p className="text-text-secondary">
-              This will remove workflow <span className="font-mono">{pendingDeleteWorkflow.id}</span> ({pendingDeleteWorkflow.nodes.length} nodes,{" "}
-              {pendingDeleteWorkflow.edges.length} edges) from the blueprint.
-            </p>
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                data-testid="cancel-delete-workflow"
-                onClick={() => setPendingDeleteWorkflow(null)}
-                className="px-3 py-1.5 rounded bg-surface-control border border-border text-text-secondary"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                data-testid="confirm-delete-workflow"
-                disabled={isViewer || isMutating}
-                onClick={() => void handleConfirmDeleteWorkflow()}
-                className="px-3 py-1.5 rounded bg-rose-600 text-white font-bold hover:bg-rose-500 disabled:opacity-40"
-              >
-                Delete Workflow
-              </button>
-            </div>
-          </div>
-        </div>
       )}
     </div>
   );
