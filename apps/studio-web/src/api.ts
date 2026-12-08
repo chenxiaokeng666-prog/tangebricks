@@ -2182,13 +2182,20 @@ async function throwDataBrowserReadError(res: Response, fallback: string): Promi
   if (errBody?.error?.code === "NOT_CONFIGURED") {
     throw new DataStoreNotConfiguredError(message);
   }
-  throw new Error(message);
+  // Story 10.8 (AD-10): the wire code rides along, so the Records tab maps it to copy.
+  throw new StudioApiError(res.status, errBody?.error?.code ?? "REQUEST_FAILED", message);
 }
 
-export async function fetchDataBrowserWorkspaces(project: string, envName: "preview" | "production", orgId?: string): Promise<DataBrowserWorkspacesResponse> {
+export async function fetchDataBrowserWorkspaces(
+  project: string,
+  envName: "preview" | "production",
+  orgId?: string,
+  signal?: AbortSignal,
+): Promise<DataBrowserWorkspacesResponse> {
   const qs = orgId ? `?orgId=${encodeURIComponent(orgId)}` : "";
   const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/data/workspaces${qs}`, {
     credentials: "include",
+    signal,
   });
   if (!res.ok) {
     await throwDataBrowserReadError(res, "Failed to load workspaces");
@@ -2200,6 +2207,7 @@ export async function fetchDataBrowserTables(
   project: string,
   envName: "preview" | "production",
   params: { workspaceId?: string; orgId?: string } = {},
+  signal?: AbortSignal,
 ): Promise<DataBrowserTablesResponse> {
   const search = new URLSearchParams();
   if (params.workspaceId) search.set("workspaceId", params.workspaceId);
@@ -2207,6 +2215,7 @@ export async function fetchDataBrowserTables(
   const qs = search.toString();
   const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/data/tables${qs ? `?${qs}` : ""}`, {
     credentials: "include",
+    signal,
   });
   if (!res.ok) {
     await throwDataBrowserReadError(res, "Failed to load tables");
@@ -2229,6 +2238,7 @@ export async function fetchDataBrowserRows(
     limit?: number;
     offset?: number;
   },
+  signal?: AbortSignal,
 ): Promise<DataBrowserRowsResponse> {
   const search = new URLSearchParams();
   search.set("workspaceId", params.workspaceId);
@@ -2245,7 +2255,7 @@ export async function fetchDataBrowserRows(
 
   const res = await studioFetch(
     `/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/data/tables/${encodeURIComponent(tableName)}/rows?${search.toString()}`,
-    { credentials: "include" },
+    { credentials: "include", signal },
   );
   if (!res.ok) {
     await throwDataBrowserReadError(res, "Failed to load rows");
@@ -2307,6 +2317,7 @@ export async function fetchDataBrowserAuditLog(
   project: string,
   envName: "preview" | "production",
   params: { workspaceId?: string; tableName?: string; orgId?: string } = {},
+  signal?: AbortSignal,
 ): Promise<{
   ok: boolean;
   entries: DataBrowserAuditEntryPayload[];
@@ -2320,10 +2331,11 @@ export async function fetchDataBrowserAuditLog(
     `/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/data/audit-log${qs ? `?${qs}` : ""}`,
     {
       credentials: "include",
+      signal,
     },
   );
   if (!res.ok) {
-    throw new Error(`Failed to load data browser audit log (${res.status})`);
+    await throwDataBrowserReadError(res, "Failed to load data browser audit log");
   }
   return (await res.json()) as {
     ok: boolean;
