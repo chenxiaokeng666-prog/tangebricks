@@ -4,6 +4,7 @@ import {
   ENTITY_NAME_PATTERN,
   ENTITY_RELATION_PATTERN,
   ENUM_VALUE_PATTERN,
+  MONEY_AFFECTING_BRICKS,
   applyOp,
   applyOps,
   buildCatalogNodeRegistry,
@@ -217,6 +218,8 @@ export interface CatalogBrickManifest {
   /** A name, or { name, optional, generate } (story 1.19): see brickSecretNames. */
   secrets?: Array<string | { name: string; optional?: true; generate?: "random-32-bytes" }>;
   globalTables?: Array<{ table: string; reason: string }>;
+  /** The tables the brick keeps per workspace (manifest `workspaceData`); the turn-on sheet lists them. */
+  workspaceData?: { tables?: Array<{ table: string }> };
   worker: {
     package: string;
     guard?: { export: string; capability: string };
@@ -1451,9 +1454,18 @@ export interface BrickEnablePreview {
     migrations: string[];
     routes: string[];
     nodes: Array<{ type: string; label: string; role: "trigger" | "action" | "logic" }>;
+    /** Story 10.2: the tables the brick creates (its workspace tables, then its global ones). */
+    tables: string[];
   };
   isExperimental: boolean;
   maturityReason?: string;
+  /**
+   * Story 10.2: the bricks this turn-on would turn on (needed bricks and the brick) that move money, by the one list in
+   * packages/blueprint (AD-9). Studio only shows it; studio-api's AD-V8 gate decides what an agent may apply.
+   */
+  moneyBricks: string[];
+  /** Story 10.2: the bricks this turn-on would turn on (needed bricks and the brick) that are experimental. */
+  experimentalBricks: string[];
 }
 
 const PREFERRED_CAPABILITY_PROVIDER: Record<string, string> = {
@@ -1582,9 +1594,12 @@ export function computeBrickEnablePreview(
         label: n.label,
         role: n.role,
       })),
+      tables: [...new Set([...(manifest.workspaceData?.tables ?? []).map((t) => t.table), ...(manifest.globalTables ?? []).map((t) => t.table)])],
     },
     isExperimental: (manifest.ui?.maturity ?? "production") === "experimental",
     maturityReason: manifest.ui?.maturityReason,
+    moneyBricks: candidateBatchIds.filter((id) => (MONEY_AFFECTING_BRICKS as readonly string[]).includes(id)),
+    experimentalBricks: candidateBatchIds.filter((id) => catalog[id]?.ui?.maturity === "experimental"),
   };
 }
 

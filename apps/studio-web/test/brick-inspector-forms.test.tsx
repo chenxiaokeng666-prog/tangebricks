@@ -99,13 +99,14 @@ describe("Brick catalog enable/disable & auto-generated JSON-Schema settings ins
     // Click Turn on on credit-wallet (requires workspace-context provided by multi-workspace)
     fireEvent.click(screen.getByTestId("catalog-brick-enable-credit-wallet"));
 
-    const modal = screen.getByTestId("brick-enable-modal");
-    expect(modal).toBeDefined();
-    expect(screen.getByTestId("brick-enable-requires").textContent).toContain("Also turns on: multi-workspace (required)");
-    expect(screen.getByTestId("brick-enable-req-multi-workspace").textContent).toContain("provides workspace-context");
-    expect(screen.getByTestId("brick-enable-adds").textContent).toContain("migrations/0001_credit_wallet.sql");
+    // Story 10.2: the turn-on sheet (it replaced the legacy modal) names what else turns on and what the brick adds.
+    const sheet = screen.getByTestId("brick-enable-sheet");
+    expect(sheet).toBeDefined();
+    expect(screen.getByTestId("brick-enable-requires").textContent).toContain("This will also turn on: Multi-Tenant Hierarchy.");
+    expect(screen.getByTestId("brick-enable-req-multi-workspace").textContent).toContain("Provides workspace-context");
+    expect(screen.getByTestId("brick-enable-adds").textContent).toContain("credit_wallets");
     expect(screen.getByTestId("brick-enable-adds").textContent).toContain("/api/wallet");
-    expect(screen.getByTestId("brick-enable-adds").textContent).toContain("credit-wallet.debit (action)");
+    expect(screen.getByTestId("brick-enable-adds").textContent).toContain("Debit Credits");
 
     fireEvent.click(screen.getByTestId("brick-enable-confirm"));
 
@@ -148,9 +149,11 @@ describe("Brick catalog enable/disable & auto-generated JSON-Schema settings ins
     openCatalog();
     // Click Turn on on outbound-webhooks (conflicts with enabled subscription-plans)
     fireEvent.click(screen.getByTestId("catalog-brick-enable-outbound-webhooks"));
-    expect(screen.getByTestId("brick-enable-conflicts").textContent).toContain("subscription-plans");
+    expect(screen.getByTestId("brick-enable-conflicts").textContent).toContain("Subscription & Plan Entitlements");
     expect(screen.getByTestId("brick-enable-conflicts").textContent).toContain("Both mount routes under the /api/subscriptions prefix");
-    expect((screen.getByTestId("brick-enable-confirm") as HTMLButtonElement).disabled).toBe(true);
+    // The ui Button marks a disabled button aria-disabled and says why beside it.
+    expect(screen.getByTestId("brick-enable-confirm").getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByTestId("brick-enable-sheet").ownerDocument.body.textContent).toContain("Turn off Subscription & Plan Entitlements first");
 
     fireEvent.click(screen.getByTestId("brick-enable-cancel"));
 
@@ -158,12 +161,12 @@ describe("Brick catalog enable/disable & auto-generated JSON-Schema settings ins
     fireEvent.click(screen.getByTestId("bricks-experimental-toggle"));
     fireEvent.click(screen.getByTestId("catalog-brick-enable-scripting-sandbox"));
 
-    const confirmBtn = screen.getByTestId("brick-enable-confirm") as HTMLButtonElement;
-    expect(confirmBtn.disabled).toBe(true);
-    expect(screen.getByTestId("experimental-confirm-box").textContent).toContain("I understand this brick is experimental: Executes in isolated Worker");
+    expect(screen.getByTestId("brick-enable-confirm").getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByTestId("experimental-confirm-box").textContent).toContain("I understand this brick is experimental");
+    expect(screen.getByTestId("experimental-confirm-box").textContent).toContain("Executes in isolated Worker");
 
-    fireEvent.click(screen.getByTestId("experimental-confirm-checkbox"));
-    expect(confirmBtn.disabled).toBe(false);
+    fireEvent.click(screen.getByRole("checkbox", { name: "I understand this brick is experimental" }));
+    expect(screen.getByTestId("brick-enable-confirm").getAttribute("aria-disabled")).not.toBe("true");
   });
 
   it("3. displays dependent bricks and referencing workflows in Disable Brick Impact modal before dispatching remove_brick", () => {
@@ -373,10 +376,12 @@ describe("Brick catalog enable/disable & auto-generated JSON-Schema settings ins
     fireEvent.click(screen.getByTestId("catalog-brick-enable-cron-alarms"));
     fireEvent.click(screen.getByTestId("brick-enable-confirm"));
 
+    // Story 10.2: the turn-on sheet shows the refusal itself, as an alert; the page's banner waits until it closes.
     await waitFor(() => {
-      expect(screen.getByTestId("mutation-error-alert")).toBeDefined();
+      expect(screen.getByTestId("brick-enable-error").getAttribute("role")).toBe("alert");
     });
-    expect(screen.getByTestId("mutation-error-alert").textContent).toContain("422");
+    expect(screen.getByTestId("brick-enable-error").textContent).toContain("422");
+    expect(screen.queryByTestId("mutation-error-alert")).toBeNull();
     // Server state is preserved — cron-alarms was NOT fake-enabled locally
     expect(useStudioStore.getState().projectState?.bricks.some((b) => b.id === "cron-alarms")).toBe(false);
   });

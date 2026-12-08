@@ -218,3 +218,28 @@ describe("Story 8.2: the shared risk module (AD-9)", () => {
     expect(live.risk?.reasons).toEqual(["Turns on a money brick: Credit wallet", "Your app is live in production, so this change reaches it"]);
   });
 });
+
+// Story 10.2: Studio's turn-on sheet commits the needed bricks, the brick and its caller's extra ops (the step picker's
+// new step) as one batch. The AD-V8 gate classifies that whole batch, so for an agent token a money brick anywhere in it,
+// or a money step a caller adds beside a plain brick, makes the batch need a proposal.
+describe("Story 10.2: a turn-on batch is classified as one", () => {
+  test("a needed money brick or a caller's money step makes the batch risky; a plain batch is not", () => {
+    const wallet = classifyApplyRisk([
+      { opId: "e1", type: "enable_brick", brickId: "multi-workspace", config: {} },
+      { opId: "e2", type: "enable_brick", brickId: "credit-wallet", config: {} },
+    ]);
+    expect(wallet).toEqual({ risky: true, reasons: ["money setting: enable_brick:credit-wallet"] });
+
+    const step = classifyApplyRisk(
+      [
+        { opId: "e1", type: "enable_brick", brickId: "cron-alarms", config: {} },
+        { opId: "s1", type: "add_node", workflowId: "wf-plain", node: { id: "d2", type: "credit-wallet.debit", data: {} } },
+      ],
+      { currentState: moneyState },
+    );
+    expect(step.risky).toBe(true);
+    expect(step.reasons.some((r) => r.includes("add_node:credit-wallet.debit"))).toBe(true);
+
+    expect(classifyApplyRisk([{ opId: "e1", type: "enable_brick", brickId: "cron-alarms", config: {} }]).risky).toBe(false);
+  });
+});

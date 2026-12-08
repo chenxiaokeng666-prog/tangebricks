@@ -45,9 +45,9 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
 
     // Enable `credit-wallet` -> Dependency Preview auto-enables `multi-workspace` (`workspace-context`)
     await page.getByTestId("catalog-brick-enable-credit-wallet").click();
-    await expect(page.getByTestId("brick-enable-modal")).toBeVisible();
-    await expect(page.getByTestId("brick-enable-requires")).toContainText("Also turns on: multi-workspace (required)");
-    await expect(page.getByTestId("brick-enable-req-multi-workspace")).toContainText("provides workspace-context");
+    await expect(page.getByTestId("brick-enable-sheet")).toBeVisible();
+    await expect(page.getByTestId("brick-enable-requires")).toContainText("This will also turn on: Multi-Tenant Hierarchy.");
+    await expect(page.getByTestId("brick-enable-req-multi-workspace")).toContainText("Provides workspace-context");
     await page.getByTestId("brick-enable-confirm").click();
     await expect(page.getByTestId("catalog-brick-card-multi-workspace")).not.toHaveAttribute("data-state", "off");
     await expect(page.getByTestId("catalog-brick-card-credit-wallet")).not.toHaveAttribute("data-state", "off");
