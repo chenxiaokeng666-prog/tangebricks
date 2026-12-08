@@ -265,7 +265,10 @@ describe("Story 2.2: Clean-room apps/studio-web scaffold, login flow, and 3-pane
     // Command palette closes, activeNav switches to "data", and Inspector opens entity "projects"
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Command palette" })).toBeNull());
     expect(screen.getByTestId("view-data")).toBeDefined();
-    expect(screen.getByTestId("inspector-entity-detail").textContent).toContain("Entity: projects");
+    // Story 10.12: the table opens on the Data page itself (the dock's legacy entity inspector is gone).
+    expect(useStudioStore.getState().selection).toEqual({ kind: "entity", id: "projects" });
+    expect(screen.getByTestId("entity-list-item-projects").getAttribute("aria-selected")).toBe("true");
+    expect(within(screen.getByTestId("data-detail")).getByRole("heading", { name: "projects" })).toBeDefined();
 
     // Reopen it from the top bar's search and open a workflow step with Enter
     await user.click(screen.getByTestId("topbar-search"));
