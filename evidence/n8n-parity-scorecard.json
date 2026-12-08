@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-07T16:23:15.867Z",
+  "generatedAt": "2026-12-08T03:53:51.845Z",
   "scorecardPath": "docs/n8n-parity-scorecard.md",
   "totalInScope": 12,
   "passedInScope": 12,
@@ -20,7 +20,7 @@
       "capability": "Canvas drag/drop, pan/zoom (>= 50 fps at 200 nodes), multi-select, copy/paste, auto-layout, minimap, collapsible groups, and Outline View",
       "checkpoint": "CP3 / CP8",
       "testFile": "apps/studio-web/test/workflow-canvas.test.tsx",
-      "testCase": "3. opens the Right Dock Node Inspector on node click or Enter key and toggles Accessible Outline View (AC 3)",
+      "testCase": "3. opens the step's inspector on node click or Enter key and toggles Accessible Outline View (AC 3; story 9.3: the page's inspector)",
       "status": "passed"
     },
     {
@@ -131,9 +131,9 @@
     }
   ],
   "provenance": {
-    "generatedAt": "2026-12-07T16:23:15.867Z",
-    "gitSha": "ada06a7f2e88dfa003a437ee59a2498ef1581044",
-    "gitDirty": false,
+    "generatedAt": "2026-12-08T03:53:51.845Z",
+    "gitSha": "2a1a8296c2d1be705753443c4836b88b96350eea",
+    "gitDirty": true,
     "generator": "scripts/parity-scorecard.ts",
     "inputKind": "measured"
   }
