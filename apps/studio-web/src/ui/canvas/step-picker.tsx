@@ -16,7 +16,7 @@ import { FOCUS_RING, HOVER_MOTION, POPUP_MOTION, cn } from "../lib/utils.ts";
 // so no control sits inside an option). In place of the list the picker can show a follow-up (Connect an app inline).
 // Props only: the canvas passes the rows, already searched, and what picking does.
 
-export interface StepPickerRow {
+interface StepPickerRow {
   /** The step type: the row's value and its test id. */
   id: string;
   name: string;

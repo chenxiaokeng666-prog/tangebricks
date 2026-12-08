@@ -715,12 +715,16 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay
     setPickerActive(firstPickable(stepPickerGroups(paletteItems, next))?.type ?? "");
   };
 
-  /** Closes the picker once the new step is on the canvas, with focus on its card (Tab then reaches its '+'). */
+  /**
+   * Closes the picker once the new step is on the canvas, with focus on its card (Tab then reaches its '+'). A step
+   * placed past the canvas's edge is brought into view, at the zoom the builder chose.
+   */
   const focusNewStep = (stepId: string) => {
     let frames = 0;
     const tryFocus = () => {
       const card = document.querySelector<HTMLElement>(`[data-testid="canvas-node-${stepId}"]`);
       if (card || frames > 30) {
+        if (card) revealStep(stepId, card);
         setPickerFocus(card);
         closePicker();
         return;
@@ -729,6 +733,21 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer, paletteItems, overlay
       requestAnimationFrame(tryFocus);
     };
     requestAnimationFrame(tryFocus);
+  };
+
+  const revealStep = (stepId: string, card: HTMLElement) => {
+    const pane = card.closest<HTMLElement>(".react-flow");
+    const node = reactFlow.getNode(stepId);
+    if (!pane || !node) return;
+    const box = card.getBoundingClientRect();
+    const view = pane.getBoundingClientRect();
+    if (view.height === 0) return; // not laid out (jsdom)
+    // The '+' under each output sits below the card; keep that in view too.
+    const inView = box.left >= view.left && box.right <= view.right && box.top >= view.top && box.bottom + 48 <= view.bottom;
+    if (inView) return;
+    const width = node.measured?.width ?? box.width;
+    const height = node.measured?.height ?? box.height;
+    void reactFlow.setCenter(node.position.x + width / 2, node.position.y + height / 2, { zoom: reactFlow.getZoom(), duration: 150 });
   };
 
   const handlePick = async (type: string) => {

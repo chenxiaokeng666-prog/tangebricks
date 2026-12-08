@@ -5,6 +5,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { addStep, chooseTrigger } from "./canvas-helpers.ts";
 import { chooseSetting, fillSetting, insertPill, inspector, pills, saveStep, savedSettings, selectStep, setting } from "./inspector-helpers.ts";
 import { currentProject, newProject } from "./shell-helpers.ts";
 import { measureTells } from "./tells.ts";
@@ -40,21 +41,15 @@ test.describe("Step Inspector (story 9.3)", () => {
     await page.getByTestId("new-workflow-name-input").fill("Low balance");
     await page.getByTestId("create-workflow-confirm").click();
     await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-low-balance");
-    await page.getByTestId("palette-search-input").fill("webhook");
-    await page.getByTestId("palette-add-node-core.webhook").click();
-    await page.getByTestId("palette-search-input").fill("");
-    await page.getByTestId("palette-add-node-core.if").click();
-    await expect(page.getByTestId("canvas-node-node-if-2")).toBeVisible();
-    await page.getByTestId("wire-source-select").selectOption("node-webhook-1::out");
-    await page.getByTestId("wire-target-select").selectOption("node-if-2::in");
-    await page.getByTestId("wire-connect-button").click();
+    await chooseTrigger(page, "webhook");
+    await addStep(page, "trigger", "core.if", { search: "if", id: "node-if-2" });
 
     // The If step's settings: a pill from the webhook, "is less than", 50.
     await selectStep(page, "node-if-2");
     await expect(page.getByTestId("inspector-node-incoming")).not.toHaveText("None");
-    await insertPill(page, "field", "node-webhook-1", "out");
+    await insertPill(page, "field", "trigger", "out");
     await expect(pills(page, "field")).toHaveCount(1);
-    await expect(pills(page, "field").first()).toHaveAttribute("data-raw", "{{steps.node-webhook-1.output.out}}");
+    await expect(pills(page, "field").first()).toHaveAttribute("data-raw", "{{steps.trigger.output.out}}");
     await chooseSetting(page, "operator", "is less than");
     await fillSetting(page, "value", "50");
     await expect(inspector(page).getByRole("status").filter({ hasText: "unsaved" })).toHaveText("3 unsaved fields");
@@ -67,7 +62,7 @@ test.describe("Step Inspector (story 9.3)", () => {
     const before = await revision(page);
     await saveStep(page);
     expect(await revision(page)).toBe(before + 1);
-    await expect.poll(() => savedSettings(page)).toMatchObject({ field: "{{steps.node-webhook-1.output.out}}", operator: "lt", value: "50" });
+    await expect.poll(() => savedSettings(page)).toMatchObject({ field: "{{steps.trigger.output.out}}", operator: "lt", value: "50" });
 
     // Discard makes none; closing with edits asks first, and Keep editing keeps them.
     await fillSetting(page, "value", "60");

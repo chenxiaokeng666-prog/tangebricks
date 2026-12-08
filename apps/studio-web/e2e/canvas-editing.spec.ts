@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { addStep, chooseTrigger } from "./canvas-helpers.ts";
 import { currentProject, newProject } from "./shell-helpers.ts";
 
 test.describe("Editable Workflow Canvas: searchable palette, typed-port validation, copy/paste, undo, and F5 persistence (Real Backend)", () => {
@@ -32,104 +33,105 @@ test.describe("Editable Workflow Canvas: searchable palette, typed-port validati
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1");
     await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-invoice-processing-dag");
 
-    // 2. Search palette for "webhook" and add core.webhook trigger node
-    const paletteSearch = page.getByTestId("palette-search-input");
-    await paletteSearch.fill("webhook");
-    await page.getByTestId("palette-add-node-core.webhook").click();
-
-    await expect(page.getByTestId("canvas-node-node-webhook-1")).toBeVisible();
+    // 2. Story 9.6: the trigger comes from 'Choose a trigger', and every other step from the step picker at a '+' (the
+    // permanent palette is gone). The picker searches the steps and never offers a trigger, so a workflow keeps one.
+    await expect(page.getByTestId("workflow-node-palette")).toHaveCount(0);
+    await chooseTrigger(page, "webhook");
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r2");
 
-    // Verify single-trigger limit warning & disabled trigger button
-    await expect(page.getByTestId("palette-trigger-limit-warning")).toBeVisible();
-    await expect(page.getByTestId("palette-add-node-core.webhook")).toBeDisabled();
+    await page.getByTestId("step-add-trigger-out").click();
+    const picker = page.getByTestId("step-picker");
+    await picker.getByTestId("step-picker-search").fill("webhook");
+    await expect(picker.getByTestId("step-picker-item-core.webhook")).toHaveCount(0);
+    await picker.getByTestId("step-picker-search").fill("schedule");
+    await expect(picker.getByTestId("step-picker-item-core.schedule")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
 
-    // 3. Clear search and add core.math, core.loop, and core.field_map nodes from palette
-    await paletteSearch.fill("");
-    await page.getByTestId("palette-add-node-core.math").click();
-    await expect(page.getByTestId("canvas-node-node-math-2")).toBeVisible();
+    // 3. Add data and logic steps, each connected to the output its '+' sits under (one revision each)
+    await addStep(page, "trigger", "core.field_map", { id: "node-field-map-2" });
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r3");
-
-    await page.getByTestId("palette-add-node-core.loop").click();
-    await expect(page.getByTestId("canvas-node-node-loop-3")).toBeVisible();
+    await addStep(page, "node-field-map-2", "core.math", { id: "node-math-3" });
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r4");
 
-    await page.getByTestId("palette-add-node-core.field_map").click();
-    await expect(page.getByTestId("canvas-node-node-field-map-4")).toBeVisible();
-    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r5");
+    // A step whose input can't take the output's data is refused with the reason (a number can't feed a loop's array)
+    await page.getByTestId("step-add-node-math-3-out").click();
+    await picker.getByTestId("step-picker-search").fill("bounded loop");
+    await picker.getByTestId("step-picker-item-core.loop").click();
+    await expect(picker.getByTestId("step-picker-error")).toContainText("Cannot connect number output to array input");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r4");
+    await page.keyboard.press("Escape");
 
-    // 4. Verify computed styles and non-overlapping bounding boxes on palette and canvas nodes
+    await addStep(page, "trigger", "core.noop", { id: "node-noop-4" });
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r5");
+    await addStep(page, "node-noop-4", "core.loop", { id: "node-loop-5", search: "bounded loop" });
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r6");
+
+    // 4. Verify the step cards and their non-overlapping bounding boxes
     const layoutGeometry = await page.evaluate(() => {
-      const palette = document.querySelector('[data-testid="workflow-node-palette"]') as HTMLElement | null;
-      const n1 = document.querySelector('[data-testid="canvas-node-node-webhook-1"]') as HTMLElement | null;
-      const n2 = document.querySelector('[data-testid="canvas-node-node-math-2"]') as HTMLElement | null;
-      const n3 = document.querySelector('[data-testid="canvas-node-node-loop-3"]') as HTMLElement | null;
-      if (!palette || !n1 || !n2 || !n3) return null;
+      const n1 = document.querySelector('[data-testid="canvas-node-trigger"]') as HTMLElement | null;
+      const n2 = document.querySelector('[data-testid="canvas-node-node-field-map-2"]') as HTMLElement | null;
+      const n3 = document.querySelector('[data-testid="canvas-node-node-math-3"]') as HTMLElement | null;
+      const n4 = document.querySelector('[data-testid="canvas-node-node-noop-4"]') as HTMLElement | null;
+      if (!n1 || !n2 || !n3 || !n4) return null;
 
       const b1 = n1.getBoundingClientRect();
       const b2 = n2.getBoundingClientRect();
       const b3 = n3.getBoundingClientRect();
+      const b4 = n4.getBoundingClientRect();
       const overlaps = (a: DOMRect, b: DOMRect) => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
 
       return {
-        paletteBg: window.getComputedStyle(palette).backgroundColor,
-        paletteWidth: palette.getBoundingClientRect().width,
         nodeRole: n1.getAttribute("aria-roledescription"),
         n1Width: b1.width,
         overlap12: overlaps(b1, b2),
         overlap23: overlaps(b2, b3),
+        overlap24: overlaps(b2, b4),
       };
     });
 
     expect(layoutGeometry).not.toBeNull();
-    expect(layoutGeometry!.paletteBg).toBe("rgb(15, 23, 42)");
-    expect(layoutGeometry!.paletteWidth).toBeGreaterThan(220);
     // Story 9.1: steps are the redesigned step cards.
     expect(layoutGeometry!.nodeRole).toBe("step");
     expect(layoutGeometry!.n1Width).toBeGreaterThan(100);
     expect(layoutGeometry!.overlap12).toBe(false);
     expect(layoutGeometry!.overlap23).toBe(false);
+    expect(layoutGeometry!.overlap24).toBe(false);
 
     // 5. Verify live Port-Type Validation blocks incompatible wires with reason banner
-    await page.getByTestId("wire-source-select").selectOption("node-math-2::out");
-    await page.getByTestId("wire-target-select").selectOption("node-loop-3::in");
+    await page.getByTestId("wire-source-select").selectOption("node-math-3::out");
+    await page.getByTestId("wire-target-select").selectOption("node-loop-5::in");
 
     await expect(page.getByTestId("port-validation-error-banner")).toContainText("Cannot connect number output to array input");
     await expect(page.getByTestId("wire-connect-button")).toBeDisabled();
 
-    // 6. Connect valid typed ports: core.webhook (out:object) -> core.field_map (in:object)
-    await page.getByTestId("wire-source-select").selectOption("node-webhook-1::out");
-    await page.getByTestId("wire-target-select").selectOption("node-field-map-4::in");
+    // 6. Connect valid typed ports: core.field_map (out:object) -> core.noop (in:any)
+    await page.getByTestId("wire-source-select").selectOption("node-field-map-2::out");
+    await page.getByTestId("wire-target-select").selectOption("node-noop-4::in");
     await expect(page.getByTestId("port-validation-error-banner")).toHaveCount(0);
     await expect(page.getByTestId("wire-connect-button")).toBeEnabled();
-    await page.getByTestId("wire-connect-button").click();
-    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r6");
-
-    // Connect core.field_map (out:object) -> core.math (in:any)
-    await page.getByTestId("wire-source-select").selectOption("node-field-map-4::out");
-    await page.getByTestId("wire-target-select").selectOption("node-math-2::in");
     await page.getByTestId("wire-connect-button").click();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r7");
 
     // 7. Copy and Paste node-math-2 -> generates fresh ID and offset coordinates
     // Story 9.1: a step is selected for copying by clicking its card (Shift-click adds to the selection).
-    const mathStep = page.getByTestId("canvas-node-node-math-2");
+    const mathStep = page.getByTestId("canvas-node-node-math-3");
     await mathStep.click();
     await expect(mathStep).toHaveAttribute("data-multi-selected", "true");
     await page.getByTestId("canvas-copy-button").click();
     await page.getByTestId("canvas-paste-button").click();
 
-    await expect(page.getByTestId("canvas-node-node-math-2-copy-1")).toBeVisible();
+    await expect(page.getByTestId("canvas-node-node-math-3-copy-1")).toBeVisible();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r8");
 
     // 8. Delete selected node -> verify Undo toast -> click Undo to restore node
     await page.getByTestId("delete-selected-button").click();
-    await expect(page.getByTestId("canvas-node-node-math-2-copy-1")).toHaveCount(0);
+    await expect(page.getByTestId("canvas-node-node-math-3-copy-1")).toHaveCount(0);
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r9");
     await expect(page.getByTestId("canvas-undo-toast")).toBeVisible();
 
     await page.getByTestId("canvas-undo-toast-button").click();
-    await expect(page.getByTestId("canvas-node-node-math-2-copy-1")).toBeVisible();
+    await expect(page.getByTestId("canvas-node-node-math-3-copy-1")).toBeVisible();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r10");
 
     // 9. Run Auto-Layout and verify revision advances while nodes stay non-overlapping
@@ -142,11 +144,12 @@ test.describe("Editable Workflow Canvas: searchable palette, typed-port validati
     await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", createdProjectSlug);
 
     await page.getByTestId("sidebar-item-workflows").click();
-    await expect(page.getByTestId("canvas-node-node-webhook-1")).toBeVisible();
-    await expect(page.getByTestId("canvas-node-node-math-2")).toBeVisible();
-    await expect(page.getByTestId("canvas-node-node-loop-3")).toBeVisible();
-    await expect(page.getByTestId("canvas-node-node-field-map-4")).toBeVisible();
-    await expect(page.getByTestId("canvas-node-node-math-2-copy-1")).toBeVisible();
-    await expect(page.getByText("5 nodes · 2 edges")).toBeVisible();
+    await expect(page.getByTestId("canvas-node-trigger")).toBeVisible();
+    await expect(page.getByTestId("canvas-node-node-field-map-2")).toBeVisible();
+    await expect(page.getByTestId("canvas-node-node-math-3")).toBeVisible();
+    await expect(page.getByTestId("canvas-node-node-noop-4")).toBeVisible();
+    await expect(page.getByTestId("canvas-node-node-loop-5")).toBeVisible();
+    await expect(page.getByTestId("canvas-node-node-math-3-copy-1")).toBeVisible();
+    await expect(page.getByText("6 nodes · 5 edges")).toBeVisible();
   });
 });

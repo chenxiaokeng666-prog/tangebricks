@@ -8,7 +8,7 @@ import type { PaletteNodeItem, WorkflowDefinition, WorkflowNode } from "../../ty
 
 export type StepPickerGroupId = "logic" | "data" | "bricks" | "apps";
 
-export const STEP_PICKER_GROUP_ORDER: readonly StepPickerGroupId[] = ["logic", "data", "bricks", "apps"];
+const STEP_PICKER_GROUP_ORDER: readonly StepPickerGroupId[] = ["logic", "data", "bricks", "apps"];
 
 /** The picker group a step belongs to; null for a trigger (it is never added after an output). */
 export function stepPickerGroupOf(item: PaletteNodeItem): StepPickerGroupId | null {

@@ -2,7 +2,25 @@
 // empty workflow's card, story 9.5); every other step is added at the '+' under an output, with the step picker, and
 // arrives connected to that output. There is no palette and no drag-and-drop.
 import { expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+
+/**
+ * Steps go down the canvas as they are added, so an earlier one can sit past the canvas's edge: fit the workflow to
+ * the canvas (the toolbar's Fit View) when `target` is not mostly in view.
+ */
+export async function bringIntoView(page: Page, target: Locator) {
+  const inView = await target.evaluate(
+    (el) =>
+      new Promise<boolean>((resolve) => {
+        const observer = new IntersectionObserver(([entry]) => {
+          observer.disconnect();
+          resolve((entry?.intersectionRatio ?? 0) > 0.9);
+        });
+        observer.observe(el);
+      }),
+  );
+  if (!inView) await page.getByTestId("workflow-fit-button").click();
+}
 
 /** Picks the trigger on an empty workflow's 'Choose a trigger' card; an event names its brick event (its step type). */
 export async function chooseTrigger(page: Page, kind: "manual" | "webhook" | "schedule" | "queue" | "event", event?: string) {
@@ -19,7 +37,9 @@ export async function chooseTrigger(page: Page, kind: "manual" | "webhook" | "sc
  */
 export async function addStep(page: Page, after: string, type: string, options: { output?: string; search?: string; id?: string } = {}) {
   const output = options.output ?? "out";
-  await page.getByTestId(`step-add-${after}-${output}`).click();
+  const plus = page.getByTestId(`step-add-${after}-${output}`);
+  await bringIntoView(page, plus);
+  await plus.click();
   const picker = page.getByTestId("step-picker");
   await expect(picker).toBeVisible();
   await picker.getByTestId("step-picker-search").fill(options.search ?? type.replace(/^core\./, "").replace(/[_.]/g, " "));

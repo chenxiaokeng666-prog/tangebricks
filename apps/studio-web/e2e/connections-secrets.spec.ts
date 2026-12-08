@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { addStep, chooseTrigger } from "./canvas-helpers.ts";
 import { saveStep, selectStep } from "./inspector-helpers.ts";
 import { currentProject, newProject, pickProject } from "./shell-helpers.ts";
 
@@ -39,8 +40,9 @@ test.describe("Connections & Secrets Center, Inline Inspector Secret Creation, a
     await page.getByTestId("new-workflow-name-input").fill("Outbound Billing Hook");
     await page.getByTestId("create-workflow-confirm").click();
 
-    await page.getByTestId("palette-add-node-core.webhook").click();
-    await page.getByTestId("palette-add-node-core.http_request").click();
+    // Story 9.6: the trigger from 'Choose a trigger', the HTTP step from the step picker at its '+'.
+    await chooseTrigger(page, "webhook");
+    await addStep(page, "trigger", "core.http_request");
     const httpNodeId = "node-http-request-2";
     await expect(page.getByTestId(`canvas-node-${httpNodeId}`)).toBeVisible();
 

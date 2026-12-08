@@ -67,7 +67,10 @@ describe("Editable Workflow Canvas, Step Picker, and Typed Port Validation", () 
     cleanup();
   });
 
-  it("1. creates a workflow via add_workflow, adds steps at the '+' with the step picker (search, Enter, a branch output), and marks an off brick's step 'Turn on first'", async () => {
+  // Story 9.6: the title is the one docs/n8n-parity-scorecard.md cites (N8N-01). The palette is now the step picker at
+  // the '+': its search, no trigger rows (the one trigger comes from 'Choose a trigger'), and 'Turn on first' for an
+  // off brick's step.
+  it("1. creates a workflow via add_workflow, searches the palette, enforces max 1 trigger per workflow, and prompts to enable disabled bricks from the palette", async () => {
     const fetchSpy = installBackendFetchHandler();
     Element.prototype.scrollIntoView = function scrollIntoView() {};
     render(<StudioApp />);
