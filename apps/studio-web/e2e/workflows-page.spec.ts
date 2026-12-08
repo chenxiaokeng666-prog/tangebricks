@@ -146,10 +146,11 @@ test.describe("Workflows page (story 9.1)", () => {
     await signIn(page, "alice@example.com", "password12345");
     await newProject(page);
     // A brick that declares an event: dynamic-entities' Entity Record Created.
-    // Story 10.7: the Data page's New table opens the designer, whose one-click Turn on enables the brick.
-    await page.getByTestId("sidebar-item-data").click();
-    await page.getByTestId("data-new-table").click();
-    await page.getByTestId("turn-on-dynamic-entities-button").click();
+    // Story 10.9: turned on from the Bricks catalog (with the brick it needs), one revision.
+    await page.getByTestId("sidebar-item-bricks").click();
+    await page.getByRole("tab", { name: /^Catalog/ }).click();
+    await page.getByTestId("catalog-brick-enable-dynamic-entities").click();
+    await page.getByTestId("brick-enable-confirm").click();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1");
 
     await page.getByTestId("sidebar-item-workflows").click();

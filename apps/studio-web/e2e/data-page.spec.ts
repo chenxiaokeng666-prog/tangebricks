@@ -61,12 +61,12 @@ test.describe("Data page (story 10.7)", () => {
     await page.keyboard.press("ArrowUp");
     await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/data/invoices`);
 
-    // Fields by URL: the schema designer; a reload keeps it.
+    // Fields by URL: the field table; a reload keeps it.
     await page.goto(`/p/${PROJECT}/data/invoices?tab=fields`);
     await expect(page.getByRole("tab", { name: /Fields/ })).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
-    await expect(page.getByTestId("entity-detail-panel-invoices")).toBeVisible();
+    await expect(page.getByTestId("fields-tab")).toBeVisible();
     await page.reload();
-    await expect(page.getByTestId("entity-detail-panel-invoices")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("fields-tab")).toBeVisible({ timeout: 15_000 });
 
     // A tab change is a history entry: Back returns to Fields.
     await page.getByRole("tab", { name: "Records" }).click();

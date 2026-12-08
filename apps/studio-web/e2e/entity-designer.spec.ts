@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { addField, pickOption } from "./data-helpers.ts";
 import { currentProject, newProject } from "./shell-helpers.ts";
 
-test.describe("Visual Entity Designer with SQL migration, route, and workspace_id isolation preview (Real Backend)", () => {
-  test("turns on dynamic-entities from banner, rejects reserved route prefixes, creates invoices entity with 4 typed fields, previews SQL DDL / CRUD routes / workspace_id isolation, persists across F5 reload, and guards destructive field removal", async ({
+test.describe("Data tables: New table, the Fields tab, and the SQL, route and workspace_id isolation previews (Real Backend)", () => {
+  test("creates invoices from New table (turning on dynamic-entities), rejects reserved route prefixes, adds 4 typed fields, previews SQL DDL / CRUD routes / workspace_id isolation, persists across F5 reload, and guards destructive field removal with a typed confirm", async ({
     page,
   }) => {
     await page.goto("/");
@@ -14,63 +15,50 @@ test.describe("Visual Entity Designer with SQL migration, route, and workspace_i
 
     await expect(page.getByTestId("studio-shell")).toBeVisible();
 
-    // Create a dedicated empty project for Entity Designer E2E
+    // Create a dedicated empty project for this spec
     await newProject(page);
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
     const createdProjectSlug = await currentProject(page);
     expect(createdProjectSlug).toMatch(/^project-\d+$/);
 
-    // Navigate to Data (Entities) view
+    // Navigate to Data
     await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("view-data")).toBeVisible();
 
-    // 1. Story 10.7: New table opens the designer; verify missing entity handler banner and one-click "Turn on dynamic-entities"
+    // 1. Story 10.9: New table is a sheet; with the Data tables brick off it says creating the table turns it on.
     await page.getByTestId("data-new-table").click();
-    await expect(page.getByTestId("entity-missing-handler-banner")).toBeVisible();
-    await page.getByTestId("turn-on-dynamic-entities-button").click();
-    await expect(page.getByTestId("entity-missing-handler-banner")).toHaveCount(0);
+    const sheet = page.locator("[data-slot=sheet]");
+    await expect(sheet.getByTestId("new-table-brick-off")).toBeVisible();
+
+    // 2. A reserved brick route prefix ("wallet") is refused, with the reason, and nothing is sent.
+    await sheet.getByTestId("new-table-name").fill("wallet");
+    await sheet.getByTestId("new-table-create").click();
+    await expect(sheet).toContainText("A brick already serves routes at /api/wallet.");
+    await expect(sheet.getByTestId("new-table-create")).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
+
+    // 3. invoices with its first field, amount (number, required): one revision, which also turns on dynamic-entities.
+    await sheet.getByTestId("new-table-name").fill("invoices");
+    await sheet.getByTestId("new-table-field-name").fill("amount");
+    await pickOption(sheet, "Type", "number");
+    await sheet.getByTestId("new-table-create").click();
+    await expect(page.locator("[data-slot=sheet]")).toHaveCount(0);
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r1");
+    await expect(page.getByTestId("entity-list-item-invoices")).toBeVisible();
+    // A saved new table opens on its Fields tab, saying it was created
+    await expect(page.getByTestId("fields-created")).toBeVisible();
 
-    // 2. Click + New Entity and verify reserved brick route prefix rejection ("wallet")
-    await page.getByTestId("new-entity-button").click();
-    const entityNameInput = page.getByTestId("entity-name-input");
-    await entityNameInput.fill("wallet");
-    await expect(page.getByTestId("entity-name-error")).toContainText("collides with a reserved brick route prefix (/api/wallet)");
-    await expect(page.getByTestId("save-entity-button")).toBeDisabled();
+    // 4. The other fields, one revision each: status enum(draft|paid|void) required, customer_email string required
+    //    unique indexed, paid_at datetime
+    await addField(page, { name: "status", type: "enum", values: "draft, paid, void", required: true });
+    await addField(page, { name: "customer_email", type: "string", required: true, unique: true, indexed: true });
+    await addField(page, { name: "paid_at", type: "datetime" });
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r4");
 
-    // 3. Enter valid entity name "invoices" and configure 4 fields:
-    //    amount: number, status: enum(draft|paid|void), customer_email: string, paid_at: datetime
-    await entityNameInput.fill("invoices");
-    await expect(page.getByTestId("entity-name-error")).toHaveCount(0);
-
-    // Field 0: amount (number, required)
-    await page.getByTestId("field-name-input-0").fill("amount");
-    await page.getByTestId("field-type-select-0").selectOption("number");
-
-    // Field 1: status (enum: draft, paid, void, required)
-    await page.getByTestId("add-field-button").click();
-    await page.getByTestId("field-name-input-1").fill("status");
-    await page.getByTestId("field-type-select-1").selectOption("enum");
-    await page.getByTestId("field-enum-values-input-1").fill("draft, paid, void");
-    await page.getByTestId("field-required-toggle-1").check();
-
-    // Field 2: customer_email (string, required, unique, indexed)
-    await page.getByTestId("add-field-button").click();
-    await page.getByTestId("field-name-input-2").fill("customer_email");
-    await page.getByTestId("field-type-select-2").selectOption("string");
-    await page.getByTestId("field-required-toggle-2").check();
-    await page.getByTestId("field-unique-toggle-2").check();
-    await page.getByTestId("field-indexed-toggle-2").check();
-
-    // Field 3: paid_at (datetime, optional)
-    await page.getByTestId("add-field-button").click();
-    await page.getByTestId("field-name-input-3").fill("paid_at");
-    await page.getByTestId("field-type-select-3").selectOption("datetime");
-
-    // 4. Assert computed styles on the Entity Designer table, field rows, and SQL DDL preview
+    // 5. The field table and the SQL preview render as a table and in mono
     const designerStyles = await page.evaluate(() => {
-      const table = document.querySelector('[data-testid="entity-fields-table"]');
-      const row = document.querySelector('[data-testid="entity-field-row-amount"]');
+      const table = document.querySelector('[data-testid="fields-tab"] table');
+      const row = document.querySelector('[data-testid="field-row-amount"]')?.closest("tr");
       const ddl = document.querySelector('[data-testid="entity-sql-ddl-code"]');
       if (!table || !row || !ddl) return null;
       return {
@@ -86,7 +74,7 @@ test.describe("Visual Entity Designer with SQL migration, route, and workspace_i
     expect(designerStyles!.rowDisplay).toBe("table-row");
     expect(designerStyles!.ddlFontFamily.toLowerCase()).toContain("mono");
 
-    // 5. Verify live SQLite DDL, REST CRUD routes, and workspace_id isolation previews before commit
+    // 6. The SQLite DDL, REST CRUD routes and workspace_id isolation previews of the saved table
     const ddlCode = page.getByTestId("entity-sql-ddl-code");
     await expect(ddlCode).toContainText('CREATE TABLE IF NOT EXISTS "ent_invoices"');
     await expect(ddlCode).toContainText('"workspace_id" TEXT NOT NULL');
@@ -95,44 +83,37 @@ test.describe("Visual Entity Designer with SQL migration, route, and workspace_i
     await expect(ddlCode).toContainText(
       'CREATE INDEX IF NOT EXISTS "idx_ent_invoices_workspace_customer_email" ON "ent_invoices"("workspace_id", "customer_email")',
     );
-
     await expect(page.getByTestId("entity-crud-routes-preview")).toContainText("POST /api/entities/invoices");
     await expect(page.getByTestId("entity-isolation-sql-code")).toContainText('WHERE "workspace_id" = :ctx.workspaceId');
 
-    // 6. Save entity -> persists add_entity to BlueprintDO
-    await expect(page.getByTestId("save-entity-button")).toBeEnabled();
-    await page.getByTestId("save-entity-button").click();
-    // Story 10.7: a saved new table opens on its Fields tab, saying it was saved
-    await expect(page.getByTestId("entity-saved-badge")).toBeVisible();
-    await expect(page.getByTestId("entity-detail-panel-invoices")).toBeVisible();
-    await expect(page.getByTestId("entity-list-item-invoices")).toBeVisible();
-    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r2");
-
-    // 7. Reload page (F5) and verify invoices entity and all 4 fields persist from BlueprintDO
+    // 7. Reload page (F5) and verify invoices and its 4 fields, in order, persist from BlueprintDO
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", createdProjectSlug);
-
     await page.getByTestId("sidebar-item-data").click();
     await expect(page.getByTestId("entity-list-item-invoices")).toBeVisible();
     await page.getByRole("tab", { name: /Fields/ }).click();
-    await expect(page.getByTestId("field-name-input-0")).toHaveValue("amount");
-    await expect(page.getByTestId("field-name-input-1")).toHaveValue("status");
-    await expect(page.getByTestId("field-name-input-2")).toHaveValue("customer_email");
-    await expect(page.getByTestId("field-name-input-3")).toHaveValue("paid_at");
+    await expect.poll(() => page.getByTestId(/^field-row-/).allTextContents()).toEqual(["amount", "status", "customer_email", "paid_at"]);
+    // Each field kept its settings: required, unique and indexed survive the reload.
+    const row = (field: string) => page.getByTestId(`field-row-${field}`).locator("xpath=ancestor::tr");
+    await expect(row("amount")).toContainText("Required");
+    await expect(row("status")).toContainText("Required");
+    await expect(row("status")).toContainText("One of draft, paid, void");
+    await expect(row("customer_email")).toContainText("Required");
+    await expect(row("customer_email")).toContainText("Unique");
+    await expect(row("customer_email")).toContainText("Indexed");
+    await expect(row("paid_at")).toContainText("Optional");
 
-    // 8. Drop paid_at field -> verify live ALTER TABLE DROP COLUMN preview and Destructive Migration Confirmation modal
-    await page.getByTestId("field-remove-button-3").click();
-    await expect(page.getByTestId("entity-sql-ddl-code")).toContainText('ALTER TABLE "ent_invoices" DROP COLUMN "paid_at";');
-
-    await page.getByTestId("save-entity-button").click();
-    const destructiveModal = page.getByTestId("destructive-entity-modal");
-    await expect(destructiveModal).toBeVisible();
-    await expect(page.getByTestId("destructive-entity-reasons")).toContainText('Drops column "paid_at"');
-
-    await page.getByTestId("destructive-entity-confirm").click();
-    await expect(destructiveModal).toHaveCount(0);
-    await expect(page.getByTestId("entity-saved-badge")).toBeVisible();
-    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r3");
+    // 8. Removing paid_at names the data lost and waits for its name, then is one revision
+    await page.getByRole("button", { name: "More actions for field paid_at of invoices" }).click();
+    await page.getByRole("menuitem", { name: "Remove field" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("The paid_at value of every record in invoices, in every workspace, is deleted.");
+    await expect(dialog.getByRole("button", { name: /^Remove field/ })).toHaveAttribute("aria-disabled", "true");
+    await dialog.getByRole("textbox", { name: "Type paid_at to confirm" }).fill("paid_at");
+    await dialog.getByRole("button", { name: /^Remove field/ }).click();
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r5");
+    await expect(page.getByTestId("field-row-paid_at")).toHaveCount(0);
+    await expect(ddlCode).not.toContainText('"paid_at"');
   });
 });
