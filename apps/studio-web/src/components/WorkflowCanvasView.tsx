@@ -1,6 +1,5 @@
 import { Background, BackgroundVariant, ReactFlow, ReactFlowProvider, useReactFlow, useViewport } from "@xyflow/react";
 import type { Connection, Edge } from "@xyflow/react";
-import { useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FocusEvent, ReactNode } from "react";
 import { useCan } from "../data/permissions.ts";
@@ -32,7 +31,6 @@ import type { StepPickerGroup } from "../ui/canvas/step-picker.tsx";
 import { Button } from "../ui/button.tsx";
 import { Field } from "../ui/field.tsx";
 import { Input } from "../ui/input.tsx";
-import { Link } from "../ui/link.tsx";
 import { dismissToast, toast } from "../ui/toast.tsx";
 import type { StepNodeData, StepNodeType } from "../ui/canvas/step-node.tsx";
 import { canvasLock, canvasLockReason, replayLocked as replayLockedOf, useStudioStore } from "../store.ts";
@@ -43,6 +41,7 @@ import type { CommitOutcome } from "../pages/workflows/more-outcome.ts";
 import { clearOverlaps, moveNeighbour, readingOrder, swappedLayout } from "../pages/workflows/step-order.ts";
 import { Tag } from "../ui/tag.tsx";
 import type { NodeLiveTelemetryState } from "../store.ts";
+import { TurnOnSheet } from "../pages/_shared/turn-on-sheet.tsx";
 import { StructuredLogsPanel } from "./StructuredLogsPanel.tsx";
 import {
   DEFAULT_CATALOG,
@@ -783,11 +782,9 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
 
   // Story 9.6 (R3; EXPERIENCE.md Workflows; component-specs 18): the '+' under each output opens the step picker there.
   // Picking a step sends one change: the step, the edge from that output and its place below it. A step from an off
-  // brick links to the brick on Bricks; an app step with no connection asks for its key in place.
+  // brick opens the turn-on sheet (story 9.11); an app step with no connection asks for its key in place.
   const canAddSteps = !isViewer && !isReplayMode && !workflowVisualDiff;
   const loadProjectSecrets = useStudioStore((s) => s.loadProjectSecrets);
-  const activeProjectId = useStudioStore((s) => s.activeProjectId);
-  const viewEnv = useStudioStore((s) => s.view.environment);
   const [picker, setPicker] = useState<{ stepId: string; portId: string; anchor: HTMLButtonElement } | null>(null);
   const [pickerSearch, setPickerSearch] = useState("");
   const [pickerActive, setPickerActive] = useState("");
@@ -802,6 +799,8 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
     authType: string;
   } | null>(null);
   const pickerGroups = useMemo(() => stepPickerGroups(paletteItems, pickerSearch), [paletteItems, pickerSearch]);
+  // Story 9.11: an off brick's step picked at a '+': the turn-on sheet is open for its brick, and the '+' gets focus back.
+  const [turnOn, setTurnOn] = useState<{ brickId: string; type: string; stepId: string; portId: string; opener: HTMLElement } | null>(null);
 
   const closePicker = useCallback(() => {
     setPicker(null);
@@ -846,6 +845,23 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
         closePicker();
         return;
       }
+      frames += 1;
+      requestAnimationFrame(tryFocus);
+    };
+    requestAnimationFrame(tryFocus);
+  };
+
+  /** Story 9.11: focuses a step's card once it is on the canvas (after the turn-on sheet adds it), brought into view. */
+  const focusCardWhenShown = (stepId: string) => {
+    let frames = 0;
+    const tryFocus = () => {
+      const card = document.querySelector<HTMLElement>(`[data-testid="canvas-node-${stepId}"]`);
+      if (card) {
+        revealCard(card);
+        card.focus();
+        return;
+      }
+      if (frames > 30) return;
       frames += 1;
       requestAnimationFrame(tryFocus);
     };
@@ -900,15 +916,25 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
     if (!picker || !canAddSteps || pickBusy.current) return;
     const item = paletteItems.find((p) => p.type === type);
     if (!item) return;
-    if (item.sourceKind === "brick" && !item.isBrickEnabled && item.brickId) {
-      // 'Turn on first': the brick on Bricks (story 9.11 opens the turn-on sheet here instead).
-      closePicker();
-      selectItem({ kind: "brick", id: item.brickId }, "bricks");
+    // One alert while another change saves; nothing is added and no sheet opens.
+    if (useStudioStore.getState().isMutating) {
+      setPickerError(STEP_PICKER_COPY.busy);
       return;
     }
-    if (useStudioStore.getState().isMutating) return;
     const source = workflow.nodes.find((n) => n.id === picker.stepId);
     if (!source) return;
+    if (item.sourceKind === "brick" && !item.isBrickEnabled && item.brickId) {
+      // Story 9.11 (R4): 'Turn on first' opens the turn-on sheet in place of the picker, with the step as an extra op of
+      // its confirm batch. A step this output can't feed says so in the picker and opens nothing.
+      const plan = planPickedStep(item, source, picker);
+      if (!plan.ok) {
+        setPickerError(plan.error);
+        return;
+      }
+      openTurnOn({ brickId: item.brickId, type: item.type, stepId: picker.stepId, portId: picker.portId, opener: picker.anchor });
+      closePicker();
+      return;
+    }
     pickBusy.current = true;
     try {
       await addPickedStep(item, source);
@@ -917,31 +943,57 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
     }
   };
 
-  const addPickedStep = async (item: PaletteNodeItem, source: WorkflowNode) => {
-    if (!picker) return;
-    const baseRevision = currentRevision;
+  /**
+   * What adding `item` after `from`'s output sends, on the workflow as it is now: the step's id, the edge from that
+   * output (into the step's main input, else the first input the output can feed) and its place below that output.
+   * Without `bind`, no key; an output that can't feed the step gives the picker's sentence instead.
+   */
+  const planPickedStep = (
+    item: PaletteNodeItem,
+    source: WorkflowNode,
+    from: { stepId: string; portId: string },
+    bind?: { ref: string; secretName: string },
+  ): { ok: true; stepId: string; ops: Array<Record<string, unknown>> } | { ok: false; error: string } => {
     const stepId = newStepId(workflow, item.type);
-    // The step's main input ("in") when it has one, else the first input this output can feed.
     const inputs = getCatalogNodeDefinition(item.type, catalog, projectState?.integrations).inputs.map((p) => p.id);
     const candidates = inputs.length === 0 ? ["in"] : [...inputs.filter((id) => id === "in"), ...inputs.filter((id) => id !== "in")];
     const draft = { ...workflow, nodes: [...workflow.nodes, { id: stepId, type: item.type, label: item.label, data: item.defaultData }] };
     const checks = candidates.map((port) => ({
       port,
-      check: validateWorkflowConnection(draft, picker.stepId, picker.portId, stepId, port, catalog, entities, projectState?.integrations),
+      check: validateWorkflowConnection(draft, from.stepId, from.portId, stepId, port, catalog, entities, projectState?.integrations),
     }));
     const fit = checks.find((c) => c.check.ok) ?? checks[0]!;
     const { port: targetPort, check } = fit;
-    if (!check.ok) {
-      setPickerError(STEP_PICKER_COPY.cantConnect(item.label, check.reason ?? ""));
-      return;
-    }
+    if (!check.ok) return { ok: false, error: STEP_PICKER_COPY.cantConnect(item.label, check.reason ?? "") };
     const outputs = getEffectiveNodePorts(source, catalog, entities, projectState?.integrations).outputs;
     const portIndex = Math.max(
       0,
-      outputs.findIndex((p) => p.id === picker.portId),
+      outputs.findIndex((p) => p.id === from.portId),
     );
-    const from = positions[picker.stepId] ?? { x: 48, y: 48 };
-    const position = newStepPosition(from, portIndex, Math.max(1, outputs.length), Object.values(positions));
+    const at = positions[from.stepId] ?? { x: 48, y: 48 };
+    const position = newStepPosition(at, portIndex, Math.max(1, outputs.length), Object.values(positions));
+    const { ops } = addStepOps({
+      workflow,
+      item,
+      from,
+      targetPort: check.targetPort?.id ?? targetPort,
+      position,
+      ...(bind ? { bind } : {}),
+      stamp: Date.now(),
+    });
+    return { ok: true, stepId, ops };
+  };
+
+  const addPickedStep = async (item: PaletteNodeItem, source: WorkflowNode) => {
+    if (!picker) return;
+    const baseRevision = currentRevision;
+    const from = { stepId: picker.stepId, portId: picker.portId };
+    // The connection is checked before any key is looked up: a step this output can't feed asks for nothing.
+    const check = planPickedStep(item, source, from);
+    if (!check.ok) {
+      setPickerError(check.error);
+      return;
+    }
     // An app step uses a key already saved for its app (the project's secrets are loaded first: the store only has them
     // after a visit to Connections), bound in the same revision; with none, the picker asks for one once it is added.
     const app = appOfStep(item);
@@ -955,15 +1007,12 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
       const state = useStudioStore.getState();
       savedKey = appSavedKey(app, state.secrets, state.projectState?.secretRefs ?? []);
     }
-    const { ops } = addStepOps({
-      workflow,
-      item,
-      from: { stepId: picker.stepId, portId: picker.portId },
-      targetPort: check.targetPort?.id ?? targetPort,
-      position,
-      ...(savedKey ? { bind: { ref: savedKey, secretName: stepSecretName(item.type) } } : {}),
-      stamp: Date.now(),
-    });
+    const plan = savedKey ? planPickedStep(item, source, from, { ref: savedKey, secretName: stepSecretName(item.type) }) : check;
+    if (!plan.ok) {
+      setPickerError(plan.error);
+      return;
+    }
+    const { stepId, ops } = plan;
     // On the revision the picker showed: if the workflow changed meanwhile (an agent's edit), nothing is added and the
     // builder picks again on the current one.
     const res = await commitOps(ops, STEP_PICKER_COPY.summary(item.label, source.label ?? source.id), { baseRevision, onStale: "refresh" });
@@ -1003,6 +1052,65 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
     return null;
   };
 
+  // Story 9.11: the step the turn-on sheet adds, planned on the workflow as it is now, so a confirm refused as stale
+  // (the sheet stays open on the server's state) adds it with a fresh id and place.
+  const turnOnItem = turnOn ? paletteItems.find((p) => p.type === turnOn.type) : undefined;
+  const turnOnSource = turnOn ? workflow.nodes.find((n) => n.id === turnOn.stepId) : undefined;
+  const turnOnPlan = turnOn && turnOnItem && turnOnSource ? planPickedStep(turnOnItem, turnOnSource, { stepId: turnOn.stepId, portId: turnOn.portId }) : null;
+  const turnOnStep = turnOnPlan?.ok ? turnOnPlan : null;
+  // Where focus goes when the sheet closes without adding the step: the '+' it was picked at, else (that step is gone)
+  // its source's card, else the canvas's first step. Read when the sheet closes, so it is never a stale element.
+  const turnOnOpener = useRef<{ opener: HTMLElement; stepId: string } | null>(null);
+  const turnOnAdded = useRef(false);
+  const turnOnReturnFocus = useCallback((): HTMLElement | null => {
+    const from = turnOnOpener.current;
+    if (from?.opener.isConnected) return from.opener;
+    const root = containerRef.current;
+    if (!root) return null;
+    const card = from ? root.querySelector<HTMLElement>(`[data-testid="canvas-node-${CSS.escape(from.stepId)}"]`) : null;
+    return card ?? root.querySelector<HTMLElement>("[aria-roledescription=step]");
+  }, []);
+  // The sheet's final focus: nothing when the step was added (its card takes focus), else the place above.
+  const turnOnFinalFocus = useCallback(() => (turnOnAdded.current ? false : (turnOnReturnFocus() ?? true)), [turnOnReturnFocus]);
+  // A sheet whose step can no longer be added (its step removed, a replay, the output can't feed it now) closes, says
+  // why in the page's alert, and gives focus back.
+  const turnOnGone = turnOn !== null && (!canAddSteps || !turnOnStep);
+  const turnOnGoneReason = !turnOnGone || !canAddSteps ? null : turnOnPlan && !turnOnPlan.ok ? turnOnPlan.error : STEP_PICKER_COPY.stale;
+  useEffect(() => {
+    if (!turnOnGone) return;
+    setTurnOn(null);
+    if (turnOnGoneReason) setCanvasAlert({ text: turnOnGoneReason });
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body && active.isConnected) return;
+      turnOnReturnFocus()?.focus();
+    });
+  }, [turnOnGone, turnOnGoneReason, setCanvasAlert, turnOnReturnFocus]);
+  const openTurnOn = (next: { brickId: string; type: string; stepId: string; portId: string; opener: HTMLElement }) => {
+    turnOnOpener.current = { opener: next.opener, stepId: next.stepId };
+    turnOnAdded.current = false;
+    setTurnOn(next);
+  };
+  const closeTurnOn = (turnedOn: string | null) => {
+    const added = turnedOn && turnOnStep ? turnOnStep.stepId : null;
+    turnOnAdded.current = added !== null;
+    setTurnOn(null);
+    if (added) {
+      // On: the new step is selected and its card takes focus, as after any pick.
+      selectItem({ kind: "node", id: added, workflowId: workflow.id });
+      focusCardWhenShown(added);
+    }
+    // Cancel: the sheet's final focus puts focus back on the '+' (turnOnFinalFocus).
+  };
+
+  // The output the sheet's step hangs off ("yes"), named only when its step has more than one.
+  const turnOnOutput = (() => {
+    if (!turnOn || !turnOnSource) return undefined;
+    const outputs = getEffectiveNodePorts(turnOnSource, catalog, entities, projectState?.integrations).outputs;
+    const port = outputs.find((p) => p.id === turnOn.portId);
+    return outputs.length > 1 ? stepOutputLabel(turnOn.portId, port?.label) : undefined;
+  })();
+
   const pickerSource = picker ? workflow.nodes.find((n) => n.id === picker.stepId) : undefined;
   const pickerSourceName = pickerSource ? pickerSource.label?.trim() || pickerSource.id : "";
   const pickerOutput = (() => {
@@ -1023,20 +1131,12 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
         name: item.label,
         line: item.summary,
         icon: stepIcon(item.type, item.role, item),
-        ...(off && activeProjectId
+        ...(off
           ? {
               off: {
                 mark: STEP_PICKER_COPY.offMark,
                 reason: STEP_PICKER_COPY.offReason(brick),
-                action: (
-                  <BrickLink
-                    project={activeProjectId}
-                    brickId={item.brickId ?? ""}
-                    env={viewEnv}
-                    label={STEP_PICKER_COPY.offAction(brick)}
-                    onFollow={closePicker}
-                  />
-                ),
+                action: <span data-testid={`step-picker-turn-on-${item.brickId}`}>{STEP_PICKER_COPY.offAction(brick)}</span>,
               },
             }
           : {}),
@@ -2245,6 +2345,22 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
         testId="step-picker"
       />
 
+      {/* Story 9.11 (R4): 'Turn on first' turns the brick on and adds the step in one revision, through the turn-on sheet. */}
+      <TurnOnSheet
+        brickId={turnOn && turnOnStep && !turnOnGone ? turnOn.brickId : null}
+        extraOps={turnOnStep?.ops ?? []}
+        label={
+          turnOnItem && turnOnSource
+            ? STEP_PICKER_COPY.turnOnSummary(turnOnItem.brickDisplayName ?? turnOn?.brickId ?? "", turnOnItem.label, turnOnSource.label ?? turnOnSource.id)
+            : undefined
+        }
+        stepNote={
+          turnOnItem && turnOnSource ? STEP_PICKER_COPY.turnOnStep(turnOnItem.label, turnOnSource.label?.trim() || turnOnSource.id, turnOnOutput) : undefined
+        }
+        finalFocus={turnOnFinalFocus}
+        onClose={closeTurnOn}
+      />
+
       {/* Structured Logs Bottom Drawer (CP6 Story 6.3): the Monitor stand-in until epic-studio-ship-pages. */}
       {logsDrawerOpen && (
         <section aria-label="Logs and errors" data-testid="logs-drawer" className="p-3.5 rounded-lg bg-surface-raised border border-border space-y-3 text-xs">
@@ -2638,26 +2754,5 @@ function ConnectAppInline({
         </Button>
       </div>
     </form>
-  );
-}
-
-/**
- * Story 9.6: 'Turn on first' links to the brick on Bricks (`/p/$project/bricks/$brickId`) with the typed router link.
- * The legacy shell the unit tests render has no router; there the words show without the link (Enter on the row still
- * goes to the brick, through the store).
- */
-function BrickLink({ project, brickId, env, label, onFollow }: { project: string; brickId: string; env: string; label: string; onFollow: () => void }) {
-  const router = useRouter({ warn: false });
-  if (!router) return <span data-testid={`step-picker-turn-on-${brickId}`}>{label}</span>;
-  return (
-    <Link
-      to="/p/$project/bricks/$brickId"
-      params={{ project, brickId }}
-      search={env === "production" || env === "sandbox" ? { env } : {}}
-      data-testid={`step-picker-turn-on-${brickId}`}
-      onClick={onFollow}
-    >
-      {label}
-    </Link>
   );
 }

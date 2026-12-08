@@ -70,7 +70,7 @@ describe("Editable Workflow Canvas, Step Picker, and Typed Port Validation", () 
 
   // Story 9.6: the title is the one docs/n8n-parity-scorecard.md cites (N8N-01). The palette is now the step picker at
   // the '+': its search, no trigger rows (the one trigger comes from 'Choose a trigger'), and 'Turn on first' for an
-  // off brick's step.
+  // off brick's step, which opens the turn-on sheet (story 9.11; the legacy palette's enable-brick modal is gone).
   it("1. creates a workflow via add_workflow, searches the palette, enforces max 1 trigger per workflow, and prompts to enable disabled bricks from the palette", async () => {
     const fetchSpy = installBackendFetchHandler();
     Element.prototype.scrollIntoView = function scrollIntoView() {};
@@ -123,21 +123,49 @@ describe("Editable Workflow Canvas, Step Picker, and Typed Port Validation", () 
       expect(wf.edges).toContainEqual(expect.objectContaining({ source: "node-if-2", sourceHandle: "true", target: "node-format-template-3" }));
     });
 
-    // A step from an off brick says 'Turn on first', with the reason and the way to the brick; nothing is added.
+    // A step from an off brick says 'Turn on first' with the reason; picking it opens the turn-on sheet (story 9.11).
     fireEvent.click(await screen.findByTestId("step-add-node-format-template-3-out"));
     const offSearch = await screen.findByTestId("step-picker-search");
     fireEvent.change(offSearch, { target: { value: "credit wallet debit" } });
     const offRow = screen.getByTestId("step-picker-item-credit-wallet.debit");
     expect(offRow.textContent).toContain("Turn on first");
     expect(screen.getByTestId("step-picker-off").textContent).toContain("Ledger & Credit Wallet is off");
-    expect(screen.getByTestId("step-picker-turn-on-credit-wallet").textContent).toBe("Turn on Ledger & Credit Wallet on Bricks");
+    expect(screen.getByTestId("step-picker-turn-on-credit-wallet").textContent).toContain("Pick it to see what turning on Ledger & Credit Wallet adds");
+    const offCommits = commits().length;
     fireEvent.keyDown(offSearch, { key: "Enter" });
-    await waitFor(() => {
-      expect(useStudioStore.getState().activeNav).toBe("bricks");
-    });
-    expect(useStudioStore.getState().selection).toEqual({ kind: "brick", id: "credit-wallet" });
+    await screen.findByTestId("brick-enable-sheet");
+    expect(screen.queryByTestId("step-picker")).toBeNull();
+    expect(screen.getByTestId("brick-enable-adds").textContent).toContain("Debit Credits");
+    // The sheet says the step is added in the same change, and that the step moves money.
+    expect(screen.getByTestId("brick-enable-extra-step").textContent).toBe("This also adds Debit Credits after Format Template, in the same change.");
+    expect(screen.getByTestId("brick-enable-money").textContent).toContain("Ledger & Credit Wallet and Debit Credits move money.");
+
+    // Cancel sends nothing: the brick stays off, the workflow keeps its three steps, and focus is back on the '+'.
+    fireEvent.click(screen.getByTestId("brick-enable-cancel"));
+    await waitFor(() => expect(screen.queryByTestId("brick-enable-sheet")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("step-add-node-format-template-3-out")));
+    expect(commits()).toHaveLength(offCommits);
     expect(useStudioStore.getState().projectState!.workflows[0]!.nodes).toHaveLength(3);
     expect(useStudioStore.getState().projectState!.bricks.some((b) => b.id === "credit-wallet")).toBe(false);
+
+    // Confirm turns the brick on and adds the step on that output in one revision: enable ops, then the step's ops.
+    fireEvent.click(await screen.findByTestId("step-add-node-format-template-3-out"));
+    const again = await screen.findByTestId("step-picker-search");
+    fireEvent.change(again, { target: { value: "credit wallet debit" } });
+    fireEvent.click(screen.getByTestId("step-picker-item-credit-wallet.debit"));
+    fireEvent.click(await screen.findByTestId("brick-enable-confirm"));
+    await waitFor(() => expect(screen.queryByTestId("brick-enable-sheet")).toBeNull());
+    expect(commits()).toHaveLength(offCommits + 1);
+    const batch = JSON.parse(String(commits().at(-1)![1]!.body)) as { ops: Array<{ type: string; brickId?: string }>; summary: string };
+    expect(batch.ops.map((op) => op.type)).toEqual(["enable_brick", "add_node", "connect_edges", "set_metadata"]);
+    expect(batch.ops[0]!.brickId).toBe("credit-wallet");
+    expect(batch.summary).toBe("Turn on Ledger & Credit Wallet and add Debit Credits after Format Template");
+    const state = useStudioStore.getState().projectState!;
+    expect(state.bricks.some((b) => b.id === "credit-wallet")).toBe(true);
+    expect(state.workflows[0]!.edges).toContainEqual(
+      expect.objectContaining({ source: "node-format-template-3", sourceHandle: "out", target: "node-credit-wallet-debit-4" }),
+    );
+    expect(useStudioStore.getState().selection).toEqual({ kind: "node", id: "node-credit-wallet-debit-4", workflowId: "wf-invoice-alert-flow" });
   });
 
   it("2. blocks incompatible port connections with reason banner ('Cannot connect number output to array input') and connects valid ports via connect_edges", async () => {
@@ -499,5 +527,57 @@ describe("Editable Workflow Canvas, Step Picker, and Typed Port Validation", () 
     );
     expect(fetchSpy.mock.calls.filter(([url]) => String(url).endsWith("/ops"))).toHaveLength(0);
     expect(useStudioStore.getState().projectState!.workflows[0]!.nodes).toHaveLength(2);
+  });
+  /** Story 9.11: a workflow of a webhook and a Total step, with Ledger & Credit Wallet off. */
+  const withTotal = () => {
+    const state = triggerOnly("owner");
+    state.projectState.workflows[0]!.nodes.push({ id: "node-math-2", type: "core.math", label: "Total", data: {} });
+    state.projectState.workflows[0]!.edges.push({ id: "e1", source: "trigger", target: "node-math-2", sourceHandle: "out", targetHandle: "in" } as never);
+    return state;
+  };
+  const pickDebit = async () => {
+    fireEvent.click(await screen.findByTestId("step-add-node-math-2-out"));
+    fireEvent.change(await screen.findByTestId("step-picker-search"), { target: { value: "credit wallet debit" } });
+    fireEvent.click(screen.getByTestId("step-picker-item-credit-wallet.debit"));
+  };
+
+  it("7. story 9.11: picking an off brick's step while another change saves shows one alert, opens no sheet and sends nothing", async () => {
+    const fetchSpy = installBackendFetchHandler();
+    Element.prototype.scrollIntoView = function scrollIntoView() {};
+    useStudioStore.getState().resetStore(withTotal());
+    render(<StudioApp />);
+    fireEvent.click(await screen.findByTestId("step-add-node-math-2-out"));
+    fireEvent.change(await screen.findByTestId("step-picker-search"), { target: { value: "credit wallet debit" } });
+    useStudioStore.setState({ isMutating: true });
+    fireEvent.click(screen.getByTestId("step-picker-item-credit-wallet.debit"));
+
+    const alert = await screen.findByTestId("step-picker-error");
+    expect(alert.getAttribute("role")).toBe("alert");
+    expect(alert.textContent).toBe("Another change is still saving.");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.queryByTestId("brick-enable-sheet")).toBeNull();
+    expect(fetchSpy.mock.calls.filter(([url]) => String(url).endsWith("/ops"))).toHaveLength(0);
+  });
+
+  it("8. story 9.11: a turn-on sheet whose step was removed meanwhile closes, says why in the page alert, and gives focus back to the canvas", async () => {
+    const fetchSpy = installBackendFetchHandler();
+    Element.prototype.scrollIntoView = function scrollIntoView() {};
+    useStudioStore.getState().resetStore(withTotal());
+    render(<StudioApp />);
+    await pickDebit();
+    await screen.findByTestId("brick-enable-sheet");
+    expect(useStudioStore.getState().canvasAlert).toBeNull();
+
+    // An agent removes Total (the step the new one would follow): its '+' is gone with it.
+    const state = structuredClone(useStudioStore.getState().projectState!);
+    state.workflows[0]!.nodes = state.workflows[0]!.nodes.filter((n) => n.id !== "node-math-2");
+    state.workflows[0]!.edges = [];
+    useStudioStore.setState({ projectState: state, currentRevision: 2 });
+
+    await waitFor(() => expect(screen.queryByTestId("brick-enable-sheet")).toBeNull());
+    expect(useStudioStore.getState().canvasAlert).toEqual({ text: "This workflow changed. Pick the step again." });
+    await waitFor(() => expect(document.activeElement?.getAttribute("data-testid")).toBe("canvas-node-trigger"));
+    expect(fetchSpy.mock.calls.filter(([url]) => String(url).endsWith("/ops"))).toHaveLength(0);
+    expect(useStudioStore.getState().projectState!.bricks.some((b) => b.id === "credit-wallet")).toBe(false);
   });
 });

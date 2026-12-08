@@ -38,6 +38,8 @@ export interface SheetProps {
   width?: "default" | "wide";
   /** What opening focuses; the sheet itself (which reads its title) when omitted. */
   initialFocus?: RefObject<HTMLElement | null>;
+  /** Where focus goes on close (Base UI's `finalFocus`); what opened it when omitted. */
+  finalFocus?: DialogPrimitive.Popup.Props["finalFocus"];
 }
 
 export function Sheet({
@@ -52,6 +54,7 @@ export function Sheet({
   confirm,
   width = "default",
   initialFocus,
+  finalFocus,
 }: SheetProps) {
   const [ownOpen, setOwnOpen] = useState(defaultOpen);
   const isOpen = open ?? ownOpen;
@@ -97,6 +100,7 @@ export function Sheet({
           ref={popup}
           data-slot="sheet"
           initialFocus={initialFocus ?? popup}
+          {...(finalFocus === undefined ? {} : { finalFocus })}
           className={cn(
             "fixed inset-y-0 right-0 z-50 flex max-w-full flex-col rounded-l-md elev-4 outline-hidden",
             width === "wide" ? "w-sheet-max" : "w-sheet-width",

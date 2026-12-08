@@ -81,7 +81,7 @@ const PICKER_GROUPS: StepPickerGroup[] = [
         off: {
           mark: "Turn on first",
           reason: "Feature flags is off. Turn it on to use this step; it adds the brick's steps, tables and routes.",
-          action: <span className="text-text-primary">Turn on Feature flags on Bricks</span>,
+          action: <span className="text-text-primary">Pick it to see what turning on Feature flags adds, then turn it on and add the step at once.</span>,
         },
       },
     ],
