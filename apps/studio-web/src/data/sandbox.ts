@@ -3,6 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { fetchProjectSandbox, fetchSandboxAppTables, startSandboxDeploy } from "../api.ts";
 import type { ProjectSandboxPayload, SandboxLastDeployPayload, SandboxLastDeployStepPayload } from "../api.ts";
 import { environmentsKey, isDeployOutcomeFrame } from "./environments.ts";
+import { environmentUpgradesKey } from "./upgrades.ts";
 
 // Story 8.8 (AD-7): a project's latest recorded sandbox deploy (story 8.10's `lastDeploy`, with the sandbox summary)
 // from `GET /api/projects/:project/sandbox`, cached once per project under `['p', projectId, 'sandbox']`. The running
@@ -249,6 +250,8 @@ export function invalidateDeployStateOnUpdate(client: QueryClient | null | undef
   if (!client || !projectId) return;
   void client.invalidateQueries({ queryKey: environmentsKey(projectId) }, { cancelRefetch: false });
   void client.invalidateQueries({ queryKey: sandboxKey(projectId) }, { cancelRefetch: false });
+  // Story 10.5: a deploy, a promote or a rollback changes what each environment runs, and so its waiting upgrades.
+  void client.invalidateQueries({ queryKey: environmentUpgradesKey(projectId) }, { cancelRefetch: false });
 }
 
 /** What a Try your app request remembers of the moment it was sent: the latest deploy then, and its measured total. */

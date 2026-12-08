@@ -49,6 +49,9 @@ export type RunSinceFilter = (typeof RUN_SINCE_FILTERS)[number];
 /** The Bricks page's tabs: In your app, Catalog, Imported APIs (story 10.1). */
 export type BricksTab = "app" | "catalog" | "imported";
 
+/** The brick inspector's tabs: Settings, About, Upgrades (stories 10.4, 10.5). */
+export type BrickPanel = "settings" | "about" | "upgrades";
+
 /** The Bricks page's category chips: the catalog's brick categories, and Apps for the curated integrations. */
 export const BRICK_CATEGORY_IDS = ["identity", "billing", "data", "automation", "communication", "ai", "developer", "governance", "apps"] as const;
 
@@ -111,6 +114,8 @@ export interface StudioView {
   bricksQuery: string;
   bricksCategory: string;
   bricksExperimental: boolean;
+  /** Bricks page (story 10.5): the selected brick's inspector tab (`panel=about|upgrades`, Settings when omitted). */
+  brickPanel: BrickPanel;
 }
 
 export const DEFAULT_VIEW: StudioView = {
@@ -138,6 +143,7 @@ export const DEFAULT_VIEW: StudioView = {
   bricksQuery: "",
   bricksCategory: "",
   bricksExperimental: false,
+  brickPanel: "settings",
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -256,6 +262,8 @@ export const bricksSearchSchema = z.object({
   q: text,
   category: choice(BRICK_CATEGORY_IDS),
   experimental: choice(["1"]),
+  // Story 10.5: the selected brick's inspector tab; only with a brick in the path (correctBricksSearch).
+  panel: choice(["settings", "about", "upgrades"], "settings"),
 });
 
 type OverviewSearch = z.output<typeof overviewSearchSchema>;
@@ -395,6 +403,25 @@ export function correctDataSearch({ location }: { location: { pathname: string; 
 }
 
 /**
+ * The Bricks route's `beforeLoad` (story 10.5): the inspector's tab (`panel`) only with a brick in the path (no dead
+ * param), then the search is corrected as every route's is, with a replace.
+ */
+export function correctBricksSearch({ location }: { location: { pathname: string; search: unknown } }): void {
+  const raw = (location.search ?? {}) as Record<string, unknown>;
+  const pathname = canonicalPath(location.pathname);
+  if (raw.panel !== undefined && /^\/p\/[^/]+\/bricks\/?$/.test(pathname)) {
+    const rest: Record<string, unknown> = { ...raw };
+    delete rest.panel;
+    const view = bricksSearchSchema.parse(rest);
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(view)) if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+    const text = query.toString();
+    throw redirect({ href: text ? `${pathname}?${text}` : pathname, replace: true });
+  }
+  correctSearch(bricksSearchSchema)({ location });
+}
+
+/**
  * The Workflows route's `beforeLoad` (story 9.8): the runs drawer's filters only while the runs drawer is open (no dead
  * params), then the search is corrected as every route's is, with a replace.
  */
@@ -493,6 +520,7 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
     view.bricksCategory =
       view.bricksTab !== "imported" && search.category && (BRICK_CATEGORY_IDS as readonly string[]).includes(search.category) ? search.category : "";
     view.bricksExperimental = view.bricksTab === "catalog" && search.experimental === "1";
+    view.brickPanel = search.panel === "about" || search.panel === "upgrades" ? search.panel : "settings";
   } else if (nav === "inbox") {
     view.inboxItem = item ?? "";
     view.inboxShow = search.show === "done" ? "done" : "pending";
@@ -559,6 +587,8 @@ export function hrefForState(state: StudioNavigationState): string | null {
       // No dead params in a shared link: Imported APIs has no categories, and only Catalog has "Include experimental".
       put("category", state.view.bricksTab !== "imported" ? state.view.bricksCategory : null);
       put("experimental", state.view.bricksTab === "catalog" && state.view.bricksExperimental ? "1" : null);
+      // Story 10.5: the inspector's tab, only while a brick is open.
+      put("panel", selection?.kind === "brick" && state.view.brickPanel !== "settings" ? state.view.brickPanel : null);
     } else if (nav === "data") {
       if (selection?.kind === "entity") path = `${base}/data/${enc(selection.id)}`;
       // No dead params in a shared link: only a table has tabs (not the wallet ledger, not an empty selection), and only

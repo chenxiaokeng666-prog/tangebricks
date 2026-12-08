@@ -272,7 +272,8 @@ describe("the deploy-state hooks refresh on frames, never by polling", () => {
     expect(spy).not.toHaveBeenCalled();
     invalidateEnvironmentsOnFrame(client, "acme", { type: "deploy", event: "deploy_failed" });
     invalidateSandboxOnFrame(client, "acme", { type: "deploy", event: "deploy_failed" });
-    expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([environmentsKey("acme"), sandboxKey("acme")]);
+    // Story 10.5: the upgrades waiting in each environment refresh with what the environment runs.
+    expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([environmentsKey("acme"), ["p", "acme", "upgrades"], sandboxKey("acme")]);
 
     // A reconnect with nothing cached yet: the first load reads the current state anyway.
     spy.mockClear();
@@ -281,6 +282,7 @@ describe("the deploy-state hooks refresh on frames, never by polling", () => {
     client.setQueryData(environmentsKey("acme"), []);
     invalidateEnvironmentsOnFrame(client, "acme", { type: "connected" });
     expect(spy).toHaveBeenCalledWith({ queryKey: environmentsKey("acme") }, { cancelRefetch: false });
+    expect(spy).toHaveBeenCalledWith({ queryKey: ["p", "acme", "upgrades"] }, { cancelRefetch: false });
   });
 });
 

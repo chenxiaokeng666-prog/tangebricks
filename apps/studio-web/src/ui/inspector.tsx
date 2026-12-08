@@ -178,6 +178,11 @@ export interface InspectorProps {
    * the arrow keys keeps focus on the steps; Enter on a step moves focus in.
    */
   focusOnOpen?: boolean;
+  /**
+   * Story 10.5: what the footer always holds at its start (the brick inspector's Turn off). With it the footer shows
+   * without unsaved edits too; Save and the unsaved count join it while edits are pending.
+   */
+  footer?: ReactNode;
 }
 
 export interface InspectorHandle {
@@ -204,6 +209,7 @@ export function Inspector({
   focusOnOpen = true,
   discardLabel = "Discard",
   savingReason = "Saving",
+  footer,
 }: InspectorProps) {
   const [root, setRoot] = useState<HTMLElement | null>(null);
   const [asking, setAsking] = useState(false);
@@ -239,16 +245,18 @@ export function Inspector({
     },
   }));
 
-  // Save removes the footer; if it held focus, focus would fall to the page and the trap and Esc would stop. It moves
-  // to the panel instead. (Removing a focused element fires no blur in browsers, so the flag survives the removal.)
+  // Save removes the footer (or, with a `footer`, its Save); if it held focus, focus would fall to the page and the trap
+  // and Esc would stop. It moves to the panel instead. (Removing a focused element fires no blur in browsers, so the
+  // flag survives the removal.)
   const footerHadFocus = useRef(false);
-  const hasFooter = unsavedCount > 0;
+  const pending = unsavedCount > 0;
+  const hasFooter = pending || Boolean(footer);
   useEffect(() => {
-    if (hasFooter || !footerHadFocus.current) return;
+    if (pending || !footerHadFocus.current) return;
     footerHadFocus.current = false;
     const active = root?.ownerDocument.activeElement;
     if (root && (!active || active === root.ownerDocument.body || !root.contains(active))) root.focus({ preventScroll: true });
-  }, [hasFooter, root]);
+  }, [pending, root]);
   const requestCloseRef = useRef(requestClose);
   requestCloseRef.current = requestClose;
 
@@ -327,7 +335,7 @@ export function Inspector({
           </div>
         )}
       </TabsFrame>
-      {unsavedCount > 0 ? (
+      {hasFooter ? (
         <footer
           onFocus={() => {
             footerHadFocus.current = true;
@@ -337,23 +345,28 @@ export function Inspector({
           }}
           className="sticky bottom-0 flex items-center justify-between gap-3 border-t border-border-1 bg-surface-1 px-4 py-3"
         >
-          <span role="status" className="min-w-0 truncate type-caption text-text-secondary tabular-nums">
-            {fields}
-          </span>
-          {showDiscard && onDiscard ? (
-            <Button variant="ghost" className="ml-auto" disabled={saving} disabledReason={savingReason} onClick={saving ? undefined : onDiscard}>
-              {discardLabel}
-            </Button>
+          {footer}
+          {pending ? (
+            <>
+              <span role="status" className={cn("min-w-0 truncate type-caption text-text-secondary tabular-nums", footer ? "ml-auto" : undefined)}>
+                {fields}
+              </span>
+              {showDiscard && onDiscard ? (
+                <Button variant="ghost" className="ml-auto" disabled={saving} disabledReason={savingReason} onClick={saving ? undefined : onDiscard}>
+                  {discardLabel}
+                </Button>
+              ) : null}
+              <Button
+                variant="primary"
+                loading={saving}
+                disabled={Boolean(saveDisabledReason)}
+                disabledReason={saveDisabledReason ?? ""}
+                onClick={saveDisabledReason ? undefined : onSave}
+              >
+                Save
+              </Button>
+            </>
           ) : null}
-          <Button
-            variant="primary"
-            loading={saving}
-            disabled={Boolean(saveDisabledReason)}
-            disabledReason={saveDisabledReason ?? ""}
-            onClick={saveDisabledReason ? undefined : onSave}
-          >
-            Save
-          </Button>
         </footer>
       ) : null}
       <ConfirmDialog

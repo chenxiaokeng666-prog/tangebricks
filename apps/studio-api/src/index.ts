@@ -10995,6 +10995,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       requiresAcknowledgement: report.requiresAcknowledgement,
       downgrades: report.downgrades,
       missing: report.missing,
+      // Story 10.5: the bricks the deployed lock holds (none without a deploy), so a client can tell a brick that is
+      // current there from one turned on since the last deploy. Additive: older clients ignore it.
+      deployedBricks: (params.lock?.bricks ?? []).map((b) => b.id),
       review: params.review,
       apply:
         report.upgradeAvailable && catalogVersion !== null

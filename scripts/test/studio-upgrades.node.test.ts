@@ -149,6 +149,10 @@ describe("Studio brick upgrades (story 6.1)", () => {
       const { session, orgId } = w;
       const P = `/api/projects/${PROJECT}/environments`;
 
+      // Story 10.5: before any deploy, nothing is deployed and no brick is in a lock.
+      const undeployed = await w.call("GET", `${P}/preview/upgrades`, undefined, session, orgId);
+      expect(undeployed.body).toMatchObject({ deployed: null, bricks: [], deployedBricks: [] });
+
       // ---- A: a fresh deploy has no previous lock and behaves as before
       const first = await w.call("POST", `${P}/preview/deploy`, {}, session, orgId);
       expect(first.status, JSON.stringify(first.body).slice(0, 600)).toBe(200);
@@ -158,6 +162,8 @@ describe("Studio brick upgrades (story 6.1)", () => {
       const filesA = await w.filesIn("production");
       const none = await w.call("GET", `${P}/production/upgrades`, undefined, session, orgId);
       expect(none.body).toMatchObject({ upgradeAvailable: false, highest: null, bricks: [], apply: null });
+      // Story 10.5: the bricks the deployed lock holds, so a brick turned on since the deploy is not "current".
+      expect(none.body.deployedBricks).toContain(BRICK);
 
       // ---- Studio now serves release B (a patch of one brick)
       const onB = w.studioOn(withVersion(shipped, B));
