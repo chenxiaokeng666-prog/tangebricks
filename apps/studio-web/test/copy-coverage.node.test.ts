@@ -4,7 +4,7 @@
 import { describe, expect, test } from "vitest";
 import { ERROR_COPY, errorCopy } from "../src/copy/errors.ts";
 import { knownReadinessCodes, readinessCopy } from "../src/copy/readiness.ts";
-import { apiErrorCodes, readinessNeedCodes } from "./copy-code-lists.ts";
+import { apiErrorCodes, readinessNeedCodes, studioApiImportCodes } from "./copy-code-lists.ts";
 
 const BARE_CODE = /^[A-Z][A-Z0-9_]{3,}$/;
 const APOLOGY = /\b(sorry|apologi[sz]e|apologies|oops|unfortunately)\b/i;
@@ -30,6 +30,29 @@ describe("Story 7.10: every API error code has a sentence", () => {
       expect(copy.sentence).not.toMatch(BARE_CODE);
       expect(`${copy.sentence} ${copy.fix ?? ""}`).not.toContain(code);
       expect(`${copy.sentence} ${copy.fix ?? ""}`).not.toMatch(APOLOGY);
+    }
+  });
+});
+
+describe("Story 10.6: every IMPORT_ code studio-api returns has a sentence and a fix", () => {
+  const codes = studioApiImportCodes();
+
+  test("the import codes were read, including the request cap the routes answer themselves", () => {
+    expect(codes.length).toBeGreaterThan(15);
+    expect(codes).toEqual(expect.arrayContaining(["IMPORT_URL_NOT_HTTPS", "IMPORT_URL_CREDENTIALS", "IMPORT_SPEC_TOO_LARGE", "IMPORT_TOO_MANY_OPERATIONS"]));
+    expect(codes).toContain("IMPORT_REQUEST_TOO_LARGE");
+    // The general reader finds them too, so the coverage test above holds them to the same rules.
+    expect(apiErrorCodes()).toEqual(expect.arrayContaining(codes));
+  });
+
+  test("each has its own entry with a sentence and a fix, neither naming the code", () => {
+    const missing = codes.filter((code) => !Object.hasOwn(ERROR_COPY, code));
+    expect(missing, `IMPORT_ codes with no copy in src/copy/errors.ts: ${missing.join(", ")}`).toEqual([]);
+    for (const code of codes) {
+      const copy = errorCopy(code);
+      expect(copy.sentence, code).toMatch(/^[A-Z].*[.]$/);
+      expect(copy.fix, code).toMatch(/^[A-Z].*[.]$/);
+      expect(`${copy.sentence} ${copy.fix}`).not.toContain(code);
     }
   });
 });
