@@ -808,5 +808,31 @@ describe("Story 7.1 — Evolved MCP Tool Surface & Dual-Surface Contract (AC 1, 
     expect(slice.slice.workflow.trigger).toEqual({ kind: "webhook" });
     expect(slice.slice.workflow.nodes.find((n) => n.id === "t")?.type).toBe("core.webhook");
     expect(slice.slice.workflow.edges.map((e) => e.id)).toEqual(["e1"]);
+
+    // Story 9.5 review: restore marks the server's stored undo only; an agent's op with it is refused (here a money step
+    // passed off as a restore), in apply and propose mode, and nothing changes.
+    for (const mode of ["apply", "propose"] as const) {
+      const smuggled = await callStudioMcp("apply_ops", {
+        project,
+        expectedRev: setupRev + 1,
+        mode,
+        ops: [
+          {
+            opId: `st-r-${mode}`,
+            type: "set_workflow_trigger",
+            workflowId: "wf_intake",
+            trigger: { kind: "manual" },
+            step: { id: "t", type: "credit-wallet.debit", data: {} },
+            restore: true,
+          },
+        ],
+      });
+      expect(smuggled.isError).toBe(true);
+      expect(smuggled.text).toContain("RESTORE_NOT_ALLOWED");
+    }
+    const after = (await callStudioMcp("get_blueprint_slice", { project, workflowId: "wf_intake" })).json<{
+      slice: { workflow: { nodes: Array<{ id: string; type: string }> } };
+    }>();
+    expect(after.slice.workflow.nodes.find((n) => n.id === "t")?.type).toBe("core.webhook");
   });
 });

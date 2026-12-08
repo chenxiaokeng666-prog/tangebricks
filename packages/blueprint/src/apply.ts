@@ -30,6 +30,7 @@ import {
 import type { BlueprintMetadata, BlueprintState, SettingValue, Workflow, WorkflowEdge, WorkflowNode } from "./schema.ts";
 import { catalogForState, projectIntegrationsProblem, registryForState } from "./integrations.ts";
 import { applySetIntegration } from "./apply-integration.ts";
+import { isTriggerStepType, triggerKindOfStep } from "./trigger.ts";
 
 export interface BlueprintValidationError {
   code: string;
@@ -1051,11 +1052,29 @@ export function applyOp(state: BlueprintState, rawOp: unknown, baseCatalog: Cata
         };
       }
 
-      const isTriggerStep = (type: string) => effectiveNodeRegistry.get(type)?.category === "trigger" || type.startsWith("trigger.");
+      // Story 9.5 review: one predicate decides what the trigger step is (a trigger from a brick or an API that has since
+      // left the registry still is one, so it is replaced, not joined by a second trigger).
+      const isTriggerStep = (type: string) => isTriggerStepType(type, effectiveNodeRegistry.get(type)?.category);
       const existing = wf.nodes.find((n) => isTriggerStep(n.type)) ?? null;
       const step = op.step;
 
-      if (step && !op.restore && !isTriggerStep(step.type)) {
+      // Only an inverse (restore) may clear the record or remove the step: it puts back a workflow that had none.
+      if (!op.restore && (op.trigger === null || step === null)) {
+        return {
+          ok: false,
+          errors: [
+            {
+              code: "INVALID_TRIGGER",
+              path: `workflows.${op.workflowId}.trigger`,
+              message: "set_workflow_trigger needs both a trigger and a trigger step",
+              suggestedFix: 'Give a trigger such as { "kind": "manual" } and its step, such as { "id": "trigger", "type": "trigger.manual", "data": {} }',
+            },
+          ],
+        };
+      }
+
+      // A restore still puts back only a trigger step (an inverse never carries anything else).
+      if (step && !isTriggerStep(step.type)) {
         return {
           ok: false,
           errors: [
@@ -1067,6 +1086,33 @@ export function applyOp(state: BlueprintState, rawOp: unknown, baseCatalog: Cata
             },
           ],
         };
+      }
+      const record = op.trigger;
+      if (step && !op.restore && record !== null && record !== undefined) {
+        // The record and the step say the same: an event names its step's type, other kinds match the step's kind.
+        const recordKind = typeof record === "string" ? record : record.kind;
+        const recordEvent = typeof record === "string" ? undefined : record.event;
+        const stepKind = triggerKindOfStep(step.type);
+        const mismatch = recordKind === "event" ? recordEvent !== step.type : recordKind !== stepKind;
+        if (mismatch) {
+          return {
+            ok: false,
+            errors: [
+              {
+                code: "TRIGGER_KIND_MISMATCH",
+                path: `workflows.${op.workflowId}.trigger`,
+                message:
+                  recordKind === "event"
+                    ? `an event trigger must name its step's type ("${step.type}") as its event`
+                    : `a ${recordKind} trigger can't start with "${step.type}" (a ${stepKind} step)`,
+                suggestedFix:
+                  recordKind === "event"
+                    ? `Set trigger to { "kind": "event", "event": "${step.type}" }`
+                    : `Set trigger to { "kind": "${stepKind}" }, or use a ${recordKind} trigger step`,
+              },
+            ],
+          };
+        }
       }
       if (step && wf.nodes.some((n) => n.id === step.id && n.id !== existing?.id)) {
         return {
@@ -1116,10 +1162,14 @@ export function applyOp(state: BlueprintState, rawOp: unknown, baseCatalog: Cata
         nextNodes = existing ? wf.nodes.filter((n) => n.id !== existing.id) : wf.nodes;
       }
 
-      const graphErrors = validateWorkflowGraph(op.workflowId, nextNodes, nextEdges, effectiveNodeRegistry, {
-        requireTrigger: false,
-        rejectOrphans: false,
-      });
+      // An inverse puts back a step the workflow had; its type may have left the registry since (an imported API
+      // removed), so only the registry's graph check is skipped for it, never the trigger-step check above.
+      const graphErrors = op.restore
+        ? []
+        : validateWorkflowGraph(op.workflowId, nextNodes, nextEdges, effectiveNodeRegistry, {
+            requireTrigger: false,
+            rejectOrphans: false,
+          });
       if (graphErrors.length > 0) {
         return { ok: false, errors: graphErrors };
       }

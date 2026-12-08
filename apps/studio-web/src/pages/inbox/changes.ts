@@ -210,8 +210,11 @@ function changeRow(op: Op, proposal: ProposalRecord, names = namer(proposal), ba
     }
     case "set_workflow_trigger": {
       // Story 9.5: the trigger before (the project as it is now) and after, in the trigger tag's words.
-      const after = triggerTagText(triggerKindOf(op.trigger));
       const old = triggerNow(base, op.workflowId);
+      if (op.trigger === null && op.step === null) {
+        return { id, kind: "removed", object: workflow(op.workflowId), type: "Trigger", name: "Remove", ...(old ? { before: old } : {}) };
+      }
+      const after = triggerTagText(triggerKindOf(op.trigger));
       return {
         id,
         kind: "changed",

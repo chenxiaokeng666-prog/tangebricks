@@ -118,6 +118,7 @@ export function describeChange(op: Op, before: ChangeNamesBefore = {}): string {
     case "set_workflow_trigger": {
       // Story 9.5: how a workflow starts, in the trigger tag's words.
       const name = before.workflow?.(op.workflowId)?.trim() || `the ${op.workflowId} workflow`;
+      if (op.trigger === null && op.step === null) return `Remove the trigger of ${name}`;
       const tag = triggerTagText(triggerKindOf(op.trigger)).toLowerCase();
       return `Start ${name} with ${/^[aeiou]/.test(tag) ? "an" : "a"} ${tag}`;
     }

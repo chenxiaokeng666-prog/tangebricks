@@ -84,7 +84,7 @@ export const TRIGGER_CHOOSER_COPY = {
     manual: { name: "Manual", line: "Starts when you press Test, or when your app calls it." },
     webhook: { name: "Webhook", line: "Starts when another service sends a request to its URL." },
     schedule: { name: "Schedule", line: "Starts on a timer, such as every hour." },
-    queue: { name: "Queue", line: "Starts once for each message put on its queue." },
+    queue: { name: "Queue", line: "Starts once for each message on its queue. Nothing sends queue messages to a workflow yet." },
     event: { name: "Event", line: "Starts when one of your bricks reports something, such as a new record." },
   } satisfies Record<TriggerKind, { name: string; line: string }>,
   stepLabel: {

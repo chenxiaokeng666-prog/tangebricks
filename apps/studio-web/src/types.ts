@@ -9,6 +9,7 @@ import {
   buildCatalogNodeRegistry,
   computeReadiness,
   createEmptyBlueprint,
+  isTriggerStepType,
   normalizeBlueprintState,
   semanticHash as canonicalSemanticHash,
 } from "@tangebricks/blueprint";
@@ -1843,7 +1844,8 @@ export function isTriggerNodeType(
   catalog: Record<string, CatalogBrickManifest> = DEFAULT_CATALOG,
   projectIntegrations?: ProjectIntegrationRecords,
 ): boolean {
-  return getCatalogNodeDefinition(nodeType, catalog, projectIntegrations).role === "trigger";
+  // Story 9.5 review: the blueprint's one predicate, so Studio and set_workflow_trigger agree on the trigger step.
+  return isTriggerStepType(nodeType, getCatalogNodeDefinition(nodeType, catalog, projectIntegrations).role === "trigger" ? "trigger" : undefined);
 }
 
 export function getPaletteCatalogItems(

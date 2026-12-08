@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { describeChange } from "../src/copy/changes.ts";
 import { changeRows } from "../src/pages/inbox/changes.ts";
 import { triggerEventChoices, workflowTriggerKind } from "../src/pages/workflows/step-face.ts";
-import { DEFAULT_CATALOG, getPaletteCatalogItems } from "../src/types.ts";
+import { DEFAULT_CATALOG, getPaletteCatalogItems, isTriggerNodeType } from "../src/types.ts";
 import type { ProposalRecord } from "../src/types.ts";
 
 const op = {
@@ -31,6 +31,23 @@ describe("set_workflow_trigger copy (story 9.5)", () => {
   it("the change line names the workflow and the trigger", () => {
     expect(describeChange(op, { workflow: () => "Orders" })).toBe("Start Orders with an event trigger");
     expect(describeChange({ ...op, trigger: { kind: "schedule" } })).toBe("Start the wf_orders workflow with a schedule trigger");
+  });
+
+  it("the undo of a workflow's first trigger reads as removing it", () => {
+    const remove = { ...op, trigger: null, step: null, restore: true as const };
+    expect(describeChange(remove, { workflow: () => "Orders" })).toBe("Remove the trigger of Orders");
+    const [row] = changeRows({ ...proposal, ops: [remove] } as unknown as ProposalRecord, {
+      workflows: [{ id: "wf_orders", name: "Orders", trigger: { kind: "webhook" }, nodes: [], edges: [] }],
+    });
+    expect(row).toMatchObject({ kind: "removed", type: "Trigger", name: "Remove", before: "Webhook trigger" });
+  });
+
+  it("Studio's trigger step is the blueprint's: a step from an API that has left the project still counts", () => {
+    expect(isTriggerNodeType("int:gone.trigger.order_paid")).toBe(true);
+    expect(isTriggerNodeType("trigger.queue")).toBe(true);
+    expect(isTriggerNodeType("core.brick_event")).toBe(true);
+    expect(isTriggerNodeType("dynamic-entities.record_created")).toBe(true);
+    expect(isTriggerNodeType("core.noop")).toBe(false);
   });
 
   it("events are the trigger steps of turned-on bricks other than webhooks; core.brick_event is not one", () => {

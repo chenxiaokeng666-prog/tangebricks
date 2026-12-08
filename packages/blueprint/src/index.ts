@@ -77,7 +77,9 @@ export {
   UnbindSecretRefOpSchema,
   UpdateEntityOpSchema,
   UpdateNodeOpSchema,
+  carriesRestore,
   collectOpTargets,
+  inverseFingerprint,
   opTargets,
   primaryTargetForOp,
   targetKey,
@@ -110,6 +112,7 @@ export type {
 } from "./ops.ts";
 
 export { applyOp, applyOps, buildCatalogNodeRegistry } from "./apply.ts";
+export { isTriggerStepType, triggerKindOfStep } from "./trigger.ts";
 
 export { IMPORTED_APP_PATTERN, PROJECT_INTEGRATIONS_MAX, catalogForState, projectIntegrationManifestsOf } from "./integrations.ts";
 export type { ProjectIntegration, ProjectIntegrationAcknowledgement } from "./integrations.ts";

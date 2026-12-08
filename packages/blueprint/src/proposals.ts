@@ -183,6 +183,8 @@ export function summarizeProposalOps(ops: ReadonlyArray<Op>, currentState?: Blue
       }
       case "set_workflow_trigger": {
         const name = currentState?.workflows.find((w) => w.id === op.workflowId)?.name.trim();
+        // An undo of a workflow's first trigger clears it: say so, not "to manual".
+        if (op.trigger === null && op.step === null) return `Remove the trigger of ${name || op.workflowId}`;
         return `Set the trigger of ${name || op.workflowId} to ${triggerKindOf(op.trigger)}`;
       }
       case "add_node":

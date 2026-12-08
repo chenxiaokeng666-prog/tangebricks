@@ -20,6 +20,7 @@ import type {
   WorkflowNode,
 } from "./schema.ts";
 import type { ProjectIntegration } from "./integrations.ts";
+import { isTriggerStepType } from "./trigger.ts";
 
 export const OP_TYPES = [
   "enable_brick",
@@ -368,6 +369,28 @@ export interface SetWorkflowTriggerOp {
   restore?: true;
 }
 
+/** True when an op carries `restore`: set only on the inverses the server stores with a revision (story 9.5 review). */
+export function carriesRestore(op: unknown): boolean {
+  return typeof op === "object" && op !== null && Object.hasOwn(op, "restore");
+}
+
+/** An op as it is matched against stored inverses: its keys sorted, without its opId (undo and revert renumber it). */
+export function inverseFingerprint(op: unknown): string {
+  const stable = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(stable);
+    if (typeof value === "object" && value !== null) {
+      return Object.fromEntries(
+        Object.keys(value)
+          .sort()
+          .map((key) => [key, stable((value as Record<string, unknown>)[key])]),
+      );
+    }
+    return value;
+  };
+  const { opId: _opId, ...rest } = (typeof op === "object" && op !== null ? op : {}) as Record<string, unknown>;
+  return JSON.stringify(stable(rest));
+}
+
 /** The kind a trigger record names ("manual" for a workflow without one), for summaries. */
 export function triggerKindOf(trigger: Workflow["trigger"] | null | undefined): string {
   if (trigger === null || trigger === undefined) return "manual";
@@ -521,6 +544,24 @@ export function targetKey(op: Op, state?: BlueprintState): string[] {
       // Story 9.5: the workflow's trigger, and the step it sets (an edit to that step collides; other steps do not).
       keys.add(`workflow:${op.workflowId}:trigger`);
       if (op.step) keys.add(`workflow:${op.workflowId}:node:${op.step.id}`);
+      {
+        // Story 9.5 review: the trigger step it replaces, with its edges and output ports, as remove_node names them, so
+        // a concurrent edit of the old trigger step conflicts instead of rebasing under it. Without a registry here, the
+        // step is found by its shape or as the step an event record names.
+        const wf = state?.workflows.find((w) => w.id === op.workflowId);
+        const record = wf?.trigger;
+        const recordEvent = record && typeof record === "object" ? record.event : undefined;
+        const current = wf?.nodes.find((n) => isTriggerStepType(n.type) || (recordEvent !== undefined && n.type === recordEvent));
+        if (wf && current) {
+          keys.add(`workflow:${op.workflowId}:node:${current.id}`);
+          for (const edge of wf.edges) {
+            if (edge.source !== current.id && edge.target !== current.id) continue;
+            keys.add(`workflow:${op.workflowId}:edge:${edge.id}`);
+            keys.add(`workflow:${op.workflowId}:port:${edge.source}:out:${edge.sourceHandle ?? "out"}`);
+            keys.add(`workflow:${op.workflowId}:port:${edge.target}:in:${edge.targetHandle ?? "in"}`);
+          }
+        }
+      }
       break;
     case "add_node":
       keys.add(`workflow:${op.workflowId}:node:${op.node.id}`);

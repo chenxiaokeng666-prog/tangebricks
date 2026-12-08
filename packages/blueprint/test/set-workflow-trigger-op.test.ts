@@ -10,6 +10,7 @@ import {
   classifyProposalRisk,
   collectOpTargets,
   createEmptyBlueprint,
+  normalizeBlueprintState,
   semanticHash,
   summarizeProposalOps,
 } from "../src/index.ts";
@@ -141,7 +142,7 @@ describe("set_workflow_trigger (story 9.5)", () => {
     expect(clash.ok).toBe(false);
     if (!clash.ok) expect(clash.errors[0]?.code).toBe("duplicate_node");
 
-    const connected = applyOp(state, set({ workflowId: "wf-intake", trigger: null, step: null }), catalog);
+    const connected = applyOp(state, set({ workflowId: "wf-intake", trigger: null, step: null, restore: true }), catalog);
     expect(connected.ok).toBe(false);
     if (!connected.ok) expect(connected.errors[0]).toMatchObject({ code: "TRIGGER_STEP_CONNECTED", path: "workflows.wf-intake.nodes.t1" });
 
@@ -163,8 +164,31 @@ describe("set_workflow_trigger (story 9.5)", () => {
 
   test("collides with another trigger change and with an edit of the trigger step, not with other steps", () => {
     const state = seeded();
-    const keys = collectOpTargets(set({ workflowId: "wf-intake", step: { id: "t1", type: "core.schedule", data: {} } }), state, state);
-    expect([...keys].sort()).toEqual(["workflow:wf-intake:node:t1", "workflow:wf-intake:trigger"]);
+    const keys = collectOpTargets(
+      set({ workflowId: "wf-intake", trigger: { kind: "schedule" }, step: { id: "t1", type: "core.schedule", data: {} } }),
+      state,
+      state,
+    );
+    expect([...keys].sort()).toEqual([
+      "workflow:wf-intake:edge:e1",
+      "workflow:wf-intake:node:t1",
+      "workflow:wf-intake:port:p1:in:in",
+      "workflow:wf-intake:port:t1:out:out",
+      "workflow:wf-intake:trigger",
+    ]);
+    // A new step id still names the old trigger step and its wiring: an edit of t1 or a new wire from it conflicts.
+    const renamed = collectOpTargets(
+      set({ workflowId: "wf-intake", trigger: { kind: "manual" }, step: { id: "start", type: "trigger.manual", data: {} } }),
+      state,
+      state,
+    );
+    expect(renamed).toContain("workflow:wf-intake:node:t1");
+    const wire = collectOpTargets(
+      { opId: "c", type: "connect_edges", workflowId: "wf-intake", edges: [{ id: "e9", source: "t1", target: "p1", sourceHandle: "out", targetHandle: "in" }] },
+      state,
+      state,
+    );
+    expect(wire.some((k) => renamed.includes(k))).toBe(true);
     const stepEdit = collectOpTargets({ opId: "u", type: "update_node", workflowId: "wf-intake", nodeId: "t1", label: "x" }, state, state);
     expect(stepEdit.some((k) => keys.includes(k))).toBe(true);
     const other = collectOpTargets({ opId: "u", type: "update_node", workflowId: "wf-intake", nodeId: "p1", label: "x" }, state, state);
@@ -176,6 +200,69 @@ describe("set_workflow_trigger (story 9.5)", () => {
     expect(classifyApplyRisk([set()], { currentState: state }).risky).toBe(false);
     expect(summarizeProposalOps([set()], state)).toBe("Set the trigger of New to webhook");
     expect(summarizeProposalOps([set()])).toBe("Set the trigger of wf-new to webhook");
+    // The undo of a workflow's first trigger clears it, and says so.
+    expect(summarizeProposalOps([set({ trigger: null, step: null, restore: true })], state)).toBe("Remove the trigger of New");
+  });
+
+  test("without restore, the trigger and the step are both required and must agree", () => {
+    const state = seeded();
+    for (const op of [set({ trigger: null }), set({ step: null })]) {
+      const res = applyOp(state, op, catalog);
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.errors[0]?.code).toBe("INVALID_TRIGGER");
+    }
+    const wrongKind = applyOp(state, set({ trigger: { kind: "schedule" } }), catalog);
+    expect(wrongKind.ok).toBe(false);
+    if (!wrongKind.ok) expect(wrongKind.errors[0]?.code).toBe("TRIGGER_KIND_MISMATCH");
+    const wrongEvent = applyOp(
+      state,
+      set({ trigger: { kind: "event", event: "something.else" }, step: { id: "trigger", type: "dynamic-entities.record_created", data: {} } }),
+      catalog,
+    );
+    expect(wrongEvent.ok).toBe(false);
+    if (!wrongEvent.ok) expect(wrongEvent.errors[0]?.code).toBe("TRIGGER_KIND_MISMATCH");
+  });
+
+  test("restore still puts back only a trigger step: a money step or any other step is refused", () => {
+    const state = seeded();
+    for (const type of ["credit-wallet.debit", "core.noop"]) {
+      const res = applyOp(state, set({ restore: true, step: { id: "trigger", type, data: {} } }), catalog);
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.errors[0]?.code).toBe("INVALID_TRIGGER_STEP");
+    }
+    // And the gate calls a money step a money change whatever the workflow holds now.
+    const money = set({ restore: true, step: { id: "trigger", type: "credit-wallet.debit", data: {} } });
+    const risk = classifyApplyRisk([money], { currentState: state });
+    expect(risk.risky).toBe(true);
+    expect(risk.reasons).toEqual(["money setting: set_workflow_trigger:credit-wallet.debit"]);
+  });
+
+  test("a trigger step whose API has left the registry is still the trigger step: it is replaced, not joined", () => {
+    const state: BlueprintState = {
+      ...seeded(),
+      workflows: [
+        {
+          id: "wf-api",
+          name: "Api",
+          trigger: { kind: "webhook" },
+          nodes: [
+            { id: "t", type: "int:acme.trigger.order_paid", data: {} },
+            { id: "n", type: "core.noop", data: {} },
+          ],
+          edges: [{ id: "e", source: "t", target: "n", sourceHandle: "out", targetHandle: "in" }],
+        },
+      ],
+    };
+    const res = applyOp(state, set({ workflowId: "wf-api", trigger: { kind: "manual" }, step: { id: "t", type: "trigger.manual", data: {} } }), catalog);
+    if (!res.ok) throw new Error(JSON.stringify(res.errors));
+    const wf = res.state.workflows[0]!;
+    expect(wf.nodes.map((n) => n.type).sort()).toEqual(["core.noop", "trigger.manual"]);
+    expect(wf.edges).toEqual(state.workflows[0]!.edges);
+    expect(res.inverseOps[0]).toMatchObject({ step: { id: "t", type: "int:acme.trigger.order_paid" }, restore: true });
+    // The inverse puts the old step back although its type is no longer registered.
+    const back = applyOps(res.state, res.inverseOps, catalog);
+    if (!back.ok) throw new Error(JSON.stringify(back.errors));
+    expect(back.state.workflows[0]).toEqual(normalizeBlueprintState(state).workflows[0]);
   });
 
   test("changing the trigger of a workflow that moves money needs a proposal", () => {

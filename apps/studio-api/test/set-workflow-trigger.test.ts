@@ -169,4 +169,125 @@ describe("set_workflow_trigger through the Studio API (story 9.5)", () => {
     expect(plain.status, JSON.stringify(plain.body)).toBe(200);
     expect(plain.body.revision).toBe(revision + 1);
   });
+  test("restore is only for stored inverses: a caller's own restore op is refused, a stored undo still applies", async () => {
+    const project = `set-trigger-restore-${crypto.randomUUID().slice(0, 8)}`;
+    const { headers: tokenHeaders } = await ensureTestProjectToken(studioEnv, project);
+    const owner = await defaultOwnerSessionHeaders(studioEnv);
+    const seed = await postOpsWithReview(studioEnv, project, tokenHeaders, {
+      ops: [
+        { opId: "s1", type: "enable_brick", brickId: "multi-workspace" },
+        { opId: "s2", type: "add_workflow", workflow: { id: "wf_plain", name: "Plain", trigger: { kind: "manual" }, nodes: [], edges: [] } },
+      ],
+    });
+    expect(seed.status).toBe(200);
+    const { revision } = (await seed.json()) as StateBody;
+
+    // An agent smuggling a money step in as a "restore" of a plain workflow: refused, nothing changes.
+    const money = await call(`/api/projects/${project}/ops`, tokenHeaders, {
+      body: {
+        baseRevision: revision,
+        mode: "apply",
+        ops: [
+          {
+            opId: "st-m",
+            type: "set_workflow_trigger",
+            workflowId: "wf_plain",
+            trigger: { kind: "manual" },
+            step: { id: "trigger", type: "credit-wallet.debit", data: {} },
+            restore: true,
+          },
+        ],
+      },
+    });
+    expect(money.status).toBeGreaterThanOrEqual(400);
+    expect(JSON.stringify(money.body)).toMatch(/RESTORE_NOT_ALLOWED|PROPOSAL_REQUIRED/);
+    // As a proposal too, and for a person's session, and for rename_workflow's restore.
+    for (const [headers, mode, op] of [
+      [tokenHeaders, "propose", { opId: "st-p", type: "set_workflow_trigger", workflowId: "wf_plain", trigger: null, step: null, restore: true }],
+      [owner, "apply", { opId: "st-o", type: "set_workflow_trigger", workflowId: "wf_plain", trigger: null, step: null, restore: true }],
+      [owner, "apply", { opId: "rn-o", type: "rename_workflow", workflowId: "wf_plain", name: "   ", restore: true }],
+    ] as const) {
+      const res = await call(`/api/projects/${project}/ops`, headers, { body: { baseRevision: revision, mode, ops: [op] } });
+      expect(res.status, JSON.stringify(res.body)).toBe(422);
+      expect(JSON.stringify(res.body)).toContain("RESTORE_NOT_ALLOWED");
+    }
+    expect((await call(`/api/projects/${project}`, owner)).body.revision).toBe(revision);
+
+    // Studio's Ctrl+Z sends the stored inverse back (with a fresh opId): it applies.
+    const set = await call(`/api/projects/${project}/ops`, owner, {
+      body: {
+        baseRevision: revision,
+        ops: [
+          {
+            opId: "st-1",
+            type: "set_workflow_trigger",
+            workflowId: "wf_plain",
+            trigger: { kind: "webhook" },
+            step: { id: "trigger", type: "core.webhook", data: {} },
+          },
+        ],
+      },
+    });
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    const undo = await call(`/api/projects/${project}/ops`, owner, {
+      body: {
+        baseRevision: revision + 1,
+        summary: "Undo",
+        ops: [{ opId: "undo-1", type: "set_workflow_trigger", workflowId: "wf_plain", trigger: { kind: "manual" }, step: null, restore: true }],
+      },
+    });
+    expect(undo.status, JSON.stringify(undo.body)).toBe(200);
+    const wf = (undo.body as StateBody).state.workflows.find((w) => w.id === "wf_plain")!;
+    expect(wf).toMatchObject({ trigger: { kind: "manual" }, nodes: [] });
+  });
+
+  test("a concurrent edit of the old trigger step conflicts with a trigger change made from the same base", async () => {
+    const project = `set-trigger-race-${crypto.randomUUID().slice(0, 8)}`;
+    const { headers: tokenHeaders } = await ensureTestProjectToken(studioEnv, project);
+    const owner = await defaultOwnerSessionHeaders(studioEnv);
+    const seed = await postOpsWithReview(studioEnv, project, tokenHeaders, {
+      ops: [
+        { opId: "s1", type: "enable_brick", brickId: "multi-workspace" },
+        {
+          opId: "s2",
+          type: "add_workflow",
+          workflow: {
+            id: "wf_r",
+            name: "Race",
+            trigger: { kind: "webhook" },
+            nodes: [
+              { id: "t", type: "core.webhook", data: { method: "post" } },
+              { id: "n", type: "core.noop", data: {} },
+            ],
+            edges: [{ id: "e1", source: "t", target: "n", sourceHandle: "out", targetHandle: "in" }],
+          },
+        },
+      ],
+    });
+    expect(seed.status).toBe(200);
+    const { revision } = (await seed.json()) as StateBody;
+
+    const edit = await call(`/api/projects/${project}/ops`, owner, {
+      body: { baseRevision: revision, ops: [{ opId: "u1", type: "update_node", workflowId: "wf_r", nodeId: "t", data: { method: "put" } }] },
+    });
+    expect(edit.status, JSON.stringify(edit.body)).toBe(200);
+
+    // From the old base, a trigger change that gives the step a new id: it must not rebase silently under the edit.
+    const change = await call(`/api/projects/${project}/ops`, owner, {
+      body: {
+        baseRevision: revision,
+        ops: [
+          {
+            opId: "st-r",
+            type: "set_workflow_trigger",
+            workflowId: "wf_r",
+            trigger: { kind: "manual" },
+            step: { id: "start", type: "trigger.manual", data: {} },
+          },
+        ],
+      },
+    });
+    expect(change.status, JSON.stringify(change.body)).toBe(409);
+    expect(JSON.stringify(change.body)).toContain("workflow:wf_r:node:t");
+  });
 });

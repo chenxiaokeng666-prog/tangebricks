@@ -37,6 +37,7 @@ import {
   applyOps,
   buildCatalogNodeRegistry,
   buildImportOps,
+  carriesRestore,
   classifyApprovalRisk,
   collectOpTargets,
   computeReadiness,
@@ -45,6 +46,7 @@ import {
   describeProposal,
   evaluateProposalSelection,
   exportBlueprintBundle,
+  inverseFingerprint,
   parseBlueprintBundle,
   semanticHash,
   triggerKindOf,
@@ -1081,7 +1083,9 @@ function summarizeOp(op: Op): string {
     case "rename_workflow":
       return `rename workflow ${op.workflowId} to ${op.name.trim()}`;
     case "set_workflow_trigger":
-      return `set the trigger of workflow ${op.workflowId} to ${triggerKindOf(op.trigger)}`;
+      return op.trigger === null && op.step === null
+        ? `remove the trigger of workflow ${op.workflowId}`
+        : `set the trigger of workflow ${op.workflowId} to ${triggerKindOf(op.trigger)}`;
     case "add_node":
       return `add node ${op.node.id} in ${op.workflowId}`;
     case "update_node":
@@ -1832,6 +1836,37 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> implements Inbo
     }));
   }
 
+  /** A 422 when an op carries `restore` but is not an inverse a revision of this project stored; else null. */
+  private refuseUnstoredRestore(ops: readonly unknown[]): ApplyBatchOutcome | null {
+    const restoring = ops.filter(carriesRestore);
+    if (restoring.length === 0) return null;
+    const rows = this.ctx.storage.sql
+      .exec<{ inverse_ops_json: string }>(`SELECT inverse_ops_json FROM revisions WHERE inverse_ops_json LIKE '%"restore":true%'`)
+      .toArray();
+    const stored = new Set<string>();
+    for (const row of rows) {
+      for (const inv of JSON.parse(row.inverse_ops_json) as unknown[]) stored.add(inverseFingerprint(inv));
+    }
+    const stray = restoring.find((op) => !stored.has(inverseFingerprint(op)));
+    if (!stray) return null;
+    const opId = typeof (stray as { opId?: unknown }).opId === "string" ? (stray as { opId: string }).opId : "op";
+    return {
+      ok: false,
+      status: 422,
+      error: {
+        code: "VALIDATION_FAILED",
+        issues: [
+          {
+            code: "RESTORE_NOT_ALLOWED",
+            path: `ops.${opId}.restore`,
+            message: "restore is set only on the undo of a stored revision; a new change can't carry it",
+            suggestedFix: "Remove restore from the op, or undo with the revert endpoint (revert_to_revision)",
+          },
+        ],
+      },
+    };
+  }
+
   public async applyBatch(rawInput: ApplyOpsInput): Promise<ApplyBatchOutcome> {
     this.ensureTables();
     // Story 6.13: an imported API applied directly by a human records that human as the one who acknowledged its losses.
@@ -1858,6 +1893,12 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> implements Inbo
         },
       };
     }
+
+    // Story 9.5 review: `restore` skips checks a new change must pass, so only an inverse this project stored with one
+    // of its revisions may carry it (undo, revert and Studio's history replay send exactly those). A caller's own op
+    // with `restore` is refused, for an apply and a proposal alike.
+    const restoreRefusal = this.refuseUnstoredRestore(input.ops);
+    if (restoreRefusal) return restoreRefusal;
 
     const txResult = this.ctx.storage.transactionSync((): ApplyBatchOutcome & { updatedAt?: string; committedOps?: Op[] } => {
       // 1. Check idempotent retry: if every op in the batch has an opId already recorded in committed_ops
