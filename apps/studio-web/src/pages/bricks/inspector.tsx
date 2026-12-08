@@ -1,11 +1,10 @@
-import { PlusIcon } from "@phosphor-icons/react";
+import { PlusIcon, PowerIcon } from "@phosphor-icons/react";
 import { useBlocker, useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { BRICKS_COPY, BRICK_CARD_COPY, BRICK_INSPECTOR_COPY, brickCategoryName } from "../../copy/bricks.ts";
 import { errorText } from "../../copy/errors.ts";
 import { readinessCopy, subjectOfIssue } from "../../copy/readiness.ts";
-import { plainMaturityReason } from "../../components/tier-blockers.ts";
 import { useCan } from "../../data/permissions.ts";
 import { sealNewSecret } from "../../data/secrets.ts";
 import { replayLocked, useStudioStore } from "../../store.ts";
@@ -28,7 +27,8 @@ import { Slider } from "../../ui/slider.tsx";
 import { Switch } from "../../ui/switch.tsx";
 import { Tag } from "../../ui/tag.tsx";
 import type { Status } from "../../ui/tag.tsx";
-import { brickCategory, brickState, cardMaturity } from "./brick-face.ts";
+import type { BrickPanel } from "../../navigation.ts";
+import { brickCategory, brickState } from "./brick-face.ts";
 import {
   asText,
   blockingNeed,
@@ -51,6 +51,7 @@ import {
   withBrickSetting,
 } from "./brick-settings.ts";
 import type { BrickDraft, BrickSecretDraft, BrickSettingField } from "./brick-settings.ts";
+import { BrickAbout, BrickUpgrades, InspectorSection as Section } from "./inspector-tabs.tsx";
 
 // Story 10.4 (EXPERIENCE.md Bricks, Inspector, Fix-it pattern; component-specs 3, 4, 11; the epic's R2): the Bricks
 // page's inspector, the src/ui Inspector beside the cards (it replaced the legacy RightDock brick inspector). Settings
@@ -87,20 +88,6 @@ function brickCardRef(brickId: string): RefObject<HTMLElement | null> {
 function authorWord(author: AuthorAttribution, me: string | undefined): string {
   if (author.type === "agent") return formatAuthorBadge(author).displayName.replace(/^agent:/, "");
   return author.id === me ? BRICK_INSPECTOR_COPY.conflict.you : BRICK_INSPECTOR_COPY.conflict.someone;
-}
-
-function Section({ title, children, testId, id }: { title: string; children: ReactNode; testId?: string; id?: string }) {
-  return (
-    <section
-      id={id}
-      data-testid={testId}
-      aria-label={title}
-      className="flex min-w-0 flex-col gap-3 rounded border-t border-border-1 pt-4 first:border-t-0 first:pt-0"
-    >
-      <h3 className="type-caption text-text-muted">{title}</h3>
-      {children}
-    </section>
-  );
 }
 
 /** The wrapper a Fix or a jump lands on; the field a jump names carries the highlighted test id. */
@@ -140,11 +127,13 @@ interface BrickInspectorProps {
   onDiscard: (bound?: readonly string[]) => void;
   onClose: () => void;
   onTurnOn: (brickId: string) => void;
+  /** Story 10.5: the footer's Turn off opens the turn-off sheet. */
+  onTurnOff: (brickId: string) => void;
   readOnlyReason: string | null;
   handleRef: RefObject<InspectorHandle | null>;
 }
 
-function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, onTurnOn, readOnlyReason, handleRef }: BrickInspectorProps) {
+function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, onTurnOn, onTurnOff, readOnlyReason, handleRef }: BrickInspectorProps) {
   const brickId = manifest.id;
   const projectState = useStudioStore((s) => s.projectState);
   const catalog = useStudioStore((s) => s.catalog);
@@ -161,6 +150,11 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
   const highlighted = useStudioStore((s) => s.highlightedInspectorField);
   const setHighlighted = useStudioStore((s) => s.setHighlightedInspectorField);
   const loadProjectSecrets = useStudioStore((s) => s.loadProjectSecrets);
+  // Story 10.5: the open tab is the URL's `panel`; switching tabs adds a history entry, so Back returns to the last one.
+  const panel = useStudioStore((s) => s.view.brickPanel);
+  const setView = useStudioStore((s) => s.setView);
+  const project = useStudioStore((s) => s.activeProjectId ?? s.projectState?.project ?? null);
+  const orgId = useStudioStore((s) => s.activeOrgId);
   const edit = useCan("edit_blueprint");
   const secretGate = useCan("manage_secrets");
   const [saving, setSaving] = useState(false);
@@ -216,9 +210,15 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
     };
   }, [brickId, hasSecrets, secretGate.allowed, loadProjectSecrets]);
 
+  // Story 10.5: a jump to a field opens Settings, where the fields are (replacing the entry: the jump is not a tab move).
+  useEffect(() => {
+    if (highlighted && panel !== "settings") setView({ brickPanel: "settings" }, { replace: true });
+    // Runs when a jump arrives only; a tab the user picks afterwards stays.
+  }, [highlighted, jumps]);
+
   // A jump from elsewhere (Overview's Fix, the issues drawer) or this inspector's Fix: focus and highlight the field.
   useEffect(() => {
-    if (!highlighted) return;
+    if (!highlighted || panel !== "settings") return;
     const timer = setTimeout(() => {
       const field = document.getElementById(brickFieldElementId(highlighted, secretNames));
       if (!field) return;
@@ -229,7 +229,7 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
       control.focus({ preventScroll: true });
     }, 0);
     return () => clearTimeout(timer);
-  }, [highlighted, jumps, brickId, secretNames]);
+  }, [highlighted, jumps, brickId, secretNames, panel]);
 
   /**
    * Save, or Keep mine on the conflict card: seal each typed secret value under a new handle of this brick (create-only,
@@ -332,10 +332,25 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
   const scheduling = hasSchedulingOrQueueTriggers(manifest, config ?? {});
   // A conflict-type need names the bricks it is about, each a link to it (an unknown brick has none to name).
   const otherBricks = need ? needOtherBricks(need.code, manifest, enabledIds, catalog) : [];
-  // The card's maturity tag says the tier; the panel keeps the reason in one line until About (story 10.5) shows it.
-  const maturity = cardMaturity(manifest);
-  const maturityReason = plainMaturityReason(manifest.ui?.maturityReason);
-  const maturityWarning = maturity && maturityReason ? BRICK_INSPECTOR_COPY.maturity(BRICK_CARD_COPY.maturity[maturity], maturityReason) : null;
+  // Story 10.5: the footer's Turn off, for a brick that is on. A viewer sees only the reason (AD-13); while edits are
+  // pending, another change saves, or the brick is read-only (comparing, a replay), it is off with the reason.
+  const turnOffReason = changed.length > 0 && editable ? BRICK_INSPECTOR_COPY.turnOffPending : isMutating ? BRICK_INSPECTOR_COPY.busy : readOnlyReason;
+  const footer = !entry ? undefined : edit.allowed ? (
+    <Button
+      variant="ghost"
+      icon={PowerIcon}
+      data-testid="brick-inspector-turn-off"
+      disabled={Boolean(turnOffReason)}
+      disabledReason={turnOffReason ?? ""}
+      onClick={turnOffReason ? undefined : () => onTurnOff(brickId)}
+    >
+      {BRICK_INSPECTOR_COPY.turnOff}
+    </Button>
+  ) : (
+    <span data-testid="brick-inspector-turn-off-reason" className="min-w-0 type-caption text-text-secondary">
+      {edit.reason}
+    </span>
+  );
 
   const settingControl = (field: BrickSettingField) => {
     const current = value(field);
@@ -465,8 +480,18 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
       savingReason={BRICK_INSPECTOR_COPY.saving}
       onClose={onClose}
       returnFocusRef={brickCardRef(brickId)}
+      tabs={{
+        items: [
+          { value: "settings", label: BRICK_INSPECTOR_COPY.tabs.settings },
+          { value: "about", label: BRICK_INSPECTOR_COPY.tabs.about },
+          { value: "upgrades", label: BRICK_INSPECTOR_COPY.tabs.upgrades },
+        ],
+        value: panel,
+        onValueChange: (next) => setView({ brickPanel: next as BrickPanel }),
+      }}
+      footer={footer}
     >
-      <div data-testid="inspector-brick-detail" data-brick={brickId} className="flex min-w-0 flex-col gap-5">
+      <div data-testid="inspector-brick-detail" data-brick={brickId} data-panel={panel} className="flex min-w-0 flex-col gap-5">
         {failure ? (
           <div data-testid="brick-inspector-error" role="alert">
             <Callout variant="danger" title={failure.title} details={failure.details} />
@@ -492,7 +517,9 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
           />
         ) : null}
 
-        {need && needCopy ? (
+        {panel === "about" ? <BrickAbout manifest={manifest} /> : null}
+        {panel === "upgrades" && project ? <BrickUpgrades project={project} orgId={orgId} brickId={brickId} /> : null}
+        {panel === "settings" && need && needCopy ? (
           <Section title={BRICK_INSPECTOR_COPY.sections.need} testId="brick-blocking-need">
             <FixIt
               sentence={needCopy.sentence}
@@ -518,85 +545,83 @@ function BrickInspector({ manifest, draft, onDraftChange, onDiscard, onClose, on
           </Section>
         ) : null}
 
-        {maturityWarning ? (
-          <p data-testid="inspector-brick-maturity-reason" className="type-caption text-status-warn">
-            {maturityWarning}
-          </p>
+        {panel === "settings" ? (
+          <>
+            <Section title={BRICK_INSPECTOR_COPY.sections.adds} testId="inspector-brick-adds">
+              {routes.length === 0 && steps.length === 0 && tables.length === 0 ? (
+                <p className="type-body text-text-secondary">{BRICK_INSPECTOR_COPY.addsNothing}</p>
+              ) : null}
+              {routes.length > 0 ? <ChipList label={BRICK_INSPECTOR_COPY.addsRoutes} items={routes} mono /> : null}
+              {steps.length > 0 ? <ChipList label={BRICK_INSPECTOR_COPY.addsSteps} items={steps} /> : null}
+              {tables.length > 0 ? <ChipList label={BRICK_INSPECTOR_COPY.addsTables} items={tables} mono /> : null}
+            </Section>
+
+            <Section title={BRICK_INSPECTOR_COPY.sections.settings} testId="inspector-brick-settings" id="brick-settings">
+              {fields.length === 0 && secretFields.length === 0 ? <p className="type-body text-text-secondary">{BRICK_INSPECTOR_COPY.noSettings}</p> : null}
+              {fields.map(settingControl)}
+              {secretFields.map(secretControl)}
+            </Section>
+
+            <Section title={BRICK_INSPECTOR_COPY.sections.needs}>
+              <Target
+                id="brick-field-requires"
+                fieldKey={highlighted === "conflicts" || highlighted === "secrets" ? highlighted : "requires"}
+                highlighted={highlighted}
+                testId="brick-needs"
+              >
+                <div className="flex min-w-0 flex-col gap-3">
+                  {needs.length === 0 && secretFields.length === 0 && !scheduling ? (
+                    <p className="type-body text-text-secondary">{BRICK_INSPECTOR_COPY.needsNothing}</p>
+                  ) : null}
+                  {needs.length > 0 ? (
+                    <ul aria-label={BRICK_INSPECTOR_COPY.needsBricks} className="flex min-w-0 flex-col gap-2">
+                      {needs.map((n) => (
+                        <li key={n.capability} data-testid={`brick-needs-cap-${n.capability}`} className="flex min-w-0 items-center justify-between gap-3">
+                          <span className="flex min-w-0 flex-col">
+                            <span className="type-body text-text-primary">{BRICK_INSPECTOR_COPY.needsCapability(n.capability)}</span>
+                            <span className="type-caption text-text-secondary">
+                              {n.providers.length > 0
+                                ? n.providers.map((id) => BRICK_INSPECTOR_COPY.providedBy(nameOf(id))).join(", ")
+                                : n.suggested
+                                  ? BRICK_INSPECTOR_COPY.missingProvider
+                                  : BRICK_INSPECTOR_COPY.noProvider}
+                            </span>
+                          </span>
+                          {n.providers.length === 0 && n.suggested && edit.allowed ? (
+                            <Button
+                              size="dense"
+                              icon={PlusIcon}
+                              data-testid={`brick-needs-turn-on-${n.suggested}`}
+                              disabled={isMutating}
+                              disabledReason={BRICK_INSPECTOR_COPY.busy}
+                              onClick={isMutating ? undefined : () => onTurnOn(n.suggested!)}
+                            >
+                              {BRICK_INSPECTOR_COPY.turnOnProvider(nameOf(n.suggested))}
+                            </Button>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {secretFields.length > 0 ? (
+                    <ul aria-label={BRICK_INSPECTOR_COPY.needsSecrets} className="flex min-w-0 flex-col gap-2">
+                      {secretFields.map((secret) => {
+                        const s = secretState(secret);
+                        return (
+                          <li key={secret.name} className="flex min-w-0 items-center justify-between gap-3">
+                            <span className="min-w-0 truncate type-mono text-text-primary">{secret.name}</span>
+                            <Tag status={s.status}>{s.word}</Tag>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : null}
+                  {scheduling ? <p className="type-caption text-text-secondary">{BRICK_INSPECTOR_COPY.scheduling}</p> : null}
+                </div>
+              </Target>
+            </Section>
+          </>
         ) : null}
-
-        <Section title={BRICK_INSPECTOR_COPY.sections.adds} testId="inspector-brick-adds">
-          {routes.length === 0 && steps.length === 0 && tables.length === 0 ? (
-            <p className="type-body text-text-secondary">{BRICK_INSPECTOR_COPY.addsNothing}</p>
-          ) : null}
-          {routes.length > 0 ? <ChipList label={BRICK_INSPECTOR_COPY.addsRoutes} items={routes} mono /> : null}
-          {steps.length > 0 ? <ChipList label={BRICK_INSPECTOR_COPY.addsSteps} items={steps} /> : null}
-          {tables.length > 0 ? <ChipList label={BRICK_INSPECTOR_COPY.addsTables} items={tables} mono /> : null}
-        </Section>
-
-        <Section title={BRICK_INSPECTOR_COPY.sections.settings} testId="inspector-brick-settings" id="brick-settings">
-          {fields.length === 0 && secretFields.length === 0 ? <p className="type-body text-text-secondary">{BRICK_INSPECTOR_COPY.noSettings}</p> : null}
-          {fields.map(settingControl)}
-          {secretFields.map(secretControl)}
-        </Section>
-
-        <Section title={BRICK_INSPECTOR_COPY.sections.needs}>
-          <Target
-            id="brick-field-requires"
-            fieldKey={highlighted === "conflicts" || highlighted === "secrets" ? highlighted : "requires"}
-            highlighted={highlighted}
-            testId="brick-needs"
-          >
-            <div className="flex min-w-0 flex-col gap-3">
-              {needs.length === 0 && secretFields.length === 0 && !scheduling ? (
-                <p className="type-body text-text-secondary">{BRICK_INSPECTOR_COPY.needsNothing}</p>
-              ) : null}
-              {needs.length > 0 ? (
-                <ul aria-label={BRICK_INSPECTOR_COPY.needsBricks} className="flex min-w-0 flex-col gap-2">
-                  {needs.map((n) => (
-                    <li key={n.capability} data-testid={`brick-needs-cap-${n.capability}`} className="flex min-w-0 items-center justify-between gap-3">
-                      <span className="flex min-w-0 flex-col">
-                        <span className="type-body text-text-primary">{BRICK_INSPECTOR_COPY.needsCapability(n.capability)}</span>
-                        <span className="type-caption text-text-secondary">
-                          {n.providers.length > 0
-                            ? n.providers.map((id) => BRICK_INSPECTOR_COPY.providedBy(nameOf(id))).join(", ")
-                            : n.suggested
-                              ? BRICK_INSPECTOR_COPY.missingProvider
-                              : BRICK_INSPECTOR_COPY.noProvider}
-                        </span>
-                      </span>
-                      {n.providers.length === 0 && n.suggested && edit.allowed ? (
-                        <Button
-                          size="dense"
-                          icon={PlusIcon}
-                          data-testid={`brick-needs-turn-on-${n.suggested}`}
-                          disabled={isMutating}
-                          disabledReason={BRICK_INSPECTOR_COPY.busy}
-                          onClick={isMutating ? undefined : () => onTurnOn(n.suggested!)}
-                        >
-                          {BRICK_INSPECTOR_COPY.turnOnProvider(nameOf(n.suggested))}
-                        </Button>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              {secretFields.length > 0 ? (
-                <ul aria-label={BRICK_INSPECTOR_COPY.needsSecrets} className="flex min-w-0 flex-col gap-2">
-                  {secretFields.map((secret) => {
-                    const s = secretState(secret);
-                    return (
-                      <li key={secret.name} className="flex min-w-0 items-center justify-between gap-3">
-                        <span className="min-w-0 truncate type-mono text-text-primary">{secret.name}</span>
-                        <Tag status={s.status}>{s.word}</Tag>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : null}
-              {scheduling ? <p className="type-caption text-text-secondary">{BRICK_INSPECTOR_COPY.scheduling}</p> : null}
-            </div>
-          </Target>
-        </Section>
       </div>
     </Inspector>
   );
@@ -646,7 +671,10 @@ function RouterLeaveBlocker({
  * The Bricks page's inspector for the selected brick: the panel (or nothing, when no brick is selected) and the
  * "Discard changes?" question asked when the selection or the page moves away from pending edits.
  */
-export function useBrickInspector({ onTurnOn }: { onTurnOn: (brickId: string) => void }): { inspector: ReactNode; guard: ReactNode } {
+export function useBrickInspector({ onTurnOn, onTurnOff }: { onTurnOn: (brickId: string) => void; onTurnOff: (brickId: string) => void }): {
+  inspector: ReactNode;
+  guard: ReactNode;
+} {
   const selection = useStudioStore((s) => s.selection);
   const currentRevision = useStudioStore((s) => s.currentRevision);
   const catalog = useStudioStore((s) => s.catalog);
@@ -807,6 +835,7 @@ export function useBrickInspector({ onTurnOn }: { onTurnOn: (brickId: string) =>
         onDiscard={discard}
         onClose={close}
         onTurnOn={onTurnOn}
+        onTurnOff={onTurnOff}
         readOnlyReason={readOnlyReason}
         handleRef={handleRef}
       />

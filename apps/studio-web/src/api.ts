@@ -1223,7 +1223,7 @@ export async function runSandboxSampleRequest(path: string): Promise<{ status: n
 }
 
 /** Story 6.1: one brick's move from the environment's deployed version to the catalog's. */
-interface EnvironmentBrickUpgrade {
+export interface EnvironmentBrickUpgrade {
   id: string;
   from: string;
   to: string;
@@ -1276,15 +1276,14 @@ export interface UpgradeReviewPayload {
   bricks: UpgradeReviewBrickPayload[];
 }
 
-export async function fetchEnvironmentUpgrades(project: string, envName: string, orgId?: string): Promise<EnvironmentUpgradesPayload> {
+/** Story 10.5: a refusal is a StudioApiError with the server's code (copy words it), and a caller can abort it. */
+export async function fetchEnvironmentUpgrades(project: string, envName: string, orgId?: string, signal?: AbortSignal): Promise<EnvironmentUpgradesPayload> {
   const qs = orgId ? `?orgId=${encodeURIComponent(orgId)}` : "";
   const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/upgrades${qs}`, {
     credentials: "include",
+    ...(signal ? { signal } : {}),
   });
-  if (!res.ok) {
-    throw new Error(`Failed to fetch environment upgrades (${res.status})`);
-  }
-  return (await res.json()) as EnvironmentUpgradesPayload;
+  return readJsonOrThrow<EnvironmentUpgradesPayload>(res, "Failed to fetch environment upgrades");
 }
 
 /** Story 6.1: the top bar's indicator text for an upgrade report, or null when nothing can be upgraded. */

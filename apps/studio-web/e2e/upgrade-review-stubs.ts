@@ -87,3 +87,61 @@ export async function stubUpgradeReview(page: Page): Promise<void> {
     });
   });
 }
+
+/** Story 10.5: the notes of the brick inspector spec's major upgrade (markup that must show as text). */
+export const INSPECTOR_MAJOR_NOTES = "<b>Breaking</b>: balances are kept in cents; read the migration guide.";
+
+/**
+ * Story 10.5: a major upgrade of one brick waiting in a project's Preview (Production not deployed), for the brick
+ * inspector's Upgrades tab. A project of the spec's own, so no other spec's state is involved.
+ */
+export async function stubBrickMajorUpgrade(page: Page, project: string, brick: { id: string; from: string; to: string }): Promise<void> {
+  const prefix = `/api/projects/${encodeURIComponent(project)}/environments/`;
+  const upgradesOf = (url: URL) => url.pathname.startsWith(prefix) && /^(preview|production)\/upgrades$/.test(url.pathname.slice(prefix.length));
+  await page.route(upgradesOf, (route) => {
+    const envName = /\/environments\/(preview|production)\//.exec(route.request().url())![1]!;
+    if (envName === "production") {
+      return route.fulfill({
+        json: {
+          project,
+          envName,
+          catalogVersion: null,
+          deployed: null,
+          upgradeAvailable: false,
+          highest: null,
+          bricks: [],
+          requiresAcknowledgement: [],
+          review: { bricks: [] },
+        },
+      });
+    }
+    const major = Number(brick.to.split(".")[0]);
+    return route.fulfill({
+      json: {
+        project,
+        envName,
+        catalogVersion: "f".repeat(64),
+        deployed: { buildHash: "a".repeat(64), revision: 1 },
+        upgradeAvailable: true,
+        highest: "major",
+        bricks: [{ id: brick.id, from: brick.from, to: brick.to, kind: "major" }],
+        requiresAcknowledgement: [`${brick.id}@${major}`],
+        review: {
+          bricks: [
+            {
+              id: brick.id,
+              from: brick.from,
+              to: brick.to,
+              kind: "major",
+              acknowledgement: { key: `${brick.id}@${major}`, acknowledged: false },
+              changelog: [{ version: brick.to, notes: INSPECTOR_MAJOR_NOTES }],
+              migrations: [],
+              settings: [],
+              settingErrors: [],
+            },
+          ],
+        },
+      },
+    });
+  });
+}

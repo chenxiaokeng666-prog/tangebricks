@@ -96,7 +96,7 @@ test.describe("Brick inspector Settings (story 10.4)", () => {
     const before = await revision(page);
     await inspector.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${before + 1}`);
-    await expect(inspector.locator("footer")).toHaveCount(0);
+    await expect(inspector.locator("footer [role=status]")).toHaveCount(0);
     await expect(page.getByTestId("brick-blocking-need")).toHaveCount(0);
     const saved = await serverBrick(page, project, "integration-connections");
     expect(saved.secrets).toEqual([`PX_CONN_KEY=${handle}`]);
