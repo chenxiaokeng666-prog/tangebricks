@@ -126,11 +126,11 @@ test("Story 7.10: errors and readiness needs read as sentences on every page; no
   await page.getByTestId("import-api-preview").click();
   const error = page.getByTestId("import-api-error");
   await expect(error).toContainText("That address isn't a public https address");
-  await expect(page.getByTestId("import-api-error-details")).not.toHaveAttribute("open", "");
+  await expect(error.locator("details")).not.toHaveAttribute("open", "");
   await expectNoBareCodes(page, "the import dialog (known code)");
   await page.getByTestId("import-api-preview").click();
   await expect(error).toContainText("Studio couldn't finish that.");
-  await expect(page.getByTestId("import-api-error-details")).toContainText("SOMETHING_BRAND_NEW");
+  await expect(error.locator("details code")).toContainText("SOMETHING_BRAND_NEW", { useInnerText: false });
   await expectNoBareCodes(page, "the import dialog (unknown code)");
   await expectAxeClean(page, "the import dialog");
 });

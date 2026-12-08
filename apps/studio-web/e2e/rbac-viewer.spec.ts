@@ -40,9 +40,9 @@ test.describe("Story 2.7: Viewer Role Read-Only Enforcement & Live Sync", () => 
 
     await page.getByTestId("sidebar-item-bricks").click();
     await expect(page.getByTestId("view-bricks")).toBeVisible();
-    await expect(page.getByTestId("import-api-open")).toBeDisabled();
-    // Story 10.1: the reason is the button's accessible description (and its tooltip), and the viewer sees the lock.
-    await expect(page.getByTestId("import-api-open")).toHaveAccessibleDescription("Viewers can't import APIs. Ask an owner, admin or builder.");
+    // Story 10.6: a viewer sees why there is no Import, not a disabled button; and the lock on the page.
+    await expect(page.getByTestId("import-api-open")).toHaveCount(0);
+    await expect(page.getByTestId("import-api-reason")).toHaveText("Viewers can't import APIs. Ask an owner, admin or builder.");
     await expect(page.getByTestId("bricks-read-only")).toContainText("Viewers can't change this project.");
 
     await page.getByTestId("sidebar-item-data").click();
