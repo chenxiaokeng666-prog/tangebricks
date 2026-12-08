@@ -43,7 +43,7 @@ test.describe("Data page (story 10.7)", () => {
     const list = page.getByTestId("data-table-list");
     await expect(list).toBeVisible();
     await expect(page.getByRole("tab", { name: "Records" })).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByTestId("data-browser-view")).toBeVisible();
+    await expect(page.getByTestId("records-tab")).toBeVisible();
 
     // System ledgers: the wallet ledger and the credit wallet's ledger tables, each with a lock.
     const ledgers = list.getByRole("group", { name: "System ledgers" });
@@ -71,14 +71,14 @@ test.describe("Data page (story 10.7)", () => {
     // A tab change is a history entry: Back returns to Fields.
     await page.getByRole("tab", { name: "Records" }).click();
     await expect.poll(() => tab(page)).toBeNull();
-    await expect(page.getByTestId("data-browser-view")).toBeVisible();
+    await expect(page.getByTestId("records-tab")).toBeVisible();
     await page.goBack();
     await expect.poll(() => tab(page)).toBe("fields");
 
     // Records by URL.
     await page.goto(`/p/${PROJECT}/data/invoices`);
     await expect(page.getByRole("tab", { name: "Records" })).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
-    await expect(page.getByTestId("data-browser-view")).toBeVisible();
+    await expect(page.getByTestId("records-tab")).toBeVisible();
 
     // Axe and the tells check on the list and the table's header.
     await axeClean(page, "[data-testid=data-list-column]", "[data-testid=data-detail] [data-slot=page-header]");

@@ -21,12 +21,6 @@
       "off-scale-height": 1,
       "off-scale-radius": 7
     },
-    "src/components/DataBrowserView.tsx": {
-      "arbitrary-value": 21,
-      "off-scale-height": 1,
-      "off-scale-radius": 13,
-      "raw-color": 8
-    },
     "src/components/DeployPlanModal.tsx": {
       "arbitrary-value": 31,
       "off-scale-radius": 1
@@ -94,9 +88,8 @@
       "small-text": 7
     },
     "/p/$project/data": {
-      "mixed-radius": 1,
-      "small-text": 29,
-      "tracked-caps": 7
+      "small-text": 4,
+      "tracked-caps": 1
     },
     "/p/$project/workflows": {
       "disabled-primary-without-reason": 1,

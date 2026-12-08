@@ -145,15 +145,16 @@ test.describe("Story 7.7: the top bar and the environment chip", () => {
       await page.getByTestId(`environment-option-${picked}`).click();
       await expect(chip).toHaveAttribute("data-env", picked);
       await page.getByTestId("sidebar-item-data").click();
-      // Story 10.7: Records (the default tab) mounts the data browser
+      // Story 10.8: Records (the default tab) has the environment well
       await page.getByTestId("entity-list-item-invoices").click();
-      // the browser shows the chip's environment
-      await expect(page.getByTestId(`data-browser-env-${picked}`)).toHaveAttribute("aria-pressed", "true");
+      // the well shows the chip's environment
+      await expect(page.getByTestId("records-env")).toHaveAttribute("data-env", picked);
       await expect.poll(env).toBe(picked);
-      // flipping the browser to Preview moves the chip, and Preview leaves env out of the URL
-      await page.getByTestId("data-browser-env-preview").click();
+      // choosing Preview in the well moves the chip, and Preview leaves env out of the URL
+      await page.getByTestId("records-env").getByRole("combobox").click();
+      await page.getByRole("option", { name: "Preview" }).click();
       await expect(chip).toHaveAttribute("data-env", "preview");
-      await expect(page.getByTestId("data-browser-env-preview")).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByTestId("records-env")).toHaveAttribute("data-env", "preview");
       await expect.poll(env).toBeNull();
       await page.getByTestId("sidebar-item-overview").click();
     }

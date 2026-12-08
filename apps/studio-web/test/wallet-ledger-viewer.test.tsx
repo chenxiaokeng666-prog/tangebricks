@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { DatabaseSync } from "node:sqlite";
 import type { SQLInputValue } from "node:sqlite";
 import type { D1Like, D1Result, D1Statement } from "@tangebricks/sdk";
@@ -295,7 +296,11 @@ describe("Story 6.2 — Studio Web Read-Only Credit Wallet & Usage Ledger Viewer
 
   it("renders Wallet & Usage Ledger tab, isolates workspace_A balance and journal entries from workspace_B, shows permanent Immutable Ledger badge with zero write controls, and jumps to CP4 Run Replay on clicking Run / Node correlation link (AC 4, AC 5)", async () => {
     // Story 10.7: the wallet ledger sits under "System ledgers" on the Data page.
-    render(<DataPage />);
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <DataPage />
+      </QueryClientProvider>,
+    );
 
     fireEvent.click(screen.getByTestId("data-ledger-item-wallet-ledger"));
 
@@ -376,7 +381,11 @@ describe("Story 6.2 — Studio Web Read-Only Credit Wallet & Usage Ledger Viewer
     insert.run("led_m_1", "workspace_A", "alice", "topup", 12_345, 12_345, "Balance import", "{}", "import:x:workspace_A", "2026-04-19T10:01:00Z");
     insert.run("led_m_2", "workspace_A", "alice", "deduction", -200, 12_145, "email.send", "{}", "job-1", "2026-04-19T10:05:00Z");
 
-    render(<DataPage />);
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <DataPage />
+      </QueryClientProvider>,
+    );
     fireEvent.click(screen.getByTestId("data-ledger-item-wallet-ledger"));
     await waitFor(() => {
       expect(screen.getByTestId("ledger-entry-row-led_m_2")).toBeTruthy();
