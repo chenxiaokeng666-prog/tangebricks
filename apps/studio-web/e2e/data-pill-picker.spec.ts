@@ -75,10 +75,10 @@ test.describe("Structured Data-Pill Picker ({{steps.nodeId.output.field}}) and d
     // 4. Select Trigger node, bind it to `invoices` entity, verify dynamic `col-*` ports, and save
     await selectStep(page, trigNodeId);
     await chooseSetting(page, "entity", "invoices");
-    await expect(page.getByTestId("dynamic-port-out-col-id")).toContainText("id");
-    await expect(page.getByTestId("dynamic-port-out-col-amount")).toContainText("amount");
-    await expect(page.getByTestId("dynamic-port-out-col-status")).toContainText("status");
-    await expect(page.getByTestId("dynamic-port-out-col-customer_email")).toContainText("customer_email");
+    await expect(page.getByTestId("dynamic-port-out-col-id")).toHaveText("id: string");
+    await expect(page.getByTestId("dynamic-port-out-col-amount")).toHaveText("amount: number");
+    await expect(page.getByTestId("dynamic-port-out-col-status")).toHaveText("status: string");
+    await expect(page.getByTestId("dynamic-port-out-col-customer_email")).toHaveText("customer_email: string");
     await saveStep(page);
 
     // 5. Connect wires: trigNodeId::out -> ifNodeId::in, and ifNodeId::true -> formatNodeId::in

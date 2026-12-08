@@ -52,15 +52,15 @@ test.describe("Connections & Secrets Center, Inline Inspector Secret Creation, a
     await secretBox.getByLabel("Secret value").fill(CANARY_2);
     await saveStep(page);
 
-    await expect(page.getByTestId("inspector-node-bound-secret-ref")).toContainText("sec_node_http_request_2_key");
+    await expect(page.getByTestId("inspector-node-bound-secret-ref")).toContainText("sec_wf_outbound_billing_hook_node_http_request_2_key");
 
     // 6. Navigate to Connections & Secrets Center and add a secret bound to `core-auth`
     await page.getByTestId("sidebar-item-connections").click();
     await expect(page.getByTestId("view-connections")).toBeVisible();
 
     // Verify the inline-created node secret is already listed with 4-char key hint
-    await expect(page.getByTestId("secret-row-sec_node_http_request_2_key")).toBeVisible();
-    await expect(page.getByTestId("secret-key-hint-sec_node_http_request_2_key")).toHaveText("••••5520");
+    await expect(page.getByTestId("secret-row-sec_wf_outbound_billing_hook_node_http_request_2_key")).toBeVisible();
+    await expect(page.getByTestId("secret-key-hint-sec_wf_outbound_billing_hook_node_http_request_2_key")).toHaveText("••••5520");
 
     await page.getByTestId("add-secret-button").click();
     await expect(page.getByTestId("add-secret-modal")).toBeVisible();
@@ -89,8 +89,8 @@ test.describe("Connections & Secrets Center, Inline Inspector Secret Creation, a
     await page.getByTestId("sidebar-item-connections").click();
     await expect(page.getByTestId("secret-row-sec_core_auth_e2e")).toBeVisible();
     await expect(page.getByTestId("secret-key-hint-sec_core_auth_e2e")).toHaveText("••••9941");
-    await expect(page.getByTestId("secret-row-sec_node_http_request_2_key")).toBeVisible();
-    await expect(page.getByTestId("secret-key-hint-sec_node_http_request_2_key")).toHaveText("••••5520");
+    await expect(page.getByTestId("secret-row-sec_wf_outbound_billing_hook_node_http_request_2_key")).toBeVisible();
+    await expect(page.getByTestId("secret-key-hint-sec_wf_outbound_billing_hook_node_http_request_2_key")).toHaveText("••••5520");
 
     // 9. Rotate `sec_core_auth_e2e` and verify keyHint updates to ••••3388
     await page.getByTestId("rotate-secret-button-sec_core_auth_e2e").click();

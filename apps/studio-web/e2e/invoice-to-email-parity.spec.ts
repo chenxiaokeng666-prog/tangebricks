@@ -140,9 +140,9 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
     // Configure Trigger node: bind to `invoices` entity
     await selectStep(page, trigNodeId);
     await chooseSetting(page, "entity", "invoices");
-    await expect(page.getByTestId("dynamic-port-out-col-amount")).toContainText("amount");
-    await expect(page.getByTestId("dynamic-port-out-col-status")).toContainText("status");
-    await expect(page.getByTestId("dynamic-port-out-col-customer_email")).toContainText("customer_email");
+    await expect(page.getByTestId("dynamic-port-out-col-amount")).toHaveText("amount: number");
+    await expect(page.getByTestId("dynamic-port-out-col-status")).toHaveText("status: string");
+    await expect(page.getByTestId("dynamic-port-out-col-customer_email")).toHaveText("customer_email: string");
     await saveStep(page);
 
     // Connect wires: trigNodeId::out -> ifNodeId::in, ifNodeId::true -> formatNodeId::in, formatNodeId::out -> emailNodeId::in

@@ -100,12 +100,16 @@ export const INSPECTOR_COPY = {
   secret: (name: string) => `Secret for ${name}`,
   secretHelper: "Saved secrets are sealed; Studio never shows their value.",
   secretBound: "Uses ",
+  /** The vault label of a secret typed into a step. */
+  secretLabel: (name: string) => `${name} secret`,
   addSetting: "Add a setting",
   addSettingHelper: "Such as body or to.",
   addSettingAction: "Add",
   noSettings: "This step has no settings.",
   outputsHelper: "What later steps can connect to.",
   readsHelper: "The fields it reads.",
+  /** A field with its type, as the outputs list shows it: "amount: number". */
+  typedField: (name: string, type: string) => `${name}: ${type}`,
   columns: "Columns",
   noIssues: "Nothing to fix.",
   id: "ID",
@@ -115,6 +119,9 @@ export const INSPECTOR_COPY = {
   none: "None",
   asJson: "Settings as JSON",
   deleteStep: "Delete step",
+  removeSummary: (name: string) => `Remove step ${name}`,
+  discard: "Discard",
+  saving: "Saving",
   readOnly: {
     replay: "You're looking at a past run. Close it to change this step.",
     compare: "You're comparing revisions. Close the comparison to change this step.",
@@ -125,6 +132,7 @@ export const INSPECTOR_COPY = {
   saveSummary: (name: string) => `Update step ${name}`,
   errors: {
     required: "Enter a value.",
+    name: "Give the step a name.",
     wholeNumber: (min: number, max: number) => `Enter a whole number from ${min} to ${max}.`,
     number: "Enter a number.",
     atLeast: (min: number) => `Enter ${min} or more.`,
@@ -155,9 +163,10 @@ export const INSPECTOR_COPY = {
   },
   workflow: {
     trigger: "Trigger",
-    steps: "Steps",
-    connections: "Connections",
-    count: (n: number, one: string, many: string) => `${n} ${plural(n, one, many)}`,
+    stepsLabel: "Steps",
+    connectionsLabel: "Connections",
+    steps: (n: number) => `${n} ${plural(n, "step", "steps")}`,
+    connections: (n: number) => `${n} ${plural(n, "connection", "connections")}`,
     noSteps: "No steps yet.",
   },
 } as const;

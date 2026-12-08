@@ -1,4 +1,5 @@
 import { TrashIcon } from "@phosphor-icons/react";
+import { useBlocker, useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { LegacyStepTestPanel } from "../../components/RightDock.tsx";
@@ -160,10 +161,15 @@ function StepInspector({ workflow, node, draft, onDraftChange, onDiscard, onClos
     projectState?.secretRefs.find((sr) => (sr.targetKind === "connection" || (sr.targetKind as string) === "node") && sr.targetId === node.id)?.ref ?? "";
   const changed = draft ? changedKeys(draft, node, defs, boundSecret) : [];
   const value = (field: SettingField) => (draft && field.key in draft.data ? draft.data[field.key] : currentSettingValue(field, node.data));
-  const errors = fields
-    .map((f) => ({ key: f.key, error: settingError(f.def, value(f), ancestorFields) }))
-    .filter((e): e is { key: string; error: string } => Boolean(e.error));
-  const conflict = pendingConflict && pendingConflict.targetKind === "node" && pendingConflict.targetId === node.id ? pendingConflict : null;
+  const nameError = draft?.label !== undefined && draft.label.trim() === "" ? INSPECTOR_COPY.errors.name : undefined;
+  const errors = [
+    ...(nameError ? [{ key: NAME_KEY, error: nameError }] : []),
+    ...fields
+      .map((f) => ({ key: f.key, error: settingError(f.def, value(f), ancestorFields) }))
+      .filter((e): e is { key: string; error: string } => Boolean(e.error)),
+  ];
+  // The card belongs to pending edits: without a draft (saved or discarded) there is nothing to keep.
+  const conflict = draft && pendingConflict && pendingConflict.targetKind === "node" && pendingConflict.targetId === node.id ? pendingConflict : null;
   const name = draftName(draft, node);
   const editable = !readOnlyReason;
 
@@ -181,41 +187,57 @@ function StepInspector({ workflow, node, draft, onDraftChange, onDiscard, onClos
     return () => clearTimeout(timer);
   }, [highlighted, node.id]);
 
+  /**
+   * Save, or Keep mine on the conflict card: one commit of `update_node` (and `bind_secret_ref` when the secret changed)
+   * on the given base. Keep mine builds it on the latest version of the step (`latest`) at the conflicting revision, so
+   * the other author's fields the draft did not touch stay and the secret binding rides along as on Save.
+   */
+  const commitDraft = async (base: { revision: number; node: WorkflowNode }) => {
+    if (!draft) return;
+    let sealedHandle = "";
+    // A typed secret value is sealed under a fresh handle of this step (never over one in use), and bound in the same
+    // commit; the step's old secret keeps working until that commit lands.
+    if (draft.secret?.kind === "new" && draft.secret.value.trim()) {
+      const state = useStudioStore.getState();
+      const taken = [...state.secrets.map((x) => x.ref), ...(state.projectState?.secretRefs ?? []).map((r) => r.ref)];
+      sealedHandle = stepSecretHandle(workflow.id, node.id, taken);
+      const sealed = await upsertSecret({
+        ref: sealedHandle,
+        kind: node.type === "core.webhook" ? "webhook_secret" : "api_key",
+        label: INSPECTOR_COPY.secretLabel(name),
+        appOrBrick: node.type,
+        value: draft.secret.value.trim(),
+      });
+      if (!sealed.ok) return;
+    }
+    const ops = saveOps(draft, base.node, defs, boundSecret, Date.now(), sealedHandle);
+    const res = await commitOps(ops, INSPECTOR_COPY.saveSummary(name), { baseRevision: base.revision });
+    // Saved: the edits are in (the conflict card, if a live update raised one meanwhile, has nothing left to keep).
+    if (res.ok) onDiscard();
+  };
+
   const save = async () => {
-    if (!draft || !editable || saving || conflict) return;
+    if (!draft || !editable || saving || conflict || errors.length > 0) return;
     setSaving(true);
     try {
-      // A new secret is sealed first (the vault, not the blueprint); its binding rides in the same revision as the step.
-      if (draft.secret?.kind === "new" && draft.secret.value.trim()) {
-        const sealed = await upsertSecret({
-          ref: stepSecretHandle(node.id),
-          kind: node.type === "core.webhook" ? "webhook_secret" : "api_key",
-          label: `${name} secret`,
-          appOrBrick: node.type,
-          value: draft.secret.value.trim(),
-        });
-        if (!sealed.ok) return;
-        onDraftChange((d) => ({ ...d, secret: { kind: "saved", handle: stepSecretHandle(node.id) } }));
-      }
-      const ops = saveOps(draft, node, defs, boundSecret, Date.now());
-      const res = await commitOps(ops, INSPECTOR_COPY.saveSummary(name), { baseRevision: draft.baseRevision });
-      if (res.ok) {
-        // The live update of this save can arrive before its response, while the edits are still pending; it is not a
-        // conflict.
-        const echo = useStudioStore.getState().pendingConflict;
-        if (echo?.targetId === node.id && echo.conflictingRevision === res.revision) useStudioStore.setState({ pendingConflict: null });
-        onDiscard();
-      }
+      await commitDraft({ revision: draft.baseRevision, node });
     } finally {
       setSaving(false);
     }
   };
 
   const resolve = async (choice: "mine" | "ai") => {
+    if (!conflict) return;
     setResolving(true);
     try {
-      const res = await resolvePendingConflict(choice);
-      if (res.ok) onDiscard();
+      if (choice === "ai") {
+        const res = await resolvePendingConflict("ai");
+        if (res.ok) onDiscard();
+        return;
+      }
+      const latest = conflict.aiState.workflows.flatMap((w) => (w.id === workflow.id ? w.nodes : [])).find((n) => n.id === node.id) ?? node;
+      useStudioStore.setState({ pendingConflict: null });
+      await commitDraft({ revision: conflict.conflictingRevision, node: latest });
     } finally {
       setResolving(false);
     }
@@ -225,7 +247,7 @@ function StepInspector({ workflow, node, draft, onDraftChange, onDiscard, onClos
     onDiscard();
     const res = await commitOps(
       [{ opId: `remove-node-${node.id}-${Date.now()}`, type: "remove_node", workflowId: workflow.id, nodeId: node.id }],
-      `Remove step ${name}`,
+      INSPECTOR_COPY.removeSummary(name),
     );
     if (res.ok) selectItem({ kind: "workflow", id: workflow.id });
   };
@@ -319,6 +341,8 @@ function StepInspector({ workflow, node, draft, onDraftChange, onDiscard, onClos
       onSave={() => void save()}
       onDiscard={onDiscard}
       showDiscard
+      discardLabel={INSPECTOR_COPY.discard}
+      savingReason={INSPECTOR_COPY.saving}
       onClose={onClose}
       returnFocusRef={stepCardRef(node.id)}
     >
@@ -356,7 +380,7 @@ function StepInspector({ workflow, node, draft, onDraftChange, onDiscard, onClos
           <>
             <Section title={INSPECTOR_COPY.sections.step}>
               <div data-setting={NAME_KEY}>
-                <Field label={INSPECTOR_COPY.name} disabledReason={readOnlyReason ?? undefined}>
+                <Field label={INSPECTOR_COPY.name} error={nameError} showError={Boolean(nameError)} disabledReason={readOnlyReason ?? undefined}>
                   <Input value={draft?.label ?? node.label ?? node.id} onChange={(event) => onDraftChange((d) => ({ ...d, label: event.target.value }))} />
                 </Field>
               </div>
@@ -438,7 +462,8 @@ function StepInspector({ workflow, node, draft, onDraftChange, onDiscard, onClos
                   onValueChange={(next) =>
                     onDraftChange((d) => ({
                       ...d,
-                      secret: next.kind === "new" ? { kind: "new", value: next.value } : { kind: "saved", handle: next.handle ?? "" },
+                      // Back to "saved" without a pick keeps the step's bound secret (there is no unbind here).
+                      secret: next.kind === "new" ? { kind: "new", value: next.value } : { kind: "saved", handle: next.handle || boundSecret },
                     }))
                   }
                   helper={
@@ -468,7 +493,7 @@ function StepInspector({ workflow, node, draft, onDraftChange, onDiscard, onClos
                 ))}
                 {columns.map((p) => (
                   <li key={p.id} data-testid={`dynamic-port-out-${p.id}`}>
-                    <Tag status="info">{p.id.replace(/^col-/, "")}</Tag>
+                    <Tag status="info">{INSPECTOR_COPY.typedField(p.id.replace(/^col-/, ""), p.dataType)}</Tag>
                   </li>
                 ))}
               </ul>
@@ -478,7 +503,7 @@ function StepInspector({ workflow, node, draft, onDraftChange, onDiscard, onClos
                   <ul className="flex flex-wrap gap-1.5">
                     {reads.map((p) => (
                       <li key={p.id} data-testid={`dynamic-port-in-${p.id}`}>
-                        <Tag status="neutral">{p.id.replace(/^(col|ph)-/, "")}</Tag>
+                        <Tag status="neutral">{INSPECTOR_COPY.typedField(p.id.replace(/^(col|ph)-/, ""), p.dataType)}</Tag>
                       </li>
                     ))}
                   </ul>
@@ -572,18 +597,44 @@ function WorkflowDetails({ workflow, onClose }: { workflow: WorkflowDefinition; 
         <dl className="grid grid-cols-3 gap-x-3 gap-y-2 type-body">
           <dt className="text-text-secondary">{w.trigger}</dt>
           <dd className="col-span-2 text-text-primary">{triggerTagText(kind)}</dd>
-          <dt className="text-text-secondary">{w.steps}</dt>
-          <dd className="col-span-2 text-text-primary tabular-nums">
-            {workflow.nodes.length === 0 ? w.noSteps : w.count(workflow.nodes.length, "step", "steps")}
-          </dd>
-          <dt className="text-text-secondary">{w.connections}</dt>
-          <dd className="col-span-2 text-text-primary tabular-nums">{w.count(workflow.edges.length, "connection", "connections")}</dd>
+          <dt className="text-text-secondary">{w.stepsLabel}</dt>
+          <dd className="col-span-2 text-text-primary tabular-nums">{workflow.nodes.length === 0 ? w.noSteps : w.steps(workflow.nodes.length)}</dd>
+          <dt className="text-text-secondary">{w.connectionsLabel}</dt>
+          <dd className="col-span-2 text-text-primary tabular-nums">{w.connections(workflow.edges.length)}</dd>
           <dt className="text-text-secondary">{INSPECTOR_COPY.id}</dt>
           <dd className="col-span-2 min-w-0 truncate type-mono text-text-primary">{workflow.id}</dd>
         </dl>
       </div>
     </Inspector>
   );
+}
+
+/**
+ * Story 9.3: the router's side of the leave guard. A sidebar link, Back or a typed URL that leaves the page while edits
+ * are pending waits on "Discard changes?"; moving between steps (same path, a new `?step=`) is the selection guard's.
+ */
+function RouterLeaveBlocker({
+  dirtyRef,
+  allowRef,
+  ask,
+}: {
+  dirtyRef: RefObject<boolean>;
+  allowRef: RefObject<boolean>;
+  ask: (proceed: () => void, stay?: () => void) => void;
+}) {
+  useBlocker({
+    shouldBlockFn: ({ current, next }) => {
+      if (!dirtyRef.current || allowRef.current || current.pathname === next.pathname) return false;
+      return new Promise<boolean>((resolve) =>
+        ask(
+          () => resolve(false),
+          () => resolve(true),
+        ),
+      );
+    },
+    enableBeforeUnload: () => dirtyRef.current && !allowRef.current,
+  });
+  return null;
 }
 
 /**
@@ -603,7 +654,11 @@ export function useWorkflowInspector(workflow: WorkflowDefinition | null): { ins
   const comparing = useStudioStore((s) => Boolean(s.canvasVisualDiff));
   const edit = useCan("edit_blueprint");
   const [draft, setDraft] = useState<StepDraft | null>(null);
-  const [leavingTo, setLeavingTo] = useState<StudioSelection | null>(null);
+  // A pending "Discard changes?": where the user was heading (`proceed`), and what keeps them here (`stay`).
+  const [leave, setLeave] = useState<{ proceed: () => void; stay?: () => void } | null>(null);
+  const allowLeave = useRef(false);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const [tab, setTab] = useState(replaying ? "test" : "settings");
   // A replayed run opens on Test, where the run's step panel is.
   useEffect(() => {
@@ -626,6 +681,39 @@ export function useWorkflowInspector(workflow: WorkflowDefinition | null): { ins
     [catalog, integrations, secretRefs],
   );
   const pendingCount = pending(draft, draftNode);
+  const dirty = pendingCount > 0;
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const askLeave = useCallback((proceed: () => void, stay?: () => void) => setLeave({ proceed, ...(stay ? { stay } : {}) }), []);
+
+  // Leaving the page with pending edits asks first: the store's page changes (setActiveNav, a selection on another page)
+  // through the leave guard, before anything changes; the router's (a sidebar link, Back) through its blocker below.
+  const setLeaveGuard = useStudioStore((s) => s.setLeaveGuard);
+  useEffect(() => {
+    if (!dirty) return;
+    allowLeave.current = false;
+    const guard = (proceed: () => void) => {
+      if (allowLeave.current || !dirtyRef.current) return false;
+      askLeave(proceed);
+      return true;
+    };
+    setLeaveGuard(guard);
+    return () => {
+      if (useStudioStore.getState().leaveGuard === guard) setLeaveGuard(null);
+    };
+  }, [dirty, askLeave, setLeaveGuard]);
+
+  // Gone from the page (left it, or the project changed): the edits are gone, so nothing may still treat this step as
+  // dirty. A later revision on it would otherwise raise a conflict elsewhere, where Keep mine would undo someone's change.
+  useEffect(
+    () => () => {
+      const st = useStudioStore.getState();
+      if (st.dirtyTarget?.kind === "node") st.setDirtyTarget(null);
+      const nodeId = draftRef.current?.nodeId;
+      if (nodeId && st.pendingConflict?.targetKind === "node" && st.pendingConflict.targetId === nodeId) useStudioStore.setState({ pendingConflict: null });
+    },
+    [],
+  );
 
   // The store's dirty target mirrors the pending edits, so a revision that touches this step while they are pending
   // (or a 409 on Save) becomes the conflict card. No pending edits: no dirty target.
@@ -657,22 +745,35 @@ export function useWorkflowInspector(workflow: WorkflowDefinition | null): { ins
       setDraft(null);
       return;
     }
-    setLeavingTo(selection ?? { kind: "workflow", id: draft.workflowId });
+    const to: StudioSelection = selection ?? { kind: "workflow", id: draft.workflowId };
+    askLeave(() => selectItem(to));
     selectItem({ kind: "node", id: draft.nodeId, workflowId: draft.workflowId }, undefined, { replace: true });
     // Runs on a change of selection only.
   }, [selection]);
 
+  // Discard (and a Save or Use latest that went through): no edits, so no dirty target and no conflict card on the step.
   const discard = useCallback(() => {
+    const nodeId = draftRef.current?.nodeId;
+    // Nothing is pending from here: a navigation in the same tick (close, then the URL without the step) goes ahead.
+    dirtyRef.current = false;
     setDraft(null);
-    if (dirtyTarget?.kind === "node") setDirtyTarget(null);
-  }, [dirtyTarget, setDirtyTarget]);
+    const st = useStudioStore.getState();
+    if (st.dirtyTarget?.kind === "node") setDirtyTarget(null);
+    if (nodeId && st.pendingConflict?.targetKind === "node" && st.pendingConflict.targetId === nodeId) useStudioStore.setState({ pendingConflict: null });
+  }, [setDirtyTarget]);
 
   const onDraftChange = useCallback(
     (update: (d: StepDraft) => StepDraft) => {
       if (!node || !workflow) return;
-      setDraft((prev) => update(prev && prev.nodeId === node.id ? prev : emptyDraft(node, workflow.id, currentRevision)));
+      setDraft((prev) => {
+        const kept = prev && prev.nodeId === node.id ? prev : null;
+        // A draft with nothing pending starts again on the current revision, so a change the user has seen since is not
+        // a conflict on Save.
+        const base = !kept ? emptyDraft(node, workflow.id, currentRevision) : pending(kept, node) === 0 ? { ...kept, baseRevision: currentRevision } : kept;
+        return update(base);
+      });
     },
-    [node, workflow, currentRevision],
+    [node, workflow, currentRevision, pending],
   );
 
   const close = useCallback(() => selectItem(null), [selectItem]);
@@ -699,25 +800,36 @@ export function useWorkflowInspector(workflow: WorkflowDefinition | null): { ins
   }
 
   const leaveName = draft && draftNode ? draftName(draft, draftNode) : "";
+  const leaveRef = useRef(leave);
+  leaveRef.current = leave;
+  const hasRouter = Boolean(useRouter({ warn: false }));
   const guard = (
-    <ConfirmDialog
-      open={leavingTo !== null}
-      onOpenChange={(open) => {
-        if (!open) setLeavingTo(null);
-      }}
-      title={INSPECTOR_COPY.leave.title}
-      consequence={INSPECTOR_COPY.leave.consequence(pendingCount, leaveName)}
-      confirmLabel={INSPECTOR_COPY.leave.confirm}
-      cancelLabel={INSPECTOR_COPY.leave.cancel}
-      tone="danger"
-      objectName={leaveName}
-      onConfirm={() => {
-        const to = leavingTo;
-        setLeavingTo(null);
-        discard();
-        if (to) selectItem(to);
-      }}
-    />
+    <>
+      {hasRouter ? <RouterLeaveBlocker dirtyRef={dirtyRef} allowRef={allowLeave} ask={askLeave} /> : null}
+      <ConfirmDialog
+        open={leave !== null}
+        onOpenChange={(open) => {
+          if (open) return;
+          const pendingLeave = leaveRef.current;
+          setLeave(null);
+          pendingLeave?.stay?.();
+        }}
+        title={INSPECTOR_COPY.leave.title}
+        consequence={INSPECTOR_COPY.leave.consequence(pendingCount, leaveName)}
+        confirmLabel={INSPECTOR_COPY.leave.confirm}
+        cancelLabel={INSPECTOR_COPY.leave.cancel}
+        tone="danger"
+        objectName={leaveName}
+        onConfirm={() => {
+          const pendingLeave = leaveRef.current;
+          leaveRef.current = null;
+          setLeave(null);
+          allowLeave.current = true;
+          discard();
+          pendingLeave?.proceed();
+        }}
+      />
+    </>
   );
 
   return { inspector, guard };

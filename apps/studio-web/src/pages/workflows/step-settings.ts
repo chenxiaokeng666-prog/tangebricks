@@ -174,7 +174,9 @@ export function changedKeys(draft: StepDraft, node: WorkflowNode, defs: Record<s
     const next = def ? storedValue(def, value) : value;
     if (key === "entity" ? (value ?? "") !== (node.data?.entity ?? "") : !same(next, now)) keys.push(key);
   }
-  if (draft.secret && (draft.secret.kind === "new" ? draft.secret.value.trim() !== "" : draft.secret.handle !== boundSecret)) keys.push("__secret__");
+  // Choosing "saved" without picking one is not a change (there is no unbind here); a new value counts once typed.
+  if (draft.secret && (draft.secret.kind === "new" ? draft.secret.value.trim() !== "" : draft.secret.handle !== "" && draft.secret.handle !== boundSecret))
+    keys.push("__secret__");
   return keys;
 }
 
@@ -203,9 +205,23 @@ export function stepSecretName(stepType: string): string {
   return stepType === "core.webhook" ? "WEBHOOK_SIGNING_SECRET" : "AUTHORIZATION_BEARER";
 }
 
-/** The handle a new secret for this step is sealed under. */
-export function stepSecretHandle(nodeId: string): string {
-  return `sec_${nodeId.replace(/[^a-z0-9]+/gi, "_").toLowerCase()}_key`;
+/**
+ * The handle a new secret value for this step is sealed under: scoped by workflow (step ids are unique only within a
+ * workflow) and never one already in use, so a Save can't overwrite another step's secret. Typing a new value for a step
+ * that already has one seals it under a fresh handle too and rebinds it in the same commit: the old secret keeps working
+ * until that commit lands.
+ */
+export function stepSecretHandle(workflowId: string, nodeId: string, taken: readonly string[]): string {
+  const slug = (s: string) =>
+    s
+      .replace(/[^a-z0-9]+/gi, "_")
+      .replace(/^_+|_+$/g, "")
+      .toLowerCase();
+  // 4 + 50 + "_key" + up to 6 digits stays within a handle's 64 characters.
+  const stem = `sec_${slug(workflowId)}_${slug(nodeId)}`.slice(0, 54);
+  let handle = `${stem}_key`;
+  for (let n = 2; taken.includes(handle); n++) handle = `${stem}_key${n}`;
+  return handle;
 }
 
 /** Whether a step can carry a secret: a webhook trigger, an HTTP request, an app or a brick action (core logic and data cannot). */
@@ -221,6 +237,8 @@ export function saveOps(
   defs: Record<string, CatalogSettingDefinition>,
   boundSecret: string,
   stamp: number,
+  /** The handle a typed secret value was sealed under (stepSecretHandle), when the draft holds one. */
+  sealedHandle = "",
 ): Array<Record<string, unknown>> {
   const ops: Array<Record<string, unknown>> = [
     {
@@ -233,7 +251,7 @@ export function saveOps(
     },
   ];
   const secret = draft.secret;
-  const ref = secret?.kind === "saved" ? secret.handle : secret?.kind === "new" && secret.value.trim() ? stepSecretHandle(node.id) : "";
+  const ref = secret?.kind === "saved" ? secret.handle : secret?.kind === "new" && secret.value.trim() ? sealedHandle : "";
   if (ref && ref !== boundSecret) {
     ops.push({
       opId: `bind-node-sec-${node.id}-${stamp}`,

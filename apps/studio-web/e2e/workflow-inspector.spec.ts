@@ -111,5 +111,17 @@ test.describe("Step Inspector (story 9.3)", () => {
     await expect(card).toHaveCount(0);
     await expect(setting(page, "value").locator("[data-slot=expression-editor]")).toHaveText("70");
     await expect(inspector(page).getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+
+    // Leaving the page with edits (a sidebar link) asks first; Keep editing stays, Discard changes goes on.
+    await fillSetting(page, "value", "90");
+    await page.getByTestId("sidebar-item-overview").click();
+    const leavePage = page.getByRole("dialog", { name: "Discard changes?" });
+    await expect(leavePage).toBeVisible();
+    await leavePage.getByRole("button", { name: "Keep editing" }).click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe(`/p/${project}/workflows/wf-low-balance`);
+    await expect(setting(page, "value").locator("[data-slot=expression-editor]")).toHaveText("90");
+    await page.getByTestId("sidebar-item-overview").click();
+    await page.getByRole("dialog", { name: "Discard changes?" }).getByRole("button", { name: "Discard changes" }).click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe(`/p/${project}/overview`);
   });
 });

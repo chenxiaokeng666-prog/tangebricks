@@ -17,6 +17,7 @@ import {
   settingError,
   stepSettingFields,
   stepTakesSecret,
+  stepSecretHandle,
   storedValue,
   upstreamSteps,
   validNewSettingKey,
@@ -54,7 +55,7 @@ const blueprint = (): BlueprintState => ({
       ],
     },
   ],
-  workflows: [lowBalance],
+  workflows: [structuredClone(lowBalance)],
   secretRefs: [],
 });
 
@@ -167,6 +168,24 @@ describe("Step settings (story 9.3)", () => {
     expect(stepTakesSecret("core.if")).toBe(false);
     expect(stepTakesSecret("core.http_request")).toBe(true);
     expect(stepTakesSecret("omnichannel-outbound.send_message")).toBe(true);
+  });
+});
+
+describe("Step secrets (story 9.3 review)", () => {
+  it("seals under a handle scoped by workflow and never one in use", () => {
+    expect(stepSecretHandle("wf-low", "n-send", [])).toBe("sec_wf_low_n_send_key");
+    expect(stepSecretHandle("wf-other", "n-send", [])).toBe("sec_wf_other_n_send_key");
+    expect(stepSecretHandle("wf-low", "n-send", ["sec_wf_low_n_send_key", "sec_wf_low_n_send_key2"])).toBe("sec_wf_low_n_send_key3");
+    const long = stepSecretHandle("wf-".padEnd(80, "a"), "node-".padEnd(80, "b"), []);
+    expect(long.length).toBeLessThanOrEqual(64);
+    expect(long.startsWith("sec_")).toBe(true);
+  });
+
+  it("choosing saved without a pick is not a change", () => {
+    const node = { id: "n-send", type: "omnichannel-outbound.send_message", data: {} };
+    const draft = { ...emptyDraft(node, "wf-low", 7), secret: { kind: "saved" as const, handle: "" } };
+    expect(changedKeys(draft, node, {}, "sec_mail")).toEqual([]);
+    expect(changedKeys({ ...draft, secret: { kind: "saved", handle: "sec_other" } }, node, {}, "sec_mail")).toEqual(["__secret__"]);
   });
 });
 
@@ -293,11 +312,14 @@ describe("Workflows page inspector (story 9.3)", () => {
     expect(screen.getByTestId("inspector-node-secret-binding")).toBeTruthy();
   });
 
-  it("shows the conflict card for a colliding change: Keep mine and Use latest resolve it", async () => {
+  it("shows the conflict card for a colliding change: Keep mine saves the edits on the latest version, Use latest takes it", async () => {
     signIn("owner");
-    useStudioStore.setState({ resolvePendingConflict });
+    useStudioStore.setState({ resolvePendingConflict, commitOps });
     render(<StudioApp />);
     typeInto(editorOf("value"), "50");
+    // The latest version (r8): the other author changed the condition and value, and filled in the field.
+    const latest = blueprint();
+    latest.workflows[0]!.nodes[1]!.data = { operator: "gt", value: "100", field: "{{steps.n-trigger.output.balance}}" };
     act(() =>
       useStudioStore.setState({
         pendingConflict: {
@@ -308,14 +330,18 @@ describe("Workflows page inspector (story 9.3)", () => {
           conflictingRevision: 8,
           conflictingAuthor: { type: "agent", id: "mcp_1", client: "claude-code" },
           mineData: { operator: "eq", value: "50" },
-          aiData: { operator: "gt", value: "100" },
-          aiState: blueprint(),
+          aiData: { operator: "gt", value: "100", field: "{{steps.n-trigger.output.balance}}" },
+          aiState: latest,
         },
       }),
     );
     const card = document.querySelector<HTMLElement>("[data-slot=conflict-card]")!;
     expect(card.textContent).toContain("claude-code changed this step while you were editing it.");
-    expect([...card.querySelectorAll("[data-slot=conflict-row]")].map((r) => r.textContent)).toEqual(["Conditioneqgt", "Value50100"]);
+    expect([...card.querySelectorAll("[data-slot=conflict-row]")].map((r) => r.textContent)).toEqual([
+      "Check this valueNot set{{steps.n-trigger.output.balance}}",
+      "Conditioneqgt",
+      "Value50100",
+    ]);
     // Save waits for the choice.
     expect(
       within(footer() as HTMLElement)
@@ -323,9 +349,17 @@ describe("Workflows page inspector (story 9.3)", () => {
         .getAttribute("aria-disabled"),
     ).toBe("true");
 
+    // Keep mine is the Inspector's own Save, on the conflicting revision and the latest version: the draft's value
+    // goes on top, the fields it did not touch stay as the other author left them.
     fireEvent.click(within(card).getByRole("button", { name: "Keep mine" }));
-    await waitFor(() => expect(resolvePendingConflict).toHaveBeenCalledWith("mine"));
+    await waitFor(() => expect(commitOps).toHaveBeenCalledTimes(1));
+    expect(resolvePendingConflict).not.toHaveBeenCalled();
+    const [ops, , options] = commitOps.mock.calls[0]!;
+    expect(options).toEqual({ baseRevision: 8 });
+    expect(ops).toHaveLength(1);
+    expect(ops[0]).toMatchObject({ type: "update_node", nodeId: "n-if", data: { operator: "gt", value: "50", field: "{{steps.n-trigger.output.balance}}" } });
     await waitFor(() => expect(footer()).toBeNull());
+    expect(useStudioStore.getState().pendingConflict).toBeNull();
 
     typeInto(editorOf("value"), "70");
     act(() =>
@@ -357,7 +391,7 @@ describe("Workflows page inspector (story 9.3)", () => {
     expect(footer()).toBeNull();
   });
 
-  it("Save ignores the live update of its own revision, but a different revision stays a conflict", async () => {
+  it("after a successful Save the step shows no conflict card, whichever revision raised it meanwhile", async () => {
     signIn("owner");
     const landed = (revision: number) => ({
       targetKind: "node" as const,
@@ -383,7 +417,8 @@ describe("Workflows page inspector (story 9.3)", () => {
     expect(useStudioStore.getState().pendingConflict).toBeNull();
     expect(document.querySelector("[data-slot=conflict-card]")).toBeNull();
 
-    // Someone else's revision (9) lands while this save becomes r10: that one is a real conflict.
+    // Another revision (9) landing while this save became r10: the server took the save on top of it, so there is
+    // nothing left to keep and no Keep mine that could undo r9.
     commitOps.mockImplementation(async () => {
       useStudioStore.setState({ pendingConflict: landed(9) });
       return { ok: true as const, state: blueprint(), revision: 10 };
@@ -391,8 +426,203 @@ describe("Workflows page inspector (story 9.3)", () => {
     typeInto(editorOf("value"), "60");
     fireEvent.click(within(footer() as HTMLElement).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(commitOps).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(useStudioStore.getState().pendingConflict).toMatchObject({ conflictingRevision: 9 }));
+    await waitFor(() => expect(footer()).toBeNull());
+    expect(useStudioStore.getState().pendingConflict).toBeNull();
+    expect(document.querySelector("[data-slot=conflict-card]")).toBeNull();
+  });
+
+  it("Discard drops a pending conflict card with the edits", () => {
+    signIn("owner");
+    render(<StudioApp />);
+    typeInto(editorOf("value"), "50");
+    act(() =>
+      useStudioStore.setState({
+        pendingConflict: {
+          targetKind: "node",
+          targetId: "n-if",
+          workflowId: "wf-low",
+          baseRevision: 7,
+          conflictingRevision: 8,
+          conflictingAuthor: { type: "human", id: "usr_2" },
+          mineData: { value: "50" },
+          aiData: { value: "80" },
+          aiState: blueprint(),
+        },
+      }),
+    );
     expect(document.querySelector("[data-slot=conflict-card]")).not.toBeNull();
+    fireEvent.click(within(footer() as HTMLElement).getByRole("button", { name: "Discard" }));
+    expect(footer()).toBeNull();
+    expect(useStudioStore.getState().pendingConflict).toBeNull();
+    expect(useStudioStore.getState().dirtyTarget).toBeNull();
+    expect(document.querySelector("[data-slot=conflict-card]")).toBeNull();
+  });
+
+  it("leaving the page with edits asks first; Discard changes goes on and leaves no dirty step or conflict behind", async () => {
+    signIn("owner");
+    render(<StudioApp />);
+    typeInto(editorOf("value"), "50");
+    await waitFor(() => expect(useStudioStore.getState().dirtyTarget).toMatchObject({ kind: "node", id: "n-if" }));
+
+    act(() => useStudioStore.getState().setActiveNav("bricks"));
+    const dialog = await screen.findByRole("dialog", { name: "Discard changes?" });
+    expect(useStudioStore.getState().activeNav).toBe("workflows");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull());
+    expect(useStudioStore.getState().activeNav).toBe("workflows");
+    expect(footer()).not.toBeNull();
+
+    // A selection on another page asks too.
+    act(() => useStudioStore.getState().selectItem({ kind: "brick", id: "core-auth" }, "bricks"));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Discard changes?" })).getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(useStudioStore.getState().activeNav).toBe("bricks"));
+    expect(useStudioStore.getState().selection).toMatchObject({ kind: "brick", id: "core-auth" });
+    expect(useStudioStore.getState().dirtyTarget).toBeNull();
+    expect(useStudioStore.getState().leaveGuard).toBeNull();
+  });
+
+  it("when the page goes away with edits (a project switch), no dirty step or conflict stays behind", async () => {
+    signIn("owner");
+    const { unmount } = render(<StudioApp />);
+    typeInto(editorOf("value"), "50");
+    await waitFor(() => expect(useStudioStore.getState().dirtyTarget).toMatchObject({ id: "n-if" }));
+    act(() =>
+      useStudioStore.setState({
+        pendingConflict: {
+          targetKind: "node",
+          targetId: "n-if",
+          workflowId: "wf-low",
+          baseRevision: 7,
+          conflictingRevision: 8,
+          conflictingAuthor: { type: "human", id: "usr_2" },
+          mineData: { value: "50" },
+          aiData: { value: "80" },
+          aiState: blueprint(),
+        },
+      }),
+    );
+    unmount();
+    expect(useStudioStore.getState().dirtyTarget).toBeNull();
+    expect(useStudioStore.getState().pendingConflict).toBeNull();
+    expect(useStudioStore.getState().leaveGuard).toBeNull();
+  });
+
+  it("edits undone to nothing start again on the current revision, so Save does not hit a change already seen", async () => {
+    signIn("owner");
+    useStudioStore.setState({ commitOps });
+    render(<StudioApp />);
+    typeInto(editorOf("value"), "50");
+    typeInto(editorOf("value"), "");
+    expect(footer()).toBeNull();
+    act(() => useStudioStore.setState({ currentRevision: 9 }));
+    typeInto(editorOf("value"), "70");
+    fireEvent.click(within(footer() as HTMLElement).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(commitOps).toHaveBeenCalledTimes(1));
+    expect(commitOps.mock.calls[0]![2]).toEqual({ baseRevision: 9 });
+  });
+
+  it("an empty name is an error that blocks Save, not a change that keeps the old name", () => {
+    signIn("owner");
+    render(<StudioApp />);
+    const name = within(setting("__label__")).getByRole("textbox");
+    fireEvent.change(name, { target: { value: "  " } });
+    expect(setting("__label__").textContent).toContain("Give the step a name.");
+    expect(
+      within(footer() as HTMLElement)
+        .getByRole("button", { name: "Save" })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
+  });
+
+  it("a typed secret is sealed under a fresh handle of this workflow's step (never one in use) and bound in the same commit", async () => {
+    const upsertSecret = vi.fn<StudioState["upsertSecret"]>(async (input) => ({
+      ok: true as const,
+      secret: {
+        id: "s1",
+        ref: input.ref,
+        kind: "api_key",
+        label: input.label,
+        appOrBrick: input.appOrBrick,
+        envScope: "all",
+        keyHint: "1234",
+        status: "valid",
+        usedBy: [],
+        updatedAt: "2026-12-08T00:00:00Z",
+      },
+    }));
+    signIn("owner", { selection: { kind: "node", id: "n-send", workflowId: "wf-low" } });
+    // Another workflow's step with the same id already sealed this handle.
+    const taken = {
+      id: "s0",
+      ref: "sec_wf_low_n_send_key",
+      kind: "api_key" as const,
+      label: "x",
+      appOrBrick: "x",
+      envScope: "all",
+      keyHint: "9999",
+      status: "valid" as const,
+      usedBy: [],
+      updatedAt: "2026-12-08T00:00:00Z",
+    };
+    useStudioStore.setState({ commitOps, upsertSecret, secrets: [taken] });
+    render(<StudioApp />);
+    const box = screen.getByTestId("inspector-node-secret-binding");
+    fireEvent.click(within(box).getByRole("radio", { name: "Add new" }));
+    fireEvent.change(within(box).getByLabelText("Secret value"), { target: { value: "re_test_1234" } });
+    fireEvent.click(within(footer() as HTMLElement).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(commitOps).toHaveBeenCalledTimes(1));
+    expect(upsertSecret).toHaveBeenCalledWith(expect.objectContaining({ ref: "sec_wf_low_n_send_key2", label: "Send message secret" }));
+    const [ops] = commitOps.mock.calls[0]!;
+    expect(ops.map((op) => op.type)).toEqual(["update_node", "bind_secret_ref"]);
+    expect(ops[1]).toMatchObject({ targetId: "n-send", secretName: "AUTHORIZATION_BEARER", ref: "sec_wf_low_n_send_key2" });
+  });
+
+  it("Keep mine keeps the secret binding the edits carried", async () => {
+    signIn("owner", { selection: { kind: "node", id: "n-send", workflowId: "wf-low" } });
+    const saved = {
+      id: "s0",
+      ref: "sec_mail",
+      kind: "api_key" as const,
+      label: "Mail",
+      appOrBrick: "x",
+      envScope: "all",
+      keyHint: "9999",
+      status: "valid" as const,
+      usedBy: [],
+      updatedAt: "2026-12-08T00:00:00Z",
+    };
+    useStudioStore.setState({ commitOps, secrets: [saved] });
+    render(<StudioApp />);
+    // A pending secret choice (as the select would make it) and a body edit.
+    typeInto(editorOf("body"), "Hi");
+    act(() =>
+      useStudioStore.setState({
+        pendingConflict: {
+          targetKind: "node",
+          targetId: "n-send",
+          workflowId: "wf-low",
+          baseRevision: 7,
+          conflictingRevision: 8,
+          conflictingAuthor: { type: "human", id: "usr_2" },
+          mineData: { body: "Hi" },
+          aiData: { body: "Hello" },
+          aiState: blueprint(),
+        },
+      }),
+    );
+    const box = screen.getByTestId("inspector-node-secret-binding");
+    expect(within(box).getByRole("radio", { name: "Use a saved secret" })).toBeTruthy();
+    const card = document.querySelector<HTMLElement>("[data-slot=conflict-card]")!;
+    fireEvent.click(within(card).getByRole("button", { name: "Keep mine" }));
+    await waitFor(() => expect(commitOps).toHaveBeenCalledTimes(1));
+    expect(commitOps.mock.calls[0]![2]).toEqual({ baseRevision: 8 });
+    expect(commitOps.mock.calls[0]![0][0]).toMatchObject({ type: "update_node", data: { body: "Hi" } });
+  });
+
+  it("the outputs list shows each column with its type", () => {
+    signIn("owner", { selection: { kind: "node", id: "n-trigger", workflowId: "wf-low" } });
+    render(<StudioApp />);
+    expect(screen.getByTestId("dynamic-port-out-col-balance").textContent).toBe("balance: number");
   });
 
   it("selecting another step keeps focus on the canvas; Enter on a step moves focus into the inspector", async () => {

@@ -36,7 +36,7 @@ test.describe("Data-Pill Expression Mode Validation & Dynamic Placeholder Ports 
     // Select format_template and verify dynamic ph-* placeholder port when typing a placeholder
     await selectStep(page, "node-format-template-2");
     await fillSetting(page, "template", "Hello {{customer_name}}");
-    await expect(page.getByTestId("dynamic-port-in-ph-customer_name")).toContainText("customer_name");
+    await expect(page.getByTestId("dynamic-port-in-ph-customer_name")).toHaveText("customer_name: string");
 
     // Pick `out` from `node-webhook-1` through "Data from earlier steps"
     await insertPill(page, "to", "node-webhook-1", "out");

@@ -163,6 +163,9 @@ export interface InspectorProps {
   onDiscard?: () => void;
   /** Story 9.3: the footer also offers Discard beside Save (it calls `onDiscard` and keeps the inspector open). */
   showDiscard?: boolean;
+  /** The Discard button's label, and the reason it is off while a save is in flight (copy from the page). */
+  discardLabel?: string;
+  savingReason?: string;
   /** The selected item: focus returns to it when the inspector closes. */
   returnFocusRef?: RefObject<HTMLElement | null>;
   /**
@@ -199,6 +202,8 @@ export function Inspector({
   returnFocusRef,
   handleRef,
   focusOnOpen = true,
+  discardLabel = "Discard",
+  savingReason = "Saving",
 }: InspectorProps) {
   const [root, setRoot] = useState<HTMLElement | null>(null);
   const [asking, setAsking] = useState(false);
@@ -336,8 +341,8 @@ export function Inspector({
             {fields}
           </span>
           {showDiscard && onDiscard ? (
-            <Button variant="ghost" className="ml-auto" disabled={saving} disabledReason="Saving" onClick={saving ? undefined : onDiscard}>
-              Discard
+            <Button variant="ghost" className="ml-auto" disabled={saving} disabledReason={savingReason} onClick={saving ? undefined : onDiscard}>
+              {discardLabel}
             </Button>
           ) : null}
           <Button

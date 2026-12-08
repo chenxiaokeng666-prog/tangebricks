@@ -161,10 +161,10 @@ describe("Structured Data-Pill Picker and Dynamic Data-Driven Ports", () => {
     render(<StudioApp />);
 
     // Trigger node bound to `invoices` entity exposes its columns as outputs
-    expect(screen.getByTestId("dynamic-port-out-col-id").textContent).toBe("id");
-    expect(screen.getByTestId("dynamic-port-out-col-amount").textContent).toBe("amount");
-    expect(screen.getByTestId("dynamic-port-out-col-status").textContent).toBe("status");
-    expect(screen.getByTestId("dynamic-port-out-col-customer_email").textContent).toBe("customer_email");
+    expect(screen.getByTestId("dynamic-port-out-col-id").textContent).toBe("id: string");
+    expect(screen.getByTestId("dynamic-port-out-col-amount").textContent).toBe("amount: number");
+    expect(screen.getByTestId("dynamic-port-out-col-status").textContent).toBe("status: string");
+    expect(screen.getByTestId("dynamic-port-out-col-customer_email").textContent).toBe("customer_email: string");
 
     // Select `format_email` node to verify the `customer_name` field its `{{customer_name}}` template reads
     useStudioStore.getState().selectItem({
@@ -177,7 +177,7 @@ describe("Structured Data-Pill Picker and Dynamic Data-Driven Ports", () => {
       expect(screen.getByTestId("inspector-node-id").textContent).toBe("format_email");
     });
 
-    expect(screen.getByTestId("dynamic-port-in-ph-customer_name").textContent).toBe("customer_name");
+    expect(screen.getByTestId("dynamic-port-in-ph-customer_name").textContent).toBe("customer_name: string");
   });
 
   it("2. maps upstream entity fields in the Data-Pill Picker with zero typed expressions, renders pill chips, and commits update_node", async () => {
