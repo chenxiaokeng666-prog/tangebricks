@@ -3414,3 +3414,47 @@ export function applyTemplate(project: string, blueprint: BlueprintState, templa
     return data;
   });
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Story 11.13: the org's agents (MCP tokens), from the 11.12 API: the list, a scope change and a revoke.
+
+export type AgentScope = "read" | "edit" | "deploy" | "connect";
+
+export interface AgentTokenSummary {
+  id: string;
+  orgId: string;
+  /** The agent's name, as the client gave it when it was connected. */
+  clientName: string;
+  projectId: string | null;
+  scopes: AgentScope[];
+  /** The member the token acts for, and their role now (null once they left the org). */
+  userId: string;
+  userName: string | null;
+  userRole?: "owner" | "admin" | "builder" | "viewer" | null;
+  createdAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+}
+
+/** `GET /api/orgs/:orgId/mcp-tokens?projectId=`: owner or admin only (the server refuses everyone else). */
+export async function fetchProjectAgents(orgId: string, projectId: string): Promise<AgentTokenSummary[]> {
+  const res = await studioFetch(`${orgPath(orgId)}/mcp-tokens?projectId=${encodeURIComponent(projectId)}`, { credentials: "include" });
+  return (await readJsonOrThrow<{ tokens: AgentTokenSummary[] }>(res, "Failed to load agents")).tokens ?? [];
+}
+
+/** `PATCH /api/orgs/:orgId/mcp-tokens/:tokenId`: replaces the agent's scopes (one to four). */
+export async function updateAgentScopes(orgId: string, tokenId: string, scopes: AgentScope[]): Promise<AgentTokenSummary> {
+  const res = await studioFetch(`${orgPath(orgId)}/mcp-tokens/${encodeURIComponent(tokenId)}`, {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ scopes }),
+  });
+  return (await readJsonOrThrow<{ mcpToken: AgentTokenSummary }>(res, "Failed to change the agent's scopes")).mcpToken;
+}
+
+/** `DELETE /api/orgs/:orgId/mcp-tokens/:tokenId`: the agent's token stops working at once. */
+export async function revokeAgent(orgId: string, tokenId: string): Promise<void> {
+  const res = await studioFetch(`${orgPath(orgId)}/mcp-tokens/${encodeURIComponent(tokenId)}`, { method: "DELETE", credentials: "include" });
+  await readJsonOrThrow<unknown>(res, "Failed to revoke the agent");
+}

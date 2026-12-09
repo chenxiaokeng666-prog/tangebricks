@@ -30,7 +30,7 @@ const ITEMS = [
   "connected-apps",
   "settings",
 ] as const;
-const STAND_INS = ["agents", "settings"];
+const STAND_INS = ["settings"];
 
 // Every sidebar state the gallery shows (src/pages/gallery/shell.tsx).
 const GALLERY_STATES = ["expanded", "collapsed", "count-0", "count-120", "collapsed-120", "connections", "connected-apps"];
@@ -186,7 +186,7 @@ test.describe("Story 7.13: the grouped sidebar", () => {
       deploys: { path: new RegExp(`^/p/${PROJECT}/deploys$`), current: "sidebar-item-deploys" },
       monitor: { path: new RegExp(`^/p/${PROJECT}/monitor$`), current: "sidebar-item-monitor" },
       connections: { path: new RegExp(`^/p/${PROJECT}/connections$`), current: "sidebar-item-connections" },
-      agents: { path: new RegExp(`^/p/${PROJECT}/overview$`), current: "sidebar-item-overview" },
+      agents: { path: new RegExp(`^/p/${PROJECT}/agents$`), current: "sidebar-item-agents" },
       "connected-apps": { path: new RegExp(`^/o/${org}/connected$`), current: "sidebar-item-connected-apps" },
       settings: { path: new RegExp(`^/p/${PROJECT}/connections$`), current: "sidebar-item-connections" },
     };

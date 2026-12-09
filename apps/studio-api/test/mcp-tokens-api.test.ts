@@ -130,7 +130,7 @@ describe("Story 11.12: Agents API", () => {
     });
     expect(typeof two.createdAt).toBe("string");
     expect(Object.keys(two).sort()).toEqual(
-      ["clientName", "createdAt", "id", "lastUsedAt", "orgId", "projectId", "revokedAt", "scopes", "userId", "userName"].sort(),
+      ["clientName", "createdAt", "id", "lastUsedAt", "orgId", "projectId", "revokedAt", "scopes", "userId", "userName", "userRole"].sort(),
     );
 
     const filtered = await call(`/api/orgs/${w.orgA}/mcp-tokens?projectId=${w.p1}`, { token: w.ownerA.token });
@@ -237,13 +237,34 @@ describe("Story 11.12: Agents API", () => {
       expect(patch.body.error.code).toBe("FORBIDDEN_ROLE");
     }
 
-    // An admin may.
+    // An admin may list, and may narrow an owner's agent; adding scopes to an agent that acts for an owner is an owner's
+    // call (story 11.13, the 11.15 rule), so the owner widens it.
     const admin = await signUp("admin");
     expect((await call(`/api/orgs/${w.orgA}/members`, { token: w.ownerA.token, body: { email: admin.email, role: "admin" } })).status).toBe(201);
-    expect((await call(`/api/orgs/${w.orgA}/mcp-tokens`, { token: admin.token })).status).toBe(200);
+    const adminList = await call(`/api/orgs/${w.orgA}/mcp-tokens`, { token: admin.token });
+    expect(adminList.status).toBe(200);
+    expect((adminList.body.tokens as Array<{ id: string; userRole: string }>).find((t) => t.id === target.id)?.userRole).toBe("owner");
+    const widen = await call(`/api/orgs/${w.orgA}/mcp-tokens/${target.id}`, {
+      method: "PATCH",
+      token: admin.token,
+      body: { scopes: ["read", "edit", "deploy"] },
+    });
+    expect(widen.status).toBe(403);
+    expect(widen.body.error.code).toBe("FORBIDDEN_ROLE");
+    expect((await call(`/api/orgs/${w.orgA}/mcp-tokens/${target.id}`, { method: "PATCH", token: admin.token, body: { scopes: ["read"] } })).status).toBe(200);
     expect(
-      (await call(`/api/orgs/${w.orgA}/mcp-tokens/${target.id}`, { method: "PATCH", token: admin.token, body: { scopes: ["read", "edit", "deploy"] } })).status,
+      (await call(`/api/orgs/${w.orgA}/mcp-tokens/${target.id}`, { method: "PATCH", token: w.ownerA.token, body: { scopes: ["read", "edit", "deploy"] } }))
+        .status,
     ).toBe(200);
+    // An admin's own agent: the admin may widen it.
+    const adminsAgent = await issue(admin, w.orgA, w.p1, ["read"]);
+    const adminWidens = await call(`/api/orgs/${w.orgA}/mcp-tokens/${adminsAgent.id}`, {
+      method: "PATCH",
+      token: admin.token,
+      body: { scopes: ["read", "deploy"] },
+    });
+    expect(adminWidens.status).toBe(200);
+    expect(adminWidens.body.mcpToken.userRole).toBe("admin");
 
     // Another org's owner can neither list nor change org A's tokens, and org A's owner cannot reach org B's token.
     const crossList = await call(`/api/orgs/${w.orgA}/mcp-tokens`, { token: w.ownerB.token });
@@ -266,6 +287,12 @@ describe("Story 11.12: Agents API", () => {
     const forbidden = (await auditEntries(w.ownerA, w.orgA, "org.mcp_token.update")).filter((e) => e.status === "forbidden");
     expect(forbidden.some((e) => (e.details as { code?: string }).code === "FORBIDDEN_TOKEN_CALLER")).toBe(true);
     expect(forbidden.filter((e) => ["builder", "viewer"].includes((e.details as { callerRole?: string }).callerRole ?? ""))).toHaveLength(2);
+    expect(
+      forbidden.some(
+        (e) =>
+          (e.details as { callerRole?: string; targetRole?: string }).callerRole === "admin" && (e.details as { targetRole?: string }).targetRole === "owner",
+      ),
+    ).toBe(true);
   });
 
   it("validates scopes, refuses a revoked token, and revoke keeps working", async () => {

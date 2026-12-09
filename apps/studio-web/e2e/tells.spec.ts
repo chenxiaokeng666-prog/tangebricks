@@ -203,6 +203,14 @@ const KEY_PAGES: KeyPage[] = [
       await expect(page.locator('[data-testid="view-monitor"]:not([data-state="loading"])')).toBeVisible({ timeout: 15_000 });
     },
   },
+  // Story 11.13: Agents, a new page with no baseline entry (the seeded project's agents, as its owner sees them).
+  {
+    key: "/p/$project/agents",
+    async open(page, { project }) {
+      await page.goto(`/p/${project}/agents`);
+      await expect(page.locator('[data-testid="view-agents"]:not([data-state="loading"])')).toBeVisible({ timeout: 15_000 });
+    },
+  },
 ];
 
 function describeFindings(findings: TellFinding[], tell: string): string[] {

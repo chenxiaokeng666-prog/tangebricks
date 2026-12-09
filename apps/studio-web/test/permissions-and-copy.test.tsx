@@ -19,10 +19,11 @@ import { useStudioStore } from "../src/store.ts";
 import type { StudioOrgRole } from "../src/types.ts";
 
 // The expected matrix, written out separately from PERMISSIONS so a slip in either shows.
-const BUILDER_ACTIONS = new Set(STUDIO_ACTIONS.filter((a) => a !== "manage_members"));
+const OWNER_ADMIN_ACTIONS = new Set(["manage_members", "manage_agents"]);
+const BUILDER_ACTIONS = new Set(STUDIO_ACTIONS.filter((a) => !OWNER_ADMIN_ACTIONS.has(a)));
 function expected(role: StudioOrgRole, action: (typeof STUDIO_ACTIONS)[number]): boolean {
   if (role === "viewer") return false;
-  if (action === "manage_members") return role === "owner" || role === "admin";
+  if (OWNER_ADMIN_ACTIONS.has(action)) return role === "owner" || role === "admin";
   return BUILDER_ACTIONS.has(action);
 }
 
@@ -48,6 +49,7 @@ describe("Story 7.10: can(action, role)", () => {
   test("the viewer's deploy reason reads as the plan says", () => {
     expect(can("deploy", "viewer").reason).toBe("Viewers can't deploy. Ask an owner, admin or builder.");
     expect(can("manage_members", "builder").reason).toBe("Builders can't manage members. Ask an owner or admin.");
+    expect(can("manage_agents", "builder").reason).toBe("Builders can't manage agents. Ask an owner or admin.");
   });
 
   test("an unknown or absent role may do nothing until it loads", () => {

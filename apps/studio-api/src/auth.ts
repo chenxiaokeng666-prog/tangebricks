@@ -1116,9 +1116,10 @@ const UpdateMcpTokenBodySchema = z
   .strict();
 
 /** Story 11.12: what the Agents page sees of a token. Columns are named, so the token hash is never read. */
-const MCP_TOKEN_SUMMARY_SELECT = `SELECT t.id, t.org_id, t.project_id, t.user_id, u."name" AS user_name, t.client_name, t.scopes, t.created_at, t.last_used_at, t.revoked_at
+const MCP_TOKEN_SUMMARY_SELECT = `SELECT t.id, t.org_id, t.project_id, t.user_id, u."name" AS user_name, m.role AS user_role, t.client_name, t.scopes, t.created_at, t.last_used_at, t.revoked_at
   FROM studio_mcp_tokens t
-  LEFT JOIN "user" u ON u."id" = t.user_id`;
+  LEFT JOIN "user" u ON u."id" = t.user_id
+  LEFT JOIN studio_org_members m ON m.org_id = t.org_id AND m.user_id = t.user_id`;
 
 interface McpTokenSummaryRow {
   id: string;
@@ -1126,6 +1127,7 @@ interface McpTokenSummaryRow {
   project_id: string | null;
   user_id: string;
   user_name: string | null;
+  user_role: StudioOrgRole | null;
   client_name: string;
   scopes: string;
   created_at: string;
@@ -1149,6 +1151,8 @@ function mcpTokenSummary(row: McpTokenSummaryRow) {
     /** The member the token acts for: its issuer, unless it was issued for another member. */
     userId: row.user_id,
     userName: row.user_name,
+    /** Story 11.13: that member's role in the org now (null once they left it); a token never acts above it. */
+    userRole: row.user_role,
     createdAt: row.created_at,
     lastUsedAt: row.last_used_at,
     revokedAt: row.revoked_at,
@@ -2600,6 +2604,26 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
     }
 
     const before = canonicalMcpScopes(parseTokenScopes(current.scopes));
+    // Story 11.13 (the 11.15 rule, "only an owner touches an owner"): a token acts for its member, so an agent that acts
+    // for an owner gains scopes only from an owner. An admin may still narrow it or revoke it.
+    const added = scopes.filter((scope) => !before.includes(scope));
+    if (current.user_role === "owner" && callerMember.role !== "owner" && added.length > 0) {
+      await recordStudioAuditLog(db, {
+        orgId,
+        projectId: current.project_id,
+        actorType: resolved.caller.author.type,
+        actorId: resolved.caller.author.id,
+        action: "org.mcp_token.update",
+        status: "forbidden",
+        targetRef: tokenId,
+        details: { code: "FORBIDDEN_ROLE", tokenId, callerRole: callerMember.role, targetRole: "owner", added },
+        request: c.req.raw,
+      });
+      return c.json(
+        { error: { code: "FORBIDDEN_ROLE", message: "Only an owner can add scopes to an agent that acts for an owner; an admin may narrow or revoke it" } },
+        403,
+      );
+    }
     // Guarded by revoked_at so a revoke that lands in between is never undone or hidden.
     const updated = await db
       .prepare("UPDATE studio_mcp_tokens SET scopes = ? WHERE id = ? AND org_id = ? AND revoked_at IS NULL")
