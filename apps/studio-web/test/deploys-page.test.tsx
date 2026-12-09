@@ -94,14 +94,14 @@ function defaultAnswers() {
   answer("/api/projects/acme-saas/sandbox", { project: "acme-saas", orgId: "org_1", sandbox: null, lastDeploy: null });
 }
 
-function signIn(role: "owner" | "viewer", view: Partial<StudioView> = {}) {
+function signIn(role: "owner" | "viewer", view: Partial<StudioView> = {}, currentRevision = 9) {
   useStudioStore.getState().resetStore({
     user: { id: "usr_1", email: "asha@example.com", name: "Asha" },
     orgs: [{ id: "org_1", slug: "acme", name: "Acme", role }],
     activeOrgId: "org_1",
     projects: [{ project: "acme-saas", orgId: "org_1", revision: 9, semanticHash: "h", updatedAt: iso(0) }],
     activeProjectId: "acme-saas",
-    currentRevision: 9,
+    currentRevision,
     activeNav: "deploys",
     view: { ...DEFAULT_VIEW, ...view },
   });
@@ -127,8 +127,9 @@ beforeEach(() => {
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://studio.test");
     requested.push(url.pathname);
-    // AD-7: the page's own reads pass react-query's abort signal (the sandbox read is story 8.8's, unchanged).
-    if (!url.pathname.endsWith("/sandbox")) expect(init?.signal).toBeInstanceOf(AbortSignal);
+    // AD-7: the page's own reads pass react-query's abort signal (the sandbox read is story 8.8's, unchanged; the
+    // environments read is shared with the shell's awaited top-bar fetch, so a cancelled refetch must not reject it).
+    if (/\/(deployments|health)$/.test(url.pathname)) expect(init?.signal).toBeInstanceOf(AbortSignal);
     const hit = answers[url.pathname];
     if (!hit) return new Promise<Response>(() => {});
     return new Response(JSON.stringify(hit.body), { status: hit.status, headers: { "content-type": "application/json" } });
@@ -248,5 +249,62 @@ describe("Deploys page (story 11.1)", () => {
     await waitFor(() => expect(screen.getByTestId("deploys-partial").textContent).toContain("Production's health didn't load."));
     expect(screen.getByTestId("deploys-env-health-production").textContent).toBe("Health unknown");
     expect(screen.getByTestId("deploys-env-revision-production").textContent).toBe("r7");
+  });
+
+  it("counts a save the environments answer hasn't seen yet: the store's revision is ahead, so Preview is not up to date", async () => {
+    // The environments answer still says r9 (it refreshes on deploy frames); a save since moved the project to r10.
+    signIn("owner", {}, 10);
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("view-deploys").getAttribute("data-state")).toBe("ready"));
+    expect(within(card("preview")).getByText("Deployed 5 min ago · 1 change not live")).toBeDefined();
+    expect(within(card("preview")).queryByText(/Up to date/)).toBeNull();
+    expect(within(card("production")).getByText("Deployed 5 min ago · 3 changes not live")).toBeDefined();
+  });
+
+  it("marks no sandbox deploy Live once the sandbox expired, and the card and the history read the same sandbox", async () => {
+    const sandbox = (status: "active" | "expired") => ({
+      sandboxId: "sbx_1",
+      projectId: "acme-saas",
+      orgId: "org_1",
+      status,
+      previewUrl: "",
+      buildHash: "b",
+      codeHash: "c",
+      graphHash: "g",
+      revision: 8,
+      deployedRev: 8,
+      createdAt: iso(60),
+    });
+    // The environments answer is older (still active); the sandbox API says it expired since.
+    answer("/api/projects/acme-saas/environments", {
+      project: "acme-saas",
+      orgId: "org_1",
+      activeToken: null,
+      environments: [env("production", 7, PRODUCTION_HISTORY), env("preview", 9, [deployment("dep_p", 1, 9)])],
+      sandbox: sandbox("active"),
+    });
+    answer("/api/projects/acme-saas/sandbox", {
+      project: "acme-saas",
+      orgId: "org_1",
+      sandbox: sandbox("expired"),
+      lastDeploy: {
+        deployId: "sbxdep_1",
+        status: "succeeded",
+        startedAt: iso(61),
+        finishedAt: iso(60),
+        failedAt: null,
+        durationMs: 1000,
+        errorCode: null,
+        steps: [],
+      },
+    });
+    signIn("owner", { environment: "sandbox" });
+    renderPage();
+    const history = await screen.findByTestId("deploys-history");
+    await waitFor(() => expect(within(history).getAllByRole("row").length).toBe(2));
+    const row = within(history).getAllByRole("row")[1]!;
+    expect(row.textContent).toContain("Succeeded");
+    expect(row.textContent).not.toContain("Live");
+    await waitFor(() => expect(screen.getByTestId("deploys-env-health-sandbox").textContent).toBe("Expired"));
   });
 });

@@ -118,7 +118,11 @@ test("the deploys page on the deployed Studio: Production by URL, cards with rev
   await expect(page.getByTestId("deploys-env-card-production")).toHaveAttribute("data-selected", "true");
   await expect(page.getByTestId("deploys-env-revision-production")).toHaveText(`r${second.revision}`, { timeout: 30_000 });
   await expect(page.getByTestId("deploys-env-revision-preview")).toHaveText(`r${preview.revision}`);
-  await expect(page.getByTestId("deploys-env-health-production")).not.toHaveText("Checking health", { timeout: 30_000 });
+  // The 24h health answer read from the deployed Worker: nothing has called the fresh deploys, so both say so in words
+  // (not Checking, not Health unknown), and no environment's health failed to load.
+  await expect(page.getByTestId("deploys-env-health-production")).toHaveText("No traffic yet", { timeout: 30_000 });
+  await expect(page.getByTestId("deploys-env-health-preview")).toHaveText("No traffic yet", { timeout: 30_000 });
+  await expect(page.getByTestId("deploys-partial")).toHaveCount(0);
   const cards = await page.locator("[data-slot=environment-card]").evaluateAll((els) =>
     els.map((el) => ({
       id: el.getAttribute("data-testid"),

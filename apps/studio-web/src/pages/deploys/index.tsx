@@ -134,7 +134,11 @@ export function DeploysPage() {
   }
 
   const unhealthy = (["production", "preview"] as const).filter((name) => (name === "preview" ? previewHealth : productionHealth).isError);
-  const currentRevision = records.preview?.currentRev ?? records.production?.currentRev ?? projectRevision;
+  // The store's revision moves with every save and agent op (state frames); the environments answer's `currentRev` only
+  // when a deploy frame refreshes it. The newer of the two is what the project is at, so "Up to date" is never stale.
+  const currentRevision = Math.max(projectRevision, records.preview?.currentRev ?? 0, records.production?.currentRev ?? 0);
+  // One source for the Sandbox card and its history: the sandbox API's answer once it is loaded.
+  const sandboxSummary = sandbox.data?.sandbox ?? environments.data?.sandbox ?? null;
 
   return (
     <div data-testid="view-deploys" data-state="ready" data-env={env} className="flex min-h-0 min-w-0 flex-col gap-6 overflow-y-auto pr-2">
@@ -150,7 +154,7 @@ export function DeploysPage() {
         selected={env}
         onSelect={selectEnvironment}
         records={records}
-        sandbox={environments.data?.sandbox ?? null}
+        sandbox={sandboxSummary}
         health={{ preview: previewHealth, production: productionHealth }}
         currentRevision={currentRevision}
         deployGate={deployGate}
@@ -176,7 +180,8 @@ export function DeploysPage() {
           : {
               sandbox: {
                 lastDeploy: sandbox.data?.lastDeploy ?? null,
-                revision: sandboxRevision(sandbox.data?.sandbox ?? environments.data?.sandbox ?? null),
+                revision: sandboxRevision(sandboxSummary),
+                status: sandboxSummary?.status ?? null,
                 isPending: sandbox.isPending,
                 isError: sandbox.isError,
                 error: sandbox.error,

@@ -140,5 +140,7 @@ export function resultFace(status: string): { status: Status; word: string } {
   const word = DEPLOYS_COPY.results[status] ?? (status ? status[0]!.toUpperCase() + status.slice(1) : status);
   if (status === "failed") return { status: "danger", word };
   if (status === "running" || status === "pending") return { status: "info", word };
-  return { status: "ok", word };
+  // Only a status that says it worked is green; one this page does not know shows its own word, without a verdict.
+  if (status === "succeeded" || status === "success" || status === "live") return { status: "ok", word };
+  return { status: "neutral", word };
 }

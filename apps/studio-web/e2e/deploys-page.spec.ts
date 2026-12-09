@@ -151,6 +151,19 @@ test.describe("Deploys page (story 11.1)", () => {
     await page.getByTestId("close-deploy-plan-modal").click();
     await expect(plan).toHaveCount(0);
 
+    // Production's health doesn't load: the cards and the history stay, its card says Health unknown, and a callout
+    // names it.
+    await page.route(`**/api/projects/${project}/environments/production/health**`, (route) =>
+      route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "NOT_CONFIGURED", message: "e2e" } }) }),
+    );
+    await page.reload();
+    await expect(page.getByTestId("deploys-partial")).toContainText("Production's health didn't load.", { timeout: 15_000 });
+    await expect(page.getByTestId("deploys-env-health-production")).toHaveText("Health unknown");
+    await expect(page.getByTestId("deploys-env-revision-production")).toHaveText(`r${second.revision}`);
+    await expect(rows).toHaveCount(2);
+    await checkPage(page);
+    await page.unroute(`**/api/projects/${project}/environments/production/health**`);
+
     // A viewer of the project: the lock and the reason, the cards and the history, no Deploy or Roll back.
     const { viewer, close } = await asViewer(browser, `/p/${project}/deploys?env=production`);
     await expect(viewer.getByTestId("view-deploys")).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
@@ -161,5 +174,16 @@ test.describe("Deploys page (story 11.1)", () => {
     expect(await viewer.getByRole("button", { name: /Roll back|Deploy to/ }).count()).toBe(0);
     await checkPage(viewer);
     await close();
+  });
+
+  test("corrects an unknown ?env= to Preview, by omission", async ({ page }) => {
+    await signIn(page, "alice@example.com", "password12345");
+    await newProject(page);
+    const project = await currentProject(page);
+    await page.goto(`/p/${project}/deploys?env=staging`);
+    await expect(page.getByTestId("view-deploys")).toHaveAttribute("data-env", "preview", { timeout: 15_000 });
+    await expect.poll(() => new URL(page.url()).searchParams.has("env")).toBe(false);
+    await expect(page.getByTestId("deploys-env-card-preview")).toHaveAttribute("data-selected", "true");
+    await expect(page.getByTestId("deploys-history")).toHaveAttribute("data-env", "preview");
   });
 });

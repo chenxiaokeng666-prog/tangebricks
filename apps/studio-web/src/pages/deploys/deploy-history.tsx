@@ -1,5 +1,5 @@
 import { ArrowCounterClockwiseIcon, RocketLaunchIcon, SquaresFourIcon } from "@phosphor-icons/react";
-import type { EnvironmentDeploymentRecordPayload, SandboxLastDeployPayload } from "../../api.ts";
+import type { EnvironmentDeploymentRecordPayload, SandboxLastDeployPayload, StudioSandboxSummaryPayload } from "../../api.ts";
 import { DEPLOYS_COPY, environmentName } from "../../copy/deploys.ts";
 import { describeError } from "../../copy/errors.ts";
 import type { Permission } from "../../data/permissions.ts";
@@ -34,6 +34,8 @@ export interface DeployHistoryProps {
   sandbox?: {
     lastDeploy: SandboxLastDeployPayload | null;
     revision: number | null;
+    /** The sandbox's own status: only an active sandbox runs its last deploy (an expired or moved one runs nothing). */
+    status: StudioSandboxSummaryPayload["status"] | null;
     isPending: boolean;
     isError: boolean;
     error: unknown;
@@ -62,7 +64,7 @@ function rowsOf(props: DeployHistoryProps): HistoryRow[] {
         status: last.status,
         by: "",
         at: last.finishedAt ?? last.startedAt ?? "",
-        live: last.status === "succeeded",
+        live: last.status === "succeeded" && props.sandbox?.status === "active",
         rolledBack: false,
         deployment: null,
       },

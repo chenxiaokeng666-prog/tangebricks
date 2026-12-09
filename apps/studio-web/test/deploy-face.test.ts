@@ -99,4 +99,12 @@ describe("deploy face (story 11.1)", () => {
     expect(resultFace("succeeded")).toEqual({ status: "ok", word: "Succeeded" });
     expect(resultFace("failed")).toEqual({ status: "danger", word: "Failed" });
   });
+
+  it("calls only a status that says it worked a success; an unknown one keeps its own word, without a verdict", () => {
+    expect(resultFace("success")).toEqual({ status: "ok", word: "Succeeded" });
+    expect(resultFace("live")).toEqual({ status: "ok", word: "Live" });
+    expect(resultFace("cancelled")).toEqual({ status: "neutral", word: "Cancelled" });
+    expect(resultFace("rolled_back")).toEqual({ status: "neutral", word: "Rolled_back" });
+    expect(resultFace("")).toEqual({ status: "neutral", word: "" });
+  });
 });

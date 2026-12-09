@@ -27,12 +27,12 @@ export function environmentsKey(projectId: string) {
 }
 
 /** Loads the environments; a failure without a code becomes REQUEST_FAILED, so the copy module words it (AD-10). */
-async function loadEnvironments(projectId: string, orgId: string | undefined, signal?: AbortSignal): Promise<EnvironmentsPayload> {
+async function loadEnvironments(projectId: string, orgId: string | undefined): Promise<EnvironmentsPayload> {
   try {
-    const res = await fetchProjectEnvironments(projectId, orgId, signal);
+    const res = await fetchProjectEnvironments(projectId, orgId);
     return { ...res, environments: res.environments ?? [] };
   } catch (error) {
-    if (error instanceof StudioApiError || signal?.aborted) throw error;
+    if (error instanceof StudioApiError) throw error;
     throw new StudioApiError(0, "REQUEST_FAILED", error instanceof Error ? error.message : "Failed to load the environments");
   }
 }
@@ -41,8 +41,10 @@ async function loadEnvironments(projectId: string, orgId: string | undefined, si
 export function useEnvironments(projectId: string | null, orgId?: string | null) {
   return useQuery({
     queryKey: environmentsKey(projectId ?? ""),
-    // Story 11.1: the request is aborted when nothing reads it any more.
-    queryFn: ({ signal }) => loadEnvironments(projectId ?? "", orgId ?? undefined, signal),
+    // Not given react-query's abort signal, unlike the page's other reads (AD-7): the shell awaits this same query through
+    // fetchEnvironments for the top bar's revision and upgrades, and a refetch that cancels an aborted request rejects
+    // that await, so the top bar would lose them (story 11.1 CI: the env menu showed "Preview" and no upgrades).
+    queryFn: () => loadEnvironments(projectId ?? "", orgId ?? undefined),
     enabled: Boolean(projectId),
     // The shell's top bar has just loaded it (and loads it again on every revision): a page that mounts after it reads
     // that answer rather than asking again. Deploy frames and the environments-updated event still refresh it at once.
@@ -56,11 +58,7 @@ export function useEnvironments(projectId: string | null, orgId?: string | null)
  */
 export function fetchEnvironments(client: QueryClient | null | undefined, projectId: string, orgId?: string | null): Promise<EnvironmentsPayload> {
   if (!client) return loadEnvironments(projectId, orgId ?? undefined);
-  return client.fetchQuery({
-    queryKey: environmentsKey(projectId),
-    queryFn: ({ signal }) => loadEnvironments(projectId, orgId ?? undefined, signal),
-    staleTime: 0,
-  });
+  return client.fetchQuery({ queryKey: environmentsKey(projectId), queryFn: () => loadEnvironments(projectId, orgId ?? undefined), staleTime: 0 });
 }
 
 /** The environments with a health summary (the sandbox has none of its own). */
