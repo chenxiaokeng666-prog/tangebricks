@@ -1,3 +1,4 @@
+import { correctedTriggerPath } from "@tangebricks/sdk";
 import type { PinnedNodeOutputRecord, TestStepResponse, TestStepStructuredError, WorkflowRunApiResponse } from "../../api.ts";
 import { STEP_TEST_COPY } from "../../copy/workflows.ts";
 import { isDryOutput } from "../../dry-output.ts";
@@ -191,6 +192,27 @@ export interface StepResultView {
   durationMs: number | null;
   output: unknown;
   error: TestStepStructuredError | null;
+}
+
+const MISSING_INPUT = /RUN_STEP_MISSING_INPUT: Step "[^"]*" field "([^"]+)" mapped to "\{\{\s*steps\.([^.}\s]+)\.output\.([^}\s]+)\s*\}\}"/;
+
+/**
+ * Story 9.13: a stored setting that names a field where its earlier step doesn't put it (`status` for Entity Record
+ * Created, which holds the record under `record`) fails the run with RUN_STEP_MISSING_INPUT. When the trigger's output
+ * shape says where the field is, the fix names that path, and the setting to change.
+ */
+export function withPathFix(error: TestStepStructuredError, workflow: WorkflowDefinition): TestStepStructuredError {
+  const match = MISSING_INPUT.exec(`${error.message} ${error.why}`);
+  if (!match) return error;
+  const [, setting, sourceId, path] = match as unknown as [string, string, string, string];
+  const source = workflow.nodes.find((n) => n.id === sourceId);
+  const right = source ? correctedTriggerPath(source.type, path) : undefined;
+  if (!source || !right) return error;
+  return {
+    ...error,
+    whatToDo: STEP_TEST_COPY.error.pathFix(source.label ?? source.id, path, `{{steps.${sourceId}.output.${right}}}`),
+    field: setting,
+  };
 }
 
 /** What failed, when the server gave a message but not what, why and a fix. */

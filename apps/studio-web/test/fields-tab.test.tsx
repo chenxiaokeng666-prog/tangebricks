@@ -48,7 +48,7 @@ const notify: WorkflowDefinition = {
   trigger: { kind: "event", event: "dynamic-entities.record_created" },
   nodes: [
     { id: "trigger", type: "dynamic-entities.record_created", label: "Created", data: { entity: "invoices" } },
-    { id: "if", type: "core.if", label: "If", data: { field: "{{steps.trigger.output.status}}", operator: "eq", value: "paid" } },
+    { id: "if", type: "core.if", label: "If", data: { field: "{{steps.trigger.output.record.status}}", operator: "eq", value: "paid" } },
   ],
   edges: [{ id: "e1", source: "trigger", target: "if" }],
 };

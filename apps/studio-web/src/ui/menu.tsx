@@ -1,7 +1,7 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { CheckIcon } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
-import { Fragment, useId } from "react";
+import { Fragment, useId, useRef } from "react";
 import type { ReactElement } from "react";
 import { POPUP_MOTION, cn } from "./lib/utils.ts";
 import { StatusDot } from "./tag.tsx";
@@ -187,13 +187,27 @@ function RadioOption({ option }: { option: MenuRadioOption }) {
 export function Menu({ trigger, items, side = "bottom", align = "start" }: MenuProps) {
   const headerId = useId();
   const hasHeader = items.some((entry) => "header" in entry);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  // Closing returns focus to the trigger, unless the chosen item moved it on (More's Rename focuses the name field, a
+  // confirm its Cancel): a function makes Base UI's return explicit, so this keeps its default's respect for that. And
+  // when the item took the trigger off the page (the switcher's Rename puts the name field in its place), focus stays
+  // where the item put it: Base UI would otherwise fall back to whatever was focused before (the header's Test after a
+  // test run), and the name field would blur and close (story 9.13).
+  const finalFocus = () => {
+    const trigger = triggerRef.current;
+    if (!trigger?.isConnected) return false;
+    const active = trigger.ownerDocument.activeElement;
+    const movedOn = active !== null && active !== trigger.ownerDocument.body && active !== trigger && !active.closest("[data-slot=menu]");
+    return !movedOn;
+  };
   return (
     <MenuPrimitive.Root>
-      <MenuPrimitive.Trigger render={trigger} />
+      <MenuPrimitive.Trigger ref={triggerRef} render={trigger} />
       <MenuPrimitive.Portal>
         <MenuPrimitive.Positioner side={side} align={align} sideOffset={4} className="z-50">
           <MenuPrimitive.Popup
             data-slot="menu"
+            finalFocus={finalFocus}
             aria-describedby={hasHeader ? headerId : undefined}
             className={cn("max-w-inspector-min min-w-48 rounded-md p-1 elev-3 outline-hidden", POPUP_MOTION)}
           >

@@ -190,6 +190,9 @@ export const STEP_TEST_COPY = {
     noWhy: "The step didn't say why.",
     noFix: "Check the step's settings and its input, then test it again.",
     showField: (field: string) => `Show the setting ${field}`,
+    /** Story 9.13: a setting names a field its earlier step doesn't have at that place, and we know where it is. */
+    pathFix: (step: string, wrong: string, right: string) =>
+      `${step} has no field ${wrong} at the top: it's at ${right}. Pick it again from Data from earlier steps, or change the setting to ${right}.`,
   },
   pin: "Pin output",
   unpin: "Unpin",

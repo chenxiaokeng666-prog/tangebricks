@@ -1,4 +1,5 @@
 import type { Icon } from "@phosphor-icons/react";
+import { SEND_MESSAGE_SETTINGS } from "@tangebricks/sdk";
 import { INSPECTOR_COPY, choiceWord, settingCopy } from "../../copy/inspector.ts";
 import { validateStepExpression } from "../../types.ts";
 import type { CatalogSettingDefinition, UpstreamAncestorNodeInfo, WorkflowNode } from "../../types.ts";
@@ -28,11 +29,10 @@ const EXTRA_STEP_SETTINGS: Record<string, Record<string, CatalogSettingDefinitio
     subject: { type: "string", default: "" },
     template: { type: "string", default: "" },
   },
-  "omnichannel-outbound.send_message": {
-    to: { type: "string", default: "" },
-    subject: { type: "string", default: "" },
-    body: { type: "string", default: "" },
-  },
+  // Story 9.13: the settings the brick lays over its input's message (@tangebricks/sdk sendMessageFromStep).
+  "omnichannel-outbound.send_message": Object.fromEntries(
+    Object.values(SEND_MESSAGE_SETTINGS).map((key) => [key, { type: "string", default: "" } satisfies CatalogSettingDefinition]),
+  ),
   "core.http_request": {
     url: { type: "string", default: "" },
     body: { type: "string", default: "" },
@@ -143,7 +143,8 @@ export function upstreamSteps(ancestors: UpstreamAncestorNodeInfo[], iconFor: (n
 
 /** The fields each earlier step outputs, for checking expressions. */
 export function ancestorFieldMap(ancestors: UpstreamAncestorNodeInfo[]): Record<string, string[]> {
-  return Object.fromEntries(ancestors.map((anc) => [anc.node.id, anc.fields.map((f) => f.fieldName)]));
+  // "*": a step whose output also has undeclared fields (a payload spread at the top) takes any field name.
+  return Object.fromEntries(ancestors.map((anc) => [anc.node.id, [...anc.fields.map((f) => f.fieldName), ...(anc.acceptsAnyField ? ["*"] : [])]]));
 }
 
 /** The step's pending edits: overrides over its current values. `null` for the table removes it. */

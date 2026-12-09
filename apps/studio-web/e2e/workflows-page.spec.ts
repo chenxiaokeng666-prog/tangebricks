@@ -10,12 +10,15 @@
 // is marked Not sent and its Test tab shows the message that would be sent as a table; a failing step says what, why and
 // what to do; the popover and the Test tab pass axe and the tells check. Story 9.8: Runs replays a failed run
 // read-only from the URL, and Open in Monitor reaches that run's logs. Story 9.11: an off brick's step opens the turn-on
-// sheet; confirming turns the brick on and adds the step in one revision, undone by one Ctrl+Z.
+// sheet; confirming turns the brick on and adds the step in one revision, undone by one Ctrl+Z. Story 9.13 (J2): an
+// event trigger on a table, an If on its `record.status` pill, Send message with Send to and Message settings, and a
+// passing Test that sends nothing; renaming the workflow with a step selected after a test run keeps the name field.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { COMPARE_COPY } from "../src/copy/workflows.ts";
-import { addStep, chooseMore, chooseTrigger, openMore } from "./canvas-helpers.ts";
+import { addStep, bringIntoView, chooseMore, chooseTrigger, openMore } from "./canvas-helpers.ts";
+import { chooseSetting, fillSetting, insertPill, pills, saveStep, selectStep, setting } from "./inspector-helpers.ts";
 import { e2eProjectToken } from "./project-token.ts";
 import { currentProject, newProject, pickProject, pickWorkflow } from "./shell-helpers.ts";
 import { measureTells } from "./tells.ts";
@@ -1131,6 +1134,149 @@ test.describe("Workflows page (story 9.1)", () => {
     await expect.poll(brickOn).toBe(false);
     await expect(send).toHaveCount(0);
     await expect(edge).toHaveCount(0);
+  });
+
+  test("story 9.13: an event trigger on a table, an If on its record.status pill, Send message turned on from the sheet with Send to and Message settings, and Test passes: Not sent, the message that would be sent, nothing sent", async ({
+    page,
+  }) => {
+    test.setTimeout(150_000);
+    await signIn(page, "alice@example.com", "password12345");
+    await newProject(page);
+    const chip = page.getByTestId("env-chip");
+    type Flow = { id: string; nodes: Array<{ id: string; type: string; data?: Record<string, unknown> }> };
+    const flow = () =>
+      page.evaluate(() => {
+        const store = (window as unknown as { __STUDIO_STORE__?: { getState: () => { projectState: { workflows: unknown[] } | null } } }).__STUDIO_STORE__;
+        return (store?.getState().projectState?.workflows ?? []).find((w) => (w as { id: string }).id === "wf-workflow-1") as Flow | undefined;
+      });
+    const dataOf = async (id: string) => (await flow())?.nodes.find((n) => n.id === id)?.data ?? {};
+
+    // A table, so the Data tables brick declares its event.
+    await page.getByTestId("sidebar-item-data").click();
+    await page.getByTestId("data-new-table").click();
+    const sheet = page.locator("[data-slot=sheet]");
+    await sheet.getByTestId("new-table-name").fill("wallets");
+    await sheet.getByTestId("new-table-field-name").fill("status");
+    await sheet.getByTestId("new-table-create").click();
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByTestId("entity-list-item-wallets")).toBeVisible();
+
+    // The event trigger, bound to wallets.
+    await page.getByTestId("sidebar-item-workflows").click();
+    await page.getByTestId("workflows-empty").getByRole("button", { name: "New workflow" }).click();
+    await expect(page.getByTestId("workflow-switcher")).toHaveAttribute("data-current", "wf-workflow-1");
+    await chooseTrigger(page, "event", "dynamic-entities.record_created");
+    await selectStep(page, "trigger");
+    await chooseSetting(page, "entity", "wallets");
+    await saveStep(page);
+
+    // The If's field is the trigger's record.status, picked from 'Data from earlier steps': the path the run has.
+    await addStep(page, "trigger", "core.if", { search: "if condition", id: "node-if-2" });
+    await selectStep(page, "node-if-2");
+    await setting(page, "field").getByRole("button", { name: "Data from earlier steps" }).click();
+    const tree = page.getByRole("tree", { name: "Upstream fields" });
+    await expect(tree.locator('[role="treeitem"][title="steps.trigger.output.status"]')).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await insertPill(page, "field", "trigger", "record.status");
+    await expect(pills(page, "field")).toHaveText(["status"]);
+    await fillSetting(page, "value", "low");
+    await saveStep(page);
+    expect((await dataOf("node-if-2")).field).toBe("{{steps.trigger.output.record.status}}");
+
+    // Send message from the picker on yes: its brick is off, so the sheet turns it on and adds the step.
+    const plus = page.getByTestId("step-add-node-if-2-true");
+    await bringIntoView(page, plus);
+    await plus.click();
+    const picker = page.getByTestId("step-picker");
+    await picker.getByTestId("step-picker-search").fill("send message");
+    await picker.getByTestId("step-picker-item-omnichannel-outbound.send_message").click();
+    await page.getByTestId("brick-enable-confirm").click();
+    await expect(page.getByTestId("brick-enable-sheet")).toHaveCount(0);
+    const sendId = "node-omnichannel-outbound-send-message-3";
+    await expect(page.getByTestId(`canvas-node-${sendId}`)).toBeVisible();
+
+    // Its message from its settings: Send to as text, Message with the record's status as a pill.
+    await selectStep(page, sendId);
+    await fillSetting(page, "to", "priya@example.com");
+    await fillSetting(page, "body", "Your wallet is ");
+    await insertPill(page, "body", "trigger", "record.status");
+    await saveStep(page);
+    expect(await dataOf(sendId)).toMatchObject({ to: "priya@example.com", body: "Your wallet is {{steps.trigger.output.record.status}}" });
+    const before = await chip.getAttribute("data-current-revision");
+
+    // Test with the table's record as the sample: it passes, Send message is Not sent, nothing is sent.
+    await page.getByTestId("workflow-test-button").click();
+    const popover = page.getByTestId("workflow-test");
+    await popover.getByTestId("workflow-test-payload").fill(JSON.stringify({ status: "low" }));
+    const response = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/workflows/wf-workflow-1/runs"));
+    await popover.getByTestId("workflow-test-run").click();
+    const run = (await (await response).json()) as { mode?: string; notSent?: string[]; sentForReal?: string[]; stepErrors?: unknown };
+    expect(run.mode).toBe("test");
+    expect(run.sentForReal).toEqual([]);
+    expect(run.notSent, JSON.stringify(run.stepErrors ?? {})).toEqual([sendId]);
+    await expect(popover.getByTestId("workflow-test-result")).toHaveAttribute("data-passed", "true");
+    await expect(popover.getByTestId(`workflow-test-not-sent-${sendId}`)).toBeVisible();
+    await expect(popover.getByTestId("workflow-test-sent-for-real")).toHaveCount(0);
+    for (const id of ["trigger", "node-if-2", sendId]) {
+      await expect(page.getByTestId(`node-telemetry-badge-${id}`)).toHaveAttribute("data-status", "succeeded");
+    }
+    await expect(page.getByTestId(`node-test-mark-${sendId}`)).toHaveText("Not sent");
+    await page.keyboard.press("Escape");
+    await expect(popover).toHaveCount(0);
+
+    // Its Test tab shows the message that would be sent, built from the settings and the record.
+    await selectStep(page, sendId);
+    await page.locator("[data-slot=inspector]").getByRole("tab", { name: "Test" }).click();
+    await expect(page.getByTestId("test-step-not-sent")).toHaveText("Not sent");
+    await expect(page.getByTestId("test-step-would-do")).toContainText("priya@example.com");
+    await expect(page.getByTestId("test-step-output-table")).toContainText("Your wallet is low");
+    // A test is not a change.
+    await expect(chip).toHaveAttribute("data-current-revision", before ?? "");
+  });
+
+  test("story 9.13: with a step selected after a test run, Rename workflow keeps the name field focused, by mouse and by keyboard", async ({ page }) => {
+    test.setTimeout(120_000);
+    await signIn(page, "alice@example.com", "password12345");
+    await newProject(page);
+    await page.getByTestId("sidebar-item-workflows").click();
+    await newWorkflow(page, "Order Intake");
+    await chooseTrigger(page, "manual");
+
+    // A test run, so focus has been on Test; then a step is selected.
+    await page.getByTestId("workflow-test-button").click();
+    await page.getByTestId("workflow-test-payload").fill('{"a":1}');
+    await page.getByTestId("workflow-test-run").click();
+    await expect(page.getByTestId("workflow-test-result")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("workflow-test")).toHaveCount(0);
+    await selectStep(page, "trigger");
+    const field = page.getByRole("textbox", { name: "Workflow name" });
+    const switcher = page.getByTestId("workflow-switcher");
+
+    // By mouse.
+    const r0 = await revision(page);
+    await switcher.click();
+    await page.getByTestId("workflow-rename").click();
+    await expect(field).toBeFocused();
+    await field.fill("Paid orders");
+    await field.press("Enter");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${r0 + 1}`);
+    await expect(switcher).toContainText("Paid orders");
+    await expect(page.getByTestId("step-inspector")).toHaveAttribute("data-step", "trigger");
+
+    // By keyboard: Rename is the menu's last item.
+    await switcher.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menu")).toBeVisible();
+    await page.keyboard.press("End");
+    await expect(page.getByTestId("workflow-rename")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(field).toBeFocused();
+    await field.fill("Refunds");
+    await field.press("Enter");
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", `r${r0 + 2}`);
+    await expect(switcher).toContainText("Refunds");
+    await expect(switcher).toBeFocused();
   });
 
   test("a workflow that doesn't exist says so and offers one that does", async ({ page }) => {

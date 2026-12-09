@@ -94,6 +94,26 @@ describe("previewBrickAction: Send message", () => {
     expect(err.message).toMatch(/^DRY_RUN_INVALID_INPUT: omnichannel-outbound\.send_message \(send\) was not sent:/);
   });
 
+  test("story 9.13: Send to, Subject and Message settings that hold text are the message, over the input's fields", () => {
+    const fromTable = { entity: "wallets", record: { status: "low" } };
+    expect(preview({ in: fromTable }, { channel: "email", to: "priya@example.com", subject: "Low balance", body: "Below 50." }).wouldDo).toEqual({
+      channel: "email",
+      recipient: "priya@example.com",
+      subject: "Low balance",
+      body: "Below 50.",
+    });
+    // An empty setting leaves the input's field: the input's recipient, the setting's body.
+    expect(preview({ in: MESSAGE }, { channel: "email", to: "", subject: "", body: "From the settings." }).wouldDo).toEqual({
+      channel: "email",
+      ...MESSAGE,
+      body: "From the settings.",
+    });
+    // A setting's text is checked like the input's: not an email.
+    expect(previewError({ in: fromTable }, { channel: "email", to: "priya", body: "x" }).field).toBe("recipient");
+    // No settings, an input that isn't a message: as before, with a fix that names the settings.
+    expect(previewError({ in: "hello" }, { channel: "email" }).whatToDo).toMatch(/Send to and Message/);
+  });
+
   test("a setting that is not valid, or still holds an unresolved expression, fails", () => {
     expect(previewError({ in: MESSAGE }, { channel: "pigeon" }).field).toBe("channel");
     expect(previewError({ in: MESSAGE }, { channel: "{{ steps.gone.output.channel }}" }).field).toBe("channel");

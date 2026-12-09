@@ -6,6 +6,7 @@
 // unchanged and still fail NOT_CONFIGURED.
 
 import type { BrickManifest, ExecutionContext, Executor, Executors, Registry } from "@tangebricks/sdk";
+import { sendMessageFromStep } from "@tangebricks/sdk";
 import { isNotConfiguredExecutor } from "./not-configured-executor.ts";
 
 /** Said with every dry result: nothing was sent. */
@@ -179,12 +180,13 @@ const EMAIL = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]
 const E164 = /^\+[1-9]\d{6,14}$/;
 
 const previewSendMessage: SpecificPreview = (ctx, fail) => {
-  const input = ctx.inputs.in;
-  if (!isPlainObject(input)) {
+  // Story 9.13: the step's Send to, Subject and Message settings, where they hold text, over its input's message.
+  const input = sendMessageFromStep(ctx.data, ctx.inputs.in);
+  if (input === null) {
     return fail(
       "in",
       "The step's input is not a message, so there is no recipient or body to send.",
-      "Send it an object with recipient and body (or a template), for example from the trigger's data.",
+      "Fill in Send to and Message in the step's settings, or send it an object with recipient and body from an earlier step.",
     );
   }
   const channel =
@@ -194,7 +196,7 @@ const previewSendMessage: SpecificPreview = (ctx, fail) => {
   }
 
   if (typeof input.recipient !== "string" || input.recipient.trim().length === 0) {
-    fail("recipient", "The message has no recipient.", "Add a recipient field to the step's input.");
+    fail("recipient", "The message has no recipient.", "Fill in Send to in the step's settings, or add a recipient field to its input.");
   }
   const rawRecipient = input.recipient as string;
   const recipient = rawRecipient.trim();
@@ -239,7 +241,8 @@ const previewSendMessage: SpecificPreview = (ctx, fail) => {
   if (input.body !== undefined && typeof input.body !== "string") fail("body", "The message body is not text.", "Make the body a piece of text.");
   const body = typeof input.body === "string" ? input.body.trim() : "";
   if (body.length > 65536) fail("body", "The message body is longer than 65536 characters.", "Shorten the body.");
-  if (!template && body.length === 0) fail("body", "The message has no body and no template.", "Add a body field (or a template) to the step's input.");
+  if (!template && body.length === 0)
+    fail("body", "The message has no body and no template.", "Fill in Message in the step's settings, or add a body field (or a template) to its input.");
 
   return {
     summary: `Would send ${CHANNEL_WORDS[channel] ?? "a message"} to ${recipient}.`,

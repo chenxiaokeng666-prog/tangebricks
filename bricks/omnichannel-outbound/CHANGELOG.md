@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.0 — the message from the step's settings (story 9.13)
+
+### Added
+
+- **Send to, Subject and Message settings.** The `send_message` node reads its recipient, subject and body from its
+  `to`, `subject` and `body` settings when they hold text (after their `{{steps.…}}` expressions are resolved), over
+  the same fields of its `in` message. Empty settings leave the input's message as it was, so a workflow that sends
+  its input as the message is unchanged. The rule is `sendMessageFromStep` in `@tangebricks/sdk`, shared with Studio's
+  test mode, which shows the same message as "would be sent" and sends nothing.
+
 ## 2.0.0 — real delivery adapters (story 2.4) and the outbox (story 3.3)
 
 Story 2.4's changes were never released on their own; they ship here with story 3.3's, as a major version because of

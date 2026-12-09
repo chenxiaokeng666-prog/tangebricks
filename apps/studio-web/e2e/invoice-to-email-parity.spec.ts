@@ -139,16 +139,16 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
 
     // Configure `ifNodeId` via Data-Pill Picker (zero typed '{{' characters): status == "paid"
     await selectStep(page, ifNodeId);
-    await insertPill(page, "field", trigNodeId, "status");
+    await insertPill(page, "field", trigNodeId, "record.status");
     await expect(pills(page, "field")).toHaveText(["status"]);
     await fillSetting(page, "value", "paid");
     await saveStep(page);
 
     // Configure `formatNodeId`: map `customer_email` and `amount` through "Data from earlier steps"
     await selectStep(page, formatNodeId);
-    await insertPill(page, "to", trigNodeId, "customer_email");
+    await insertPill(page, "to", trigNodeId, "record.customer_email");
     await expect(pills(page, "to")).toHaveText(["customer_email"]);
-    await insertPill(page, "template", trigNodeId, "amount");
+    await insertPill(page, "template", trigNodeId, "record.amount");
     await expect(pills(page, "template")).toHaveText(["amount"]);
     await saveStep(page);
 
@@ -156,7 +156,7 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
     // `update_node` and `bind_secret_ref` as one revision
     await selectStep(page, emailNodeId);
     await chooseSavedSecret(page, "sec_email_api_key");
-    await insertPill(page, "to", trigNodeId, "customer_email");
+    await insertPill(page, "to", trigNodeId, "record.customer_email");
     await expect(pills(page, "to")).toHaveText(["customer_email"]);
     await insertPill(page, "body", formatNodeId, "out");
     await expect(pills(page, "body")).toHaveCount(1);
@@ -340,7 +340,7 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
                 type: "core.if",
                 label: "If Condition",
                 data: {
-                  field: `{{steps.${trigNodeId}.output.status}}`,
+                  field: `{{steps.${trigNodeId}.output.record.status}}`,
                   operator: "eq",
                   value: "paid",
                 },
@@ -350,8 +350,8 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
                 type: "core.format_template",
                 label: "Format Template",
                 data: {
-                  template: `{{steps.${trigNodeId}.output.amount}}`,
-                  to: `{{steps.${trigNodeId}.output.customer_email}}`,
+                  template: `{{steps.${trigNodeId}.output.record.amount}}`,
+                  to: `{{steps.${trigNodeId}.output.record.customer_email}}`,
                 },
               },
               {
@@ -361,7 +361,7 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
                 data: {
                   body: `{{steps.${formatNodeId}.output.out}}`,
                   channel: "email",
-                  to: `{{steps.${trigNodeId}.output.customer_email}}`,
+                  to: `{{steps.${trigNodeId}.output.record.customer_email}}`,
                 },
               },
             ],

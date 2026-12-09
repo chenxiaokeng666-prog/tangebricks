@@ -64,19 +64,20 @@ test.describe("Structured Data-Pill Picker ({{steps.nodeId.output.field}}) and d
     await expect(page.getByTestId("dynamic-port-out-col-customer_email")).toHaveText("customer_email: string");
     await saveStep(page);
 
-    // 6. Select `ifNodeId` and pick `status` from "Data from earlier steps" with ZERO typed '{{' expressions
+    // 6. Select `ifNodeId` and pick `status` from "Data from earlier steps" with ZERO typed '{{' expressions. Story 9.13:
+    // the trigger holds the record under `record`, so the pill is `record.status` (the path the run has).
     await selectStep(page, ifNodeId);
-    await insertPill(page, "field", trigNodeId, "status");
+    await insertPill(page, "field", trigNodeId, "record.status");
     await expect(pills(page, "field")).toHaveText(["status"]);
     await fillSetting(page, "value", "paid");
     await saveStep(page);
 
     // 7. Select `formatNodeId` and pick `customer_email`, `id`, and `amount` with ZERO typed '{{' expressions
     await selectStep(page, formatNodeId);
-    await insertPill(page, "to", trigNodeId, "customer_email");
+    await insertPill(page, "to", trigNodeId, "record.customer_email");
     await expect(pills(page, "to")).toHaveText(["customer_email"]);
-    await insertPill(page, "template", trigNodeId, "id");
-    await insertPill(page, "template", trigNodeId, "amount");
+    await insertPill(page, "template", trigNodeId, "record.id");
+    await insertPill(page, "template", trigNodeId, "record.amount");
     await expect(pills(page, "template")).toHaveText(["id", "amount"]);
     await saveStep(page);
 
@@ -93,7 +94,7 @@ test.describe("Structured Data-Pill Picker ({{steps.nodeId.output.field}}) and d
     await selectStep(page, ifNodeId);
     await expect(pills(page, "field")).toHaveText(["status"]);
     const persistedIfConfig = await savedSettings(page);
-    expect(persistedIfConfig.field).toBe(`{{steps.${trigNodeId}.output.status}}`);
+    expect(persistedIfConfig.field).toBe(`{{steps.${trigNodeId}.output.record.status}}`);
     expect(persistedIfConfig.value).toBe("paid");
 
     await selectStep(page, formatNodeId);
@@ -101,8 +102,8 @@ test.describe("Structured Data-Pill Picker ({{steps.nodeId.output.field}}) and d
     await expect(pills(page, "template")).toHaveText(["id", "amount"]);
 
     const persistedFormatConfig = await savedSettings(page);
-    expect(persistedFormatConfig.to).toBe(`{{steps.${trigNodeId}.output.customer_email}}`);
-    expect(String(persistedFormatConfig.template)).toContain(`{{steps.${trigNodeId}.output.id}}`);
-    expect(String(persistedFormatConfig.template)).toContain(`{{steps.${trigNodeId}.output.amount}}`);
+    expect(persistedFormatConfig.to).toBe(`{{steps.${trigNodeId}.output.record.customer_email}}`);
+    expect(String(persistedFormatConfig.template)).toContain(`{{steps.${trigNodeId}.output.record.id}}`);
+    expect(String(persistedFormatConfig.template)).toContain(`{{steps.${trigNodeId}.output.record.amount}}`);
   });
 });

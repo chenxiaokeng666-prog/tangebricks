@@ -12,7 +12,7 @@ import { Popover } from "../../ui/popover.tsx";
 import { Tag } from "../../ui/tag.tsx";
 import type { Status } from "../../ui/tag.tsx";
 import { Textarea } from "../../ui/textarea.tsx";
-import { DEFAULT_SAMPLE, readJson, testRunSummary } from "./test-run.ts";
+import { DEFAULT_SAMPLE, readJson, testRunSummary, withPathFix } from "./test-run.ts";
 
 // Story 9.7 (R6, R7; EXPERIENCE.md Workflows header, J2 step 4): the header's Test. It opens a popover with the sample
 // payload and Run test, which runs the whole workflow as a test (`mode: "test"`, always in preview: production never
@@ -243,7 +243,7 @@ export function WorkflowTest({ workflow, disabledReason, onShowStep, open: openP
                       key={nodeId}
                       nodeId={nodeId}
                       name={name(nodeId)}
-                      error={error}
+                      error={withPathFix(error, workflow)}
                       onShow={() => {
                         setOpen(false);
                         onShowStep(nodeId);

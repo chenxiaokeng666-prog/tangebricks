@@ -247,3 +247,6 @@ export type {
   AppMcpTool,
   AppMcpToolSet,
 } from "./app-mcp.ts";
+export { SEND_MESSAGE_SETTINGS, sendMessageFromStep } from "./send-message-settings.ts";
+export { TRIGGER_OUTPUT_SHAPES, correctedTriggerPath, triggerOutputFields, triggerOutputShape } from "./trigger-outputs.ts";
+export type { TriggerFieldType, TriggerOutputField, TriggerOutputShape } from "./trigger-outputs.ts";

@@ -32,8 +32,8 @@ test.describe("Data-Pill Expression Mode Validation & Dynamic Placeholder Ports 
     await fillSetting(page, "template", "Hello {{customer_name}}");
     await expect(page.getByTestId("dynamic-port-in-ph-customer_name")).toHaveText("customer_name: string");
 
-    // Pick `out` from `trigger` through "Data from earlier steps"
-    await insertPill(page, "to", "trigger", "out");
+    // Pick `body` (the webhook's request body; story 9.13: the trigger's own output, not its port) from `trigger` through "Data from earlier steps"
+    await insertPill(page, "to", "trigger", "body");
     await expect(pills(page, "to")).toHaveCount(1);
 
     // "Edit as text" shows the raw expression, and an unknown step is flagged
@@ -45,9 +45,9 @@ test.describe("Data-Pill Expression Mode Validation & Dynamic Placeholder Ports 
     await expect(inspector(page).getByRole("button", { name: "Save", exact: true })).toBeDisabled();
 
     // Restore the valid pill as text and save
-    await rawInput.fill("{{steps.trigger.output.out}}");
+    await rawInput.fill("{{steps.trigger.output.body}}");
     await expect(setting(page, "to")).not.toContainText("is not an upstream ancestor");
     await saveStep(page);
-    expect((await savedSettings(page)).to).toBe("{{steps.trigger.output.out}}");
+    expect((await savedSettings(page)).to).toBe("{{steps.trigger.output.body}}");
   });
 });
