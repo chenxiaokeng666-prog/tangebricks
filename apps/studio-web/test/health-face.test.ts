@@ -83,6 +83,19 @@ describe("health cards (story 11.6)", () => {
     expect(byId({ ...base, requestCount: 10010, error5xxCount: 500, errorRatePercent: 5 }).errors!.status).toEqual({ status: "warn", word: "Some" });
   });
 
+  it("says under 0.1% when server errors round to nothing: 3 errors in 10,000 requests", () => {
+    const cards = byId({ ...base, requestCount: 10000, error5xxCount: 3, errorRatePercent: 0.03 });
+    expect(cards.errors).toMatchObject({ value: "3", detail: "Under 0.1% of requests", status: { status: "warn", word: "Some" } });
+    expect(byId({ ...base, requestCount: 10000, error5xxCount: 0, errorRatePercent: 0 }).errors!.detail).toBe("0% of requests");
+  });
+
+  it("shows no response time, not 0 ms, when there were no requests", () => {
+    const latency = byId({ ...base, requestCount: 0, latencyP50Ms: 0, latencyP95Ms: 0, latencyP99Ms: 0 }).latency!;
+    expect(latency.value).toBe("–");
+    expect(latency.unit).toBeUndefined();
+    expect(latency.detail).toBe("No requests in this window");
+  });
+
   it("knows when Cloudflare's analytics are missing", () => {
     expect(analyticsMissing(base)).toBe(false);
     expect(analyticsMissing({ ...base, analyticsReconciliation: { source: "d1-sovereign" } })).toBe(true);

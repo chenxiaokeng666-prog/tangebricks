@@ -22,6 +22,7 @@ export const MONITOR_COPY = {
       title: "Server errors",
       term: "5xx",
       detail: (percent: string) => `${percent}% of requests`,
+      rare: "Under 0.1% of requests",
       none: "No requests in this window",
       ok: "None",
       some: "Some",
@@ -31,6 +32,8 @@ export const MONITOR_COPY = {
       title: "Response time",
       term: "p95",
       unit: "ms",
+      /** The value when there were no requests to time: a dash, not "0 ms". */
+      empty: "–",
       detail: (p50: string, p99: string) => `p50 ${p50} ms · p99 ${p99} ms`,
       none: "No requests in this window",
     },

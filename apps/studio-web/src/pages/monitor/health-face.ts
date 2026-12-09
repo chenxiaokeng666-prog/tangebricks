@@ -82,7 +82,12 @@ export function healthCards(summary: EnvironmentHealthPayload): HealthCardFace[]
       title: copy.errors.title,
       term: copy.errors.term,
       value: formatCount(errors),
-      detail: requests > 0 ? copy.errors.detail(formatAmount(errorPercent)) : copy.errors.none,
+      detail:
+        requests === 0
+          ? copy.errors.none
+          : errors > 0 && formatAmount(errorPercent) === "0"
+            ? copy.errors.rare
+            : copy.errors.detail(formatAmount(errorPercent)),
       ...(requests > 0 ? { status: rated(errors, rawErrorPercent, FAILING_PERCENT, copy.errors, true) } : {}),
       quiet: requests === 0,
     },
@@ -90,8 +95,8 @@ export function healthCards(summary: EnvironmentHealthPayload): HealthCardFace[]
       id: "latency",
       title: copy.latency.title,
       term: copy.latency.term,
-      value: formatAmount(summary.latencyP95Ms),
-      unit: copy.latency.unit,
+      value: requests > 0 ? formatAmount(summary.latencyP95Ms) : copy.latency.empty,
+      ...(requests > 0 ? { unit: copy.latency.unit } : {}),
       detail: requests > 0 ? copy.latency.detail(formatAmount(summary.latencyP50Ms), formatAmount(summary.latencyP99Ms)) : copy.latency.none,
       quiet: requests === 0,
     },

@@ -61,7 +61,8 @@ const minuteAgo = (minutes: number) => {
 /**
  * Preview's health, through the health API's seed: two hours ago 80 requests (4 server errors), 3 runs (1 failed) and
  * 160 queries; three days ago 1,200 requests, 1 failed run and 2,400 queries; a queue with 7 waiting and 1 failed
- * message; and Cloudflare's analytics for the 7-day window only.
+ * message; and Cloudflare's analytics for the 7-day window only, counting more than the app recorded (1,500 requests,
+ * 9 server errors), so the 7-day cards prove they show the reconciled numbers.
  */
 async function seedHealth(project: string) {
   const run = (id: string, status: "succeeded" | "failed", at: string) => ({
@@ -112,7 +113,7 @@ async function seedHealth(project: string) {
       run("fail_old", "failed", minuteAgo(3 * 24 * 60)),
     ],
     queues: [{ queueName: "px-outbound-queue", pendingCount: 7, dlqCount: 1, updatedAt: minuteAgo(5) }],
-    cloudflareAnalytics: { workersInvocationsAdaptive: { requests: 1280, errors: 4, p50Ms: 30, p95Ms: 120, p99Ms: 150 } },
+    cloudflareAnalytics: { workersInvocationsAdaptive: { requests: 1500, errors: 9, p50Ms: 30, p95Ms: 120, p99Ms: 150 } },
   });
   expect(res.status, JSON.stringify(res.body)).toBe(200);
 }
@@ -149,14 +150,18 @@ test.describe("Monitor page (story 11.6)", () => {
     await expect(view).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
     await expect(view).toHaveAttribute("data-window", "7d");
     await expect(page.getByTestId("monitor-cards").locator("[data-slot=health-card]")).toHaveCount(6);
-    await expect(page.getByTestId("monitor-card-value-requests")).toHaveText("1,280");
-    await expect(page.getByTestId("monitor-card-value-errors")).toHaveText("4");
+    // Reconciled with Cloudflare's analytics: their larger counts win over the app's own 1,280 requests and 4 errors.
+    await expect(page.getByTestId("monitor-card-value-requests")).toHaveText("1,500");
+    await expect(page.getByTestId("monitor-card-value-errors")).toHaveText("9");
+    await expect(page.getByTestId("monitor-card-errors")).toContainText("0.6% of requests");
     await expect(page.getByTestId("monitor-card-value-failures")).toHaveText("2");
     await expect(page.getByTestId("monitor-card-failures")).toContainText("of 4 runs");
     await expect(page.getByTestId("monitor-card-value-queues")).toHaveText("7");
     await expect(page.getByTestId("monitor-card-queues")).toContainText("Failed messages");
     await expect(page.getByTestId("monitor-card-value-database")).toHaveText("2,560");
-    await expect(page.getByTestId("monitor-card-value-latency")).not.toHaveText("0");
+    // p95 of the app's own samples (they win over Cloudflare's 120 ms): [10, 14, 20, 22, 34, 40, 60, 65, 90, 150] interpolated
+    // at 0.95 is 90 × 0.45 + 150 × 0.55 = 123.
+    await expect(page.getByTestId("monitor-card-value-latency")).toHaveText("123");
     await expect(page.getByTestId("monitor-partial")).toHaveCount(0);
     await expect(page.getByTestId("monitor-window-7d")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("sidebar-item-monitor")).toHaveAttribute("aria-current", "page");
@@ -168,6 +173,8 @@ test.describe("Monitor page (story 11.6)", () => {
     await expect.poll(() => new URL(page.url()).searchParams.has("window")).toBe(false);
     await expect(view).toHaveAttribute("data-window", "24h");
     await expect(page.getByTestId("monitor-card-value-requests")).toHaveText("80");
+    // p95 of [20, 40, 60, 90, 150] at 0.95: 90 × 0.2 + 150 × 0.8 = 138.
+    await expect(page.getByTestId("monitor-card-value-latency")).toHaveText("138");
     await expect(page.getByTestId("monitor-card-errors")).toContainText("Failing");
     await expect(page.getByTestId("monitor-card-failures")).toContainText("of 3 runs");
     await expect(page.getByTestId("monitor-partial")).toContainText("Cloudflare's analytics aren't in these numbers.");
