@@ -15,11 +15,6 @@
       "arbitrary-value": 9,
       "off-scale-radius": 3
     },
-    "src/components/ConnectionsView.tsx": {
-      "arbitrary-value": 33,
-      "off-scale-height": 1,
-      "off-scale-radius": 7
-    },
     "src/components/DeployPlanModal.tsx": {
       "arbitrary-value": 31,
       "off-scale-radius": 1
@@ -61,11 +56,6 @@
     "/o/$org/connected": {
       "disabled-primary-without-reason": 1,
       "small-text": 3
-    },
-    "/p/$project/connections": {
-      "emoji": 3,
-      "mixed-radius": 1,
-      "small-text": 7
     }
   }
 }

@@ -185,13 +185,10 @@ function fromBase64(b64: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
+/** `••••` plus the last 4 characters, only for a value of at least 12 characters (a shorter one shows `••••` alone). */
 export function computeConnectionKeyHint(plaintext: string): string {
   const trimmed = plaintext.trim();
-  if (trimmed.length === 0) {
-    return "••••";
-  }
-  const suffix = trimmed.length <= 4 ? trimmed : trimmed.slice(-4);
-  return `••••${suffix}`;
+  return trimmed.length >= 12 ? `••••${trimmed.slice(-4)}` : "••••";
 }
 
 export async function deriveConnectionVaultKey(rawKeyMaterial?: string) {
