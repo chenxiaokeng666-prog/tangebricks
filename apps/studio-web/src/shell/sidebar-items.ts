@@ -20,12 +20,11 @@ import type { StudioNavTab } from "../types.ts";
 
 // Story 7.13 (EXPERIENCE.md Shell, component-specs 6): the sidebar's items, its groups, and where each item links.
 //
-// Every item of EXPERIENCE.md's Shell table is here, in its group. Nine have a page today (story 7.8's routes, the
-// Inbox since story 8.1, Deploys since story 11.1) and link to it. The other three have no page until a later story, so
-// each one links to the nearest existing view (epic decision 2026-12-04) and is a stand-in: it is never shown as the
-// current item, even on the page it links to.
+// Every item of EXPERIENCE.md's Shell table is here, in its group. Ten have a page today (story 7.8's routes, the
+// Inbox since story 8.1, Deploys since story 11.1, Monitor since story 11.6) and link to it. The other two have no page
+// until a later story, so each one links to the nearest existing view (epic decision 2026-12-04) and is a stand-in: it
+// is never shown as the current item, even on the page it links to.
 //
-//   Monitor        -> Workflows with the logs drawer open (`?drawer=logs`) (epic 11)
 //   Agents         -> Overview, which holds the connect-an-agent snippet (epic 11)
 //   Settings       -> Connections (epic 11)
 //
@@ -61,7 +60,7 @@ export const SIDEBAR_ITEMS: readonly SidebarItem[] = [
   { id: "inbox", label: "Inbox", icon: TrayIcon, group: "review", page: "inbox" },
   { id: "history", label: "History", icon: ClockCounterClockwiseIcon, group: "review", page: "history" },
   { id: "deploys", label: "Deploys", icon: RocketLaunchIcon, group: "ship", page: "deploys" },
-  { id: "monitor", label: "Monitor", icon: PulseIcon, group: "ship", page: null },
+  { id: "monitor", label: "Monitor", icon: PulseIcon, group: "ship", page: "monitor" },
   { id: "connections", label: "Connections", icon: PlugsIcon, group: "ship", page: "connections" },
   { id: "agents", label: "Agents", icon: RobotIcon, group: "ship", page: null },
   { id: "connected-apps", label: "Connected apps", icon: AppWindowIcon, group: "ship", page: "connected" },
@@ -110,6 +109,7 @@ export type SidebarTarget =
   | { to: "/p/$project/inbox/$itemId"; params: { project: string; itemId: string }; search: PageSearch }
   | { to: "/p/$project/connections"; params: { project: string }; search: PageSearch }
   | { to: "/p/$project/deploys"; params: { project: string }; search: PageSearch }
+  | { to: "/p/$project/monitor"; params: { project: string }; search: PageSearch }
   | { to: "/o/$org/connected"; params: { org: string }; search: PageSearch };
 
 /** The search an item always carries: the environment and the suggested change under review (not remembered). */
@@ -149,7 +149,7 @@ export function sidebarTarget(id: SidebarItemId, ctx: SidebarContext, remembered
     case "workflows":
       return { to: "/p/$project/workflows", params, search: carried };
     case "monitor":
-      return { to: "/p/$project/workflows", params, search: clean({ ...carried, drawer: "logs" }) };
+      return { to: "/p/$project/monitor", params, search: carried };
     case "history":
       return { to: "/p/$project/history", params, search: carried };
     case "inbox":

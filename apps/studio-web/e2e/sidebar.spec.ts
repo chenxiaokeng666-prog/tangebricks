@@ -30,7 +30,7 @@ const ITEMS = [
   "connected-apps",
   "settings",
 ] as const;
-const STAND_INS = ["monitor", "agents", "settings"];
+const STAND_INS = ["agents", "settings"];
 
 // Every sidebar state the gallery shows (src/pages/gallery/shell.tsx).
 const GALLERY_STATES = ["expanded", "collapsed", "count-0", "count-120", "collapsed-120", "connections", "connected-apps"];
@@ -184,7 +184,7 @@ test.describe("Story 7.13: the grouped sidebar", () => {
       inbox: { path: new RegExp(`^/p/${PROJECT}/inbox$`), current: "sidebar-item-inbox" },
       history: { path: new RegExp(`^/p/${PROJECT}/history`), current: "sidebar-item-history" },
       deploys: { path: new RegExp(`^/p/${PROJECT}/deploys$`), current: "sidebar-item-deploys" },
-      monitor: { path: new RegExp(`^/p/${PROJECT}/workflows`), search: { drawer: "logs" }, current: "sidebar-item-workflows" },
+      monitor: { path: new RegExp(`^/p/${PROJECT}/monitor$`), current: "sidebar-item-monitor" },
       connections: { path: new RegExp(`^/p/${PROJECT}/connections$`), current: "sidebar-item-connections" },
       agents: { path: new RegExp(`^/p/${PROJECT}/overview$`), current: "sidebar-item-overview" },
       "connected-apps": { path: new RegExp(`^/o/${org}/connected$`), current: "sidebar-item-connected-apps" },
@@ -203,10 +203,10 @@ test.describe("Story 7.13: the grouped sidebar", () => {
       await expect.poll(() => currentItems(page), { message: id }).toEqual([want.current]);
     }
     await expect(page.getByTestId("view-connections")).toBeVisible();
-    // Monitor opens the logs drawer on the workflows page
+    // Story 11.6: Monitor opens its own page
     await page.getByTestId("sidebar-item-monitor").click();
-    await expect.poll(() => param(page, "drawer")).toBe("logs");
-    await expect(page.getByTestId("view-workflows")).toBeVisible();
+    await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/monitor`);
+    await expect(page.getByTestId("view-monitor")).toBeVisible();
   });
 
   test("the Inbox count: pending changes plus approval requests, 99+ above 99; Inbox opens its page", async ({ page }) => {
@@ -347,11 +347,11 @@ test.describe("Story 7.13: the grouped sidebar", () => {
     // the current item goes to its page's root
     await page.getByTestId("sidebar-item-workflows").click();
     await expect.poll(() => `${path(page)}${new URL(page.url()).search}`).toBe(`/p/${PROJECT}/workflows`);
-    // a stand-in keeps its fixed target: Monitor is the logs drawer on the workflows list
+    // a stand-in keeps its fixed target: Settings is Connections
     await page.getByTestId("sidebar-item-bricks").click();
     await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/bricks`);
-    await page.getByTestId("sidebar-item-monitor").click();
-    await expect.poll(() => `${path(page)}${new URL(page.url()).search}`).toBe(`/p/${PROJECT}/workflows?drawer=logs`);
+    await page.getByTestId("sidebar-item-settings").click();
+    await expect.poll(() => `${path(page)}${new URL(page.url()).search}`).toBe(`/p/${PROJECT}/connections`);
   });
 
   test("at 1024px no page or tab scrolls sideways, with a change under review and an approval request", async ({ page }) => {

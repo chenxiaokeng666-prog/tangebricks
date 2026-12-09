@@ -43,6 +43,9 @@ export function navigateToTarget(navigate: UseNavigateResult<string>, target: Si
     case "/p/$project/deploys":
       void navigate({ to: target.to, params: target.params, search: target.search });
       return;
+    case "/p/$project/monitor":
+      void navigate({ to: target.to, params: target.params, search: target.search });
+      return;
     case "/p/$project/connections":
       void navigate({ to: target.to, params: target.params, search: target.search });
       return;
