@@ -525,7 +525,7 @@ describe("Monitor Runs and Failing tabs (story 11.7)", () => {
 });
 
 const SECRET_FREE_STACK = "Error: insufficient balance ([REDACTED])\n    at executeWalletDebit (credit-wallet.ts:42:9)";
-const line = (logId: string, level: "error" | "warn" | "info" | "debug", extra: Record<string, unknown> = {}) => ({
+const line = (logId: string, level: string, extra: Record<string, unknown> = {}) => ({
   seq: 1,
   logId,
   ts: "2026-10-31T12:00:00.035Z",
@@ -541,7 +541,16 @@ const line = (logId: string, level: "error" | "warn" | "info" | "debug", extra: 
   errorStack: null,
   ...extra,
 });
-const logsAnswer = (logs: unknown[]) => ({ ok: true, project: "acme-saas", envName: "preview", after: 0, limit: 200, logs, nextCursor: 0 });
+const logsAnswer = (logs: unknown[], hasMore = false) => ({
+  ok: true,
+  project: "acme-saas",
+  envName: "preview",
+  after: 0,
+  limit: 200,
+  logs,
+  nextCursor: 0,
+  hasMore,
+});
 
 describe("Monitor Logs tab (story 11.8)", () => {
   it("mirrors the Logs filters from the URL, only on the Logs tab, and writes them back", () => {
@@ -652,6 +661,47 @@ describe("Monitor Logs tab (story 11.8)", () => {
 
     useStudioStore.getState().setView({ monitorLogs: { ...DEFAULT_LOGS_FILTERS, q: "nothing" } }, { replace: true });
     await waitFor(() => expect(screen.getByTestId("monitor-logs").textContent).toContain("No lines match."));
+  });
+
+  it("keeps the server's stored order, shows an unknown level as its own word, and says older lines exist only when they do", async () => {
+    answer(
+      "/api/projects/acme-saas/environments/preview/logs",
+      logsAnswer([
+        line("l_new", "info", { seq: 3, ts: "2026-10-31T12:00:00.000Z" }),
+        line("l_mid", "trace", { seq: 2, ts: "2026-10-31T12:05:00.000Z" }),
+        line("l_old", "error", { seq: 1, ts: "2026-10-31T12:09:00.000Z" }),
+      ]),
+    );
+    signIn("owner", { monitorTab: "logs" });
+    await renderPage();
+    await waitFor(() => expect(screen.getByTestId("monitor-logs").getAttribute("data-state")).toBe("ready"));
+    // Newest stored first (seq), even where a line's own clock says otherwise.
+    expect(Array.from(document.querySelectorAll("[data-testid^=log-row-]")).map((row) => row.getAttribute("data-testid"))).toEqual([
+      "log-row-l_new",
+      "log-row-l_mid",
+      "log-row-l_old",
+    ]);
+    const unknown = screen.getByTestId("log-level-badge-l_mid");
+    expect(unknown.textContent).toBe("trace");
+    expect(unknown.querySelector("[data-status]")?.getAttribute("data-status")).toBe("neutral");
+    expect(screen.queryByTestId("monitor-logs-newest")).toBeNull();
+  });
+
+  it("says only the newest lines show when the server left older ones out", async () => {
+    answer("/api/projects/acme-saas/environments/preview/logs", logsAnswer([line("l_1", "info"), line("l_2", "info", { seq: 2 })], true));
+    signIn("owner", { monitorTab: "logs" });
+    await renderPage();
+    await waitFor(() => expect(screen.getByTestId("monitor-logs-newest").textContent).toBe("Showing the newest 2 lines."));
+  });
+
+  it("the empty state's Open Workflows keeps the environment", async () => {
+    answer("/api/projects/acme-saas/environments/production/logs", logsAnswer([]));
+    signIn("owner", { environment: "production", monitorTab: "logs" });
+    const router = await renderPage();
+    await waitFor(() => expect(screen.getByTestId("monitor-logs").getAttribute("data-state")).toBe("empty"));
+    fireEvent.click(within(screen.getByTestId("monitor-logs")).getByRole("button", { name: "Open Workflows" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/p/acme-saas/workflows"));
+    expect(router.state.location.search).toEqual({ env: "production" });
   });
 
   it("says logs are kept for Preview and Production on the sandbox, and asks for none", async () => {

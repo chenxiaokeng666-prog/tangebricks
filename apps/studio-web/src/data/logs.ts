@@ -10,7 +10,7 @@ import type { MonitorLogsFilters } from "../navigation.ts";
 // socket marks the project's logs stale (`invalidateLogsOnFrame`), and what is on screen loads again.
 
 /** How many lines one load asks for (the newest). */
-export const LOGS_LIMIT = 200;
+const LOGS_LIMIT = 200;
 
 /** `['p', projectId, 'logs']`: every cached logs list of the project. */
 function logsKey(projectId: string) {
@@ -31,6 +31,12 @@ function filteredLogsKey(projectId: string, env: "preview" | "production", filte
   ] as const;
 }
 
+/** One load: the newest lines the filters pick, newest first, and whether older ones were left out. */
+export interface LogsPage {
+  logs: StructuredLogEntryPayload[];
+  hasMore: boolean;
+}
+
 /** The lines the filters pick, as the server sends them; idle without a project or when `enabled` is false. */
 export function useLogs(
   projectId: string,
@@ -38,7 +44,7 @@ export function useLogs(
   filters: MonitorLogsFilters,
   options: { orgId?: string | null; enabled?: boolean } = {},
 ) {
-  return useQuery<StructuredLogEntryPayload[]>({
+  return useQuery<LogsPage>({
     queryKey: filteredLogsKey(projectId, env, filters),
     queryFn: async ({ signal }) => {
       try {
@@ -58,7 +64,7 @@ export function useLogs(
           },
           signal,
         );
-        return Array.isArray(res.logs) ? res.logs : [];
+        return { logs: Array.isArray(res.logs) ? res.logs : [], hasMore: res.hasMore === true };
       } catch (error) {
         if (error instanceof StudioApiError || signal.aborted) throw error;
         throw new StudioApiError(0, "REQUEST_FAILED", error instanceof Error ? error.message : "Failed to load the logs");
@@ -73,9 +79,14 @@ export function useLogs(
   });
 }
 
+/** Per client, the logs keys that load once more when the load in flight settles. */
+const trailingLoads = new WeakMap<QueryClient, Set<string>>();
+
 /**
  * A log frame on the project's socket: the project's logs (that environment's, when the frame names it) are stale. A
- * load already under way is joined, not restarted, so a burst of lines costs one or two loads, not one each.
+ * load already under way is joined, not restarted, so a burst of lines costs one or two loads, not one each. A frame
+ * that lands during a load may name a line that load missed, so it loads once more when that load settles (once, however
+ * many frames land meanwhile).
  */
 export function invalidateLogsOnFrame(
   client: QueryClient | null | undefined,
@@ -84,5 +95,19 @@ export function invalidateLogsOnFrame(
 ): void {
   if (!client || !projectId) return;
   if (frame.project && frame.project !== projectId) return;
-  void client.invalidateQueries({ queryKey: frame.envName ? [...logsKey(projectId), frame.envName] : logsKey(projectId) }, { cancelRefetch: false });
+  const queryKey = frame.envName ? [...logsKey(projectId), frame.envName] : [...logsKey(projectId)];
+  const loading = client.isFetching({ queryKey }) > 0;
+  const joined = client.invalidateQueries({ queryKey }, { cancelRefetch: false });
+  if (!loading) return void joined;
+  const tag = JSON.stringify(queryKey);
+  const pending = trailingLoads.get(client) ?? new Set<string>();
+  trailingLoads.set(client, pending);
+  if (pending.has(tag)) return void joined;
+  pending.add(tag);
+  void joined
+    .catch(() => undefined)
+    .then(() => {
+      pending.delete(tag);
+      return client.invalidateQueries({ queryKey }, { cancelRefetch: false });
+    });
 }

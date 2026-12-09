@@ -79,6 +79,8 @@ export const MONITOR_COPY = {
     redaction: "Secrets show as [REDACTED]: Studio removes them before a line is stored.",
     levelLabel: "Level",
     levels: { all: "All", error: "Error", warn: "Warning", info: "Info", debug: "Debug" },
+    /** A line with no level word at all. */
+    unknownLevel: "No level",
     filters: { workflow: "Workflow", run: "Run", node: "Step", workspace: "Workspace", brick: "Brick", q: "Search" },
     anyWorkflow: "All workflows",
     clearFilters: "Clear filters",

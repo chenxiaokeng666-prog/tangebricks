@@ -5,7 +5,7 @@ import type { StructuredLogEntryPayload } from "../../api.ts";
 import { environmentName } from "../../copy/deploys.ts";
 import { describeError } from "../../copy/errors.ts";
 import { MONITOR_COPY } from "../../copy/monitor.ts";
-import { LOGS_LIMIT, useLogs } from "../../data/logs.ts";
+import { useLogs } from "../../data/logs.ts";
 import { DEFAULT_LOGS_FILTERS, LOG_LEVELS } from "../../navigation.ts";
 import type { LogLevel, MonitorLogsFilters } from "../../navigation.ts";
 import { useStudioStore } from "../../store.ts";
@@ -49,8 +49,8 @@ export function LogsTab({ context }: { context: MonitorLinkContext }) {
   const startRunReplay = useStudioStore((s) => s.startRunReplay);
 
   const query = useLogs(project, env, filters, { orgId });
-  // Newest first, whatever order the server sends (the time, then the order it stored them in).
-  const lines = useMemo(() => [...(query.data ?? [])].sort((a, b) => b.ts.localeCompare(a.ts) || (b.seq ?? 0) - (a.seq ?? 0)), [query.data]);
+  // Newest first in the order the server stored them (its `seq`, as it sends them); never re-sorted by a line's own time.
+  const lines = useMemo(() => [...(query.data?.logs ?? [])].sort((a, b) => (b.seq ?? 0) - (a.seq ?? 0)), [query.data]);
   const failure = query.isError ? describeError(query.error) : null;
   const filtered = Object.values(filters).some((value) => value !== "");
 
@@ -64,7 +64,7 @@ export function LogsTab({ context }: { context: MonitorLinkContext }) {
   ];
 
   const items: LogListItem[] = lines.map((entry) => {
-    const level = (LOG_LEVELS as readonly string[]).includes(entry.level) ? (entry.level as LogLevel) : "debug";
+    const known = (LOG_LEVELS as readonly string[]).includes(entry.level) ? (entry.level as LogLevel) : null;
     const chips: LogListChip[] = [];
     const runId = entry.runId;
     if (runId) {
@@ -111,7 +111,10 @@ export function LogsTab({ context }: { context: MonitorLinkContext }) {
       id: entry.logId,
       time: lineTime(entry.ts),
       timeTitle: entry.ts,
-      level: { status: LEVEL_STATUS[level], word: MONITOR_COPY.logs.levels[level], value: level },
+      // A level Studio doesn't know shows its own word, neutral (never as another level).
+      level: known
+        ? { status: LEVEL_STATUS[known], word: MONITOR_COPY.logs.levels[known], value: known }
+        : { status: "neutral", word: entry.level || MONITOR_COPY.logs.unknownLevel, value: entry.level },
       message: entry.message,
       chips,
       details,
@@ -207,7 +210,7 @@ export function LogsTab({ context }: { context: MonitorLinkContext }) {
             }
           />
         </div>
-        {lines.length >= LOGS_LIMIT ? (
+        {query.data?.hasMore ? (
           <p data-testid="monitor-logs-newest" className="type-caption text-text-secondary tabular-nums">
             {MONITOR_COPY.logs.newest(lines.length)}
           </p>
