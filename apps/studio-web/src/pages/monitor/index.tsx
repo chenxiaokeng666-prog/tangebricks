@@ -29,7 +29,7 @@ import { RunsTab } from "./runs-tab.tsx";
 // the new shell. Six health cards for the environment in the URL (`env`, Preview when omitted) over the window in the URL
 // (`window`, the last 24 hours when omitted), from the environment health API; a partial callout when Cloudflare's
 // analytics are not in the numbers; and the tab bar (`tab`: Runs, Logs, Failing), each tab its own file (Runs and
-// Failing since story 11.7; Logs is story 11.8's). An environment that runs nothing teaches what Monitor is for and
+// Failing since story 11.7, Logs since story 11.8). An environment that runs nothing teaches what Monitor is for and
 // offers its deploy; the sandbox, which keeps no health data, points to Preview.
 
 type ViewState = "loading" | "error" | "ready" | "not-deployed" | "sandbox";
@@ -53,8 +53,6 @@ export function MonitorPage() {
   const health = useEnvironmentHealth(projectId, healthEnv ?? "preview", healthWindow, { orgId, enabled: healthEnv !== null && deployed });
 
   const envLabel = environmentName(env);
-  // What a link to another page keeps (AD-2): the environment (Preview omitted) and the suggested change under review.
-  const carried = { ...(env !== "preview" ? { env } : {}), ...(reviewing ? { proposal: reviewing } : {}) };
   // Story 11.7: what the Runs and Failing tabs list runs with (the runs API covers Preview and Production).
   const workflows = useMemo(() => (projectWorkflows ?? []).map((w) => ({ id: w.id, name: w.name })), [projectWorkflows]);
   const linkContext: MonitorLinkContext | null =
@@ -161,12 +159,12 @@ export function MonitorPage() {
         value={tab}
         onValueChange={(next) => setView({ monitorTab: (MONITOR_TABS as readonly string[]).includes(next) ? (next as MonitorTab) : "runs" })}
         panel={
-          tab === "logs" ? (
-            <LogsTab project={projectId ?? ""} carried={carried} />
-          ) : !linkContext ? (
+          !linkContext ? (
             <p data-testid={`monitor-tab-panel-${tab}`} className="type-body text-text-secondary">
-              {MONITOR_COPY.runsSandbox}
+              {tab === "logs" ? MONITOR_COPY.logsSandbox : MONITOR_COPY.runsSandbox}
             </p>
+          ) : tab === "logs" ? (
+            <LogsTab context={linkContext} />
           ) : tab === "failing" ? (
             <FailingTab context={linkContext} health={failingHealth} />
           ) : (

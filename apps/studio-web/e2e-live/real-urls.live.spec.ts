@@ -167,14 +167,21 @@ test("every page, selection, tab and filter has a URL on the deployed Studio", a
   await expect(page.getByRole("tab", { name: "Records" })).toHaveAttribute("aria-selected", "true", { timeout: 30_000 });
   await expect.poll(retrying(page, () => new URL(page.url()).search)).toBe("");
   record("invalid search", "/p/<project>/data/invoices?tab=bogus&bogus=1", "Records tab; URL corrected to no search");
+  // Story 11.8: an old logs drawer link opens Monitor's Logs tab (a replace), with no drawer; a log facet.
   await page.goto(`/p/${project}/workflows?drawer=logs`);
   await expect(page.getByTestId("structured-logs-panel")).toBeVisible({ timeout: 30_000 });
+  await expect.poll(retrying(page, () => path(page))).toBe(`/p/${project}/monitor`);
+  expect(param(page, "tab")).toBe("logs");
+  expect(param(page, "drawer")).toBeNull();
   await page.getByTestId("logs-level-pill-error").click();
-  await expect.poll(retrying(page, () => param(page, "logLevel"))).toBe("error");
+  await expect.poll(retrying(page, () => param(page, "level"))).toBe("error");
   await page.reload();
   await expect(page.getByTestId("logs-level-pill-error")).toHaveAttribute("aria-pressed", "true", { timeout: 30_000 });
-  expect(param(page, "drawer")).toBe("logs");
-  record("drawer + log facet", "/p/<project>/workflows?drawer=logs&logLevel=error", "logs drawer, error level after reload");
+  record(
+    "old logs drawer + log facet",
+    "/p/<project>/workflows?drawer=logs -> /p/<project>/monitor?tab=logs&level=error",
+    "Monitor Logs, error level after reload",
+  );
   // Story 8.8: the Overview's backend health panel and its `healthWindow`/`healthEnv` params are gone (health returns
   // with Monitor, epic 11), so this run no longer checks them.
 
@@ -235,7 +242,8 @@ test("every page, selection, tab and filter has a URL on the deployed Studio", a
   // Old links redirect with a replace.
   for (const [from, expected, label] of [
     [`/?nav=data&project=${project}`, new RegExp(`^/p/${project}/data`), "/?nav=data&project=<project>"],
-    [`/?project=${project}&drawer=logs`, new RegExp(`^/p/${project}/workflows$`), "/?project=<project>&drawer=logs"],
+    // Story 11.8: the logs drawer is Monitor's Logs tab.
+    [`/?project=${project}&drawer=logs`, new RegExp(`^/p/${project}/monitor$`), "/?project=<project>&drawer=logs"],
     [`/?nav=settings&project=${project}`, new RegExp(`^/p/${project}/overview$`), "/?nav=settings&project=<project>"],
     [`/?nav=connected&project=${project}`, new RegExp(`^/o/${org}/connected$`), "/?nav=connected&project=<project>"],
   ] as const) {
