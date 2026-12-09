@@ -2,7 +2,7 @@
 // through the router inside Studio and opens a new tab, safely, outside it.
 import { CopyIcon, DotsThreeIcon, PencilSimpleIcon, TrashIcon } from "@phosphor-icons/react";
 import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -87,6 +87,34 @@ describe("Menu", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(trigger));
     expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("a mousemove with no movement doesn't take the keyboard's place; a real move still hovers", async () => {
+    const user = userEvent.setup();
+    const { trigger } = setup();
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    const menu = await screen.findByRole("menu");
+    const renameItem = within(menu).getByRole("menuitem", { name: /Rename/ });
+    const deleteItem = within(menu).getByRole("menuitem", { name: /Delete table/ });
+    await waitFor(() => expect(document.activeElement).toBe(renameItem));
+    await user.keyboard("{End}");
+    await waitFor(() => expect(document.activeElement).toBe(deleteItem));
+
+    const move = (target: Element, movement: number) => {
+      const event = new MouseEvent("mousemove", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "movementX", { value: movement });
+      Object.defineProperty(event, "movementY", { value: 0 });
+      fireEvent(target, event);
+    };
+    // What Chrome sends to a pointer resting where the menu opened (the story 9.13 e2e flake): the keyboard keeps its place.
+    move(renameItem, 0);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.activeElement).toBe(deleteItem);
+    expect(renameItem.hasAttribute("data-highlighted")).toBe(false);
+    // A real move hovers as before.
+    move(renameItem, 4);
+    await waitFor(() => expect(document.activeElement).toBe(renameItem));
   });
 });
 
