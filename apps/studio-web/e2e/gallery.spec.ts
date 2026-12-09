@@ -851,6 +851,29 @@ test.describe("design gallery", () => {
     expect(await measureTells(page, "[data-testid=gallery-monitor]")).toEqual([]);
   });
 
+  // Story 11.13: the agent card, active with its scope switches and revoked.
+  test("shows the agent card active and revoked, and passes axe and the tells check", async ({ page }) => {
+    await page.goto("/_gallery");
+    await expect(page.getByTestId("gallery-agents")).toBeVisible();
+    const cells = await page.locator("[data-agents-gallery-cell]").evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
+    expect(cells).toEqual(["gallery-agents-agent-card-active", "gallery-agents-agent-card-revoked"]);
+    const active = page.getByTestId("gallery-agents-agent-card-active");
+    await expect(active.getByRole("switch", { name: "Deploy" })).toBeChecked();
+    await active.getByRole("switch", { name: "Deploy" }).click();
+    await expect(active.getByRole("switch", { name: "Deploy" })).not.toBeChecked();
+    await expect(page.getByTestId("gallery-agents-agent-card-revoked")).toContainText("Revoked");
+    await expect(page.getByTestId("gallery-agents-agent-card-revoked").getByRole("switch")).toHaveCount(0);
+
+    await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
+    const axe = await new AxeBuilder({ page }).include("[data-testid=gallery-agents]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    const serious = axe.violations.filter((v) => v.impact === "critical" || v.impact === "serious");
+    expect(
+      serious.map((v) => v.id),
+      JSON.stringify(serious.map((v) => v.nodes.map((n) => [n.target, n.failureSummary]))),
+    ).toEqual([]);
+    expect(await measureTells(page, "[data-testid=gallery-agents]")).toEqual([]);
+  });
+
   // The JetBrains Mono stack is pinned by test/legacy-colour-aliases.node.test.ts.
   test("legacy text keeps its Inter stack, and the legacy page stays same-origin", async ({ page }) => {
     const requests: string[] = [];

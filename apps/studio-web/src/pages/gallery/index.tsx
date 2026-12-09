@@ -22,6 +22,7 @@ import type { Icon } from "@phosphor-icons/react";
 import { BricksGallery } from "./bricks.tsx";
 import { DeploysGallery } from "./deploys.tsx";
 import { MonitorGallery } from "./monitor.tsx";
+import { AgentsGallery } from "./agents.tsx";
 import { CanvasGallery } from "./canvas.tsx";
 import { ControlsGallery } from "./controls.tsx";
 import { DataGallery } from "./data.tsx";
@@ -153,6 +154,7 @@ export function Gallery() {
         <DataGallery />
         <DeploysGallery />
         <MonitorGallery />
+        <AgentsGallery />
       </div>
     </main>
   );

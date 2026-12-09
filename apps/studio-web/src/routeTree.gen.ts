@@ -17,6 +17,7 @@ import { Route as OOrgRouteImport } from "./routes/o.$org";
 import { Route as PProjectRouteImport } from "./routes/p.$project";
 import { Route as OOrgConnectedRouteImport } from "./routes/o.$org.connected";
 import { Route as PProjectIndexRouteImport } from "./routes/p.$project.index";
+import { Route as PProjectAgentsRouteImport } from "./routes/p.$project.agents";
 import { Route as PProjectBricksRouteImport } from "./routes/p.$project.bricks";
 import { Route as PProjectConnectionsRouteImport } from "./routes/p.$project.connections";
 import { Route as PProjectDataRouteImport } from "./routes/p.$project.data";
@@ -70,6 +71,11 @@ const OOrgConnectedRoute = OOrgConnectedRouteImport.update({
 const PProjectIndexRoute = PProjectIndexRouteImport.update({
   id: "/",
   path: "/",
+  getParentRoute: () => PProjectRoute,
+} as any);
+const PProjectAgentsRoute = PProjectAgentsRouteImport.update({
+  id: "/agents",
+  path: "/agents",
   getParentRoute: () => PProjectRoute,
 } as any);
 const PProjectBricksRoute = PProjectBricksRouteImport.update({
@@ -152,6 +158,7 @@ export interface FileRoutesByFullPath {
   "/o/$org": typeof OOrgRouteWithChildren;
   "/p/$project": typeof PProjectRouteWithChildren;
   "/o/$org/connected": typeof OOrgConnectedRoute;
+  "/p/$project/agents": typeof PProjectAgentsRoute;
   "/p/$project/bricks": typeof PProjectBricksRouteWithChildren;
   "/p/$project/connections": typeof PProjectConnectionsRoute;
   "/p/$project/data": typeof PProjectDataRouteWithChildren;
@@ -175,6 +182,7 @@ export interface FileRoutesByTo {
   "/sign-in": typeof SignInRoute;
   "/o/$org": typeof OOrgRouteWithChildren;
   "/o/$org/connected": typeof OOrgConnectedRoute;
+  "/p/$project/agents": typeof PProjectAgentsRoute;
   "/p/$project/bricks": typeof PProjectBricksRouteWithChildren;
   "/p/$project/connections": typeof PProjectConnectionsRoute;
   "/p/$project/data": typeof PProjectDataRouteWithChildren;
@@ -200,6 +208,7 @@ export interface FileRoutesById {
   "/o/$org": typeof OOrgRouteWithChildren;
   "/p/$project": typeof PProjectRouteWithChildren;
   "/o/$org/connected": typeof OOrgConnectedRoute;
+  "/p/$project/agents": typeof PProjectAgentsRoute;
   "/p/$project/bricks": typeof PProjectBricksRouteWithChildren;
   "/p/$project/connections": typeof PProjectConnectionsRoute;
   "/p/$project/data": typeof PProjectDataRouteWithChildren;
@@ -226,6 +235,7 @@ export interface FileRouteTypes {
     | "/o/$org"
     | "/p/$project"
     | "/o/$org/connected"
+    | "/p/$project/agents"
     | "/p/$project/bricks"
     | "/p/$project/connections"
     | "/p/$project/data"
@@ -249,6 +259,7 @@ export interface FileRouteTypes {
     | "/sign-in"
     | "/o/$org"
     | "/o/$org/connected"
+    | "/p/$project/agents"
     | "/p/$project/bricks"
     | "/p/$project/connections"
     | "/p/$project/data"
@@ -273,6 +284,7 @@ export interface FileRouteTypes {
     | "/o/$org"
     | "/p/$project"
     | "/o/$org/connected"
+    | "/p/$project/agents"
     | "/p/$project/bricks"
     | "/p/$project/connections"
     | "/p/$project/data"
@@ -355,6 +367,13 @@ declare module "@tanstack/react-router" {
       path: "/";
       fullPath: "/p/$project/";
       preLoaderRoute: typeof PProjectIndexRouteImport;
+      parentRoute: typeof PProjectRoute;
+    };
+    "/p/$project/agents": {
+      id: "/p/$project/agents";
+      path: "/agents";
+      fullPath: "/p/$project/agents";
+      preLoaderRoute: typeof PProjectAgentsRouteImport;
       parentRoute: typeof PProjectRoute;
     };
     "/p/$project/bricks": {
@@ -528,6 +547,7 @@ const PProjectWorkflowsRouteWithChildren =
   PProjectWorkflowsRoute._addFileChildren(PProjectWorkflowsRouteChildren);
 
 interface PProjectRouteChildren {
+  PProjectAgentsRoute: typeof PProjectAgentsRoute;
   PProjectBricksRoute: typeof PProjectBricksRouteWithChildren;
   PProjectConnectionsRoute: typeof PProjectConnectionsRoute;
   PProjectDataRoute: typeof PProjectDataRouteWithChildren;
@@ -541,6 +561,7 @@ interface PProjectRouteChildren {
 }
 
 const PProjectRouteChildren: PProjectRouteChildren = {
+  PProjectAgentsRoute: PProjectAgentsRoute,
   PProjectBricksRoute: PProjectBricksRouteWithChildren,
   PProjectConnectionsRoute: PProjectConnectionsRoute,
   PProjectDataRoute: PProjectDataRouteWithChildren,
