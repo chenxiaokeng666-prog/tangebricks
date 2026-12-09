@@ -5,6 +5,7 @@ import { describeError } from "../../copy/errors.ts";
 import { readinessCopy, subjectOfIssue } from "../../copy/readiness.ts";
 import { useApprovals } from "../../data/approvals.ts";
 import { useEnvironments } from "../../data/environments.ts";
+import { useEnvironmentHealth } from "../../data/health.ts";
 import { useCan } from "../../data/permissions.ts";
 import { useProposals } from "../../data/proposals.ts";
 import { useReadinessIssues } from "../../data/readiness.ts";
@@ -26,7 +27,18 @@ import { RecentActivity } from "./activity.tsx";
 import { NeedsAttention } from "./attention.tsx";
 import { WhatsInYourApp } from "./contents.tsx";
 import type { ContentItem } from "./contents.tsx";
-import { RECENT_ACTIVITY, activityRow, choseStartEmpty, deployEnvOf, deployState, fixTarget, isEmptyProject, nextAction, rememberStartEmpty } from "./state.ts";
+import {
+  RECENT_ACTIVITY,
+  activityRow,
+  choseStartEmpty,
+  deployEnvOf,
+  deployState,
+  failingWorkflows,
+  fixTarget,
+  isEmptyProject,
+  nextAction,
+  rememberStartEmpty,
+} from "./state.ts";
 import { StatusPanel } from "./status.tsx";
 import { TemplatePicker } from "./templates.tsx";
 import { TryYourApp } from "./try.tsx";
@@ -127,6 +139,20 @@ export function OverviewPage({ project }: { project: string }) {
 
   const env = environment === "preview" ? undefined : environment;
   const search = env ? { env } : {};
+
+  // Story 11.9: the workflows failing in the environment in view, from the health summary Monitor reads (the last 24
+  // hours); asked only of a deployed Preview or Production (the sandbox keeps no health).
+  const healthEnv = environment === "sandbox" ? null : environment;
+  const healthDeployed = typeof environments.data?.environments.find((e) => e.envName === healthEnv)?.deployedRev === "number";
+  const health = useEnvironmentHealth(project, healthEnv ?? "preview", "24h", { orgId, enabled: healthEnv !== null && healthDeployed });
+  const failing = useMemo(
+    () => ({
+      project,
+      carried: environment === "production" ? { env: "production" as const } : {},
+      workflows: healthEnv !== null && healthDeployed ? failingWorkflows(health.data?.workflows.topFailingWorkflows, projectState?.workflows) : [],
+    }),
+    [project, environment, healthEnv, healthDeployed, health.data, projectState?.workflows],
+  );
 
   const blocking = issues.filter((i) => i.severity === "error");
   // Story 8.5: by the same status now as the Inbox and the sidebar (an expired request is not to review).
@@ -355,7 +381,14 @@ export function OverviewPage({ project }: { project: string }) {
           </Callout>
         </div>
       ) : null}
-      <NeedsAttention issues={issues} named={projectState} onFix={editGate.allowed ? fix : null} canFix={fixable} fixReason={editGate.reason} />
+      <NeedsAttention
+        issues={issues}
+        named={projectState}
+        onFix={editGate.allowed ? fix : null}
+        canFix={fixable}
+        fixReason={editGate.reason}
+        failing={failing}
+      />
       <WhatsInYourApp project={project} search={search} {...contents} />
       <RecentActivity
         project={project}
