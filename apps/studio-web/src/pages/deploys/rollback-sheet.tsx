@@ -24,14 +24,16 @@ import { Tag } from "../../ui/tag.tsx";
 import { restoreOffered, rollbackBlockedReason } from "./rollback-face.ts";
 
 // Story 11.5 (EXPERIENCE.md Deploys, rollback sheet; component-specs 12, 21; AD-7, AD-10, AD-13; R2): the rollback
-// sheet, which replaced the legacy RollbackModal. It opens from an environment card's Roll back or a history row's Roll
-// back to this, behind can('rollback'), and asks again inside. The dry run comes first: what is live now and what the
+// sheet. It opens from an environment card's Roll back or a history row's Roll back to this, behind can('rollback'),
+// and asks again inside. The dry run comes first: what is live now and what the
 // rollback goes back to, then the plan as cards (the app code, the workflows and schedules). The rollback is code only by
 // default; "Restore data too" opens an inline step with the loss window and the environment's name to type, and the
 // confirm stays disabled, with the reason beside it, until the name matches (the server requires it as well). A roll
 // forward across a major brick upgrade shows the acknowledgement (story 6.2) first. Then the rollback's progress: a
-// sheet closed while it runs and opened again shows it running and starts no second one. Errors are worded by
-// src/copy/errors.ts, and a failed rollback offers the dry run again.
+// sheet closed while it runs and opened again shows it running and starts no second one (and names it when it rolls back
+// to another deploy). The rollback is bound to the deploy the dry run showed as live: a deploy since then is refused by
+// the server (ROLLBACK_LIVE_CHANGED) and the dry run runs again. Errors are worded by src/copy/errors.ts, and a failed
+// rollback offers the dry run again.
 
 export interface RollbackSheetProps {
   open: boolean;
@@ -57,6 +59,8 @@ export function RollbackSheet({ open, project, orgId, envName, target, current, 
   const [restoreData, setRestoreData] = useState(false);
   const [typed, setTyped] = useState("");
   const [focusAfterAck, setFocusAfterAck] = useState(false);
+  // The data choice changed since a rollback was refused for a major: it runs again from the confirm, not the panel.
+  const [choiceChanged, setChoiceChanged] = useState(false);
   const ackHeadingRef = useRef<HTMLHeadingElement>(null);
   const ackBannerRef = useRef<HTMLParagraphElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -67,10 +71,14 @@ export function RollbackSheet({ open, project, orgId, envName, target, current, 
   // the sheet follows it to its answer (this sheet's own mutation never sees that one's result).
   const inFlight = useRollbackInFlight(project, envName);
   const latest = useLatestRollback(project, envName);
-  const [followed, setFollowed] = useState<number | null>(() => (latest?.status === "pending" ? latest.submittedAt : null));
-  const adopted = rollback.status === "idle" && followed !== null && latest?.submittedAt === followed ? latest : null;
+  const sameTarget = latest?.variables?.targetDeployId === target?.deployId;
+  // Only a rollback to this sheet's own target is followed; one to another deploy is named, and blocks this one.
+  const [followed, setFollowed] = useState<number | null>(() => (latest?.status === "pending" && sameTarget ? latest.submittedAt : null));
+  const adopted = rollback.status === "idle" && followed !== null && latest?.submittedAt === followed && sameTarget ? latest : null;
+  const otherRunning = rollback.status === "idle" && inFlight && latest?.status === "pending" && !sameTarget ? latest : null;
 
   const answer = dryRun.data ?? null;
+  const answerOk = answer?.ok ? answer : null;
   const dryRefusal = answer && !answer.ok ? answer : null;
   const ownError = rollback.isError ? rollback.error : adopted?.status === "error" ? adopted.error : null;
   const result = rollback.data ?? (adopted?.status === "success" ? (adopted.data ?? null) : null);
@@ -83,7 +91,7 @@ export function RollbackSheet({ open, project, orgId, envName, target, current, 
   const pendingMajors = majorsFromRollback ? refusedMajors : dryMajors;
   const review = refusal?.rollback ?? answer?.rollback ?? null;
   const plan = refusal?.plan ?? answer?.plan ?? null;
-  const running = rollback.isPending || inFlight;
+  const running = rollback.isPending || (inFlight && otherRunning === null);
   const failed = ownError !== null || (refusal !== null && !majorsFromRollback);
   // A refused dry run blocks the confirm, unless its refusal is the refused target the data review already explains.
   const dryRunFailed = dryRun.isError || (dryRefusal !== null && dryMajors.length === 0 && review?.schema.rollbackAllowed !== false);
@@ -97,8 +105,18 @@ export function RollbackSheet({ open, project, orgId, envName, target, current, 
     next?.focus();
   }, [focusAfterAck, dryRun.isFetching, running, pendingMajors.length]);
 
+  // A rollback that finished while this sheet waited (its own, or another one): what is live changed, so the dry run
+  // loads again.
+  const wasInFlight = useRef(inFlight);
+  useEffect(() => {
+    // (Not after this sheet's own rollback, or the one it followed: their answer is what shows.)
+    if (wasInFlight.current && !inFlight && open && gate.allowed && rollback.status === "idle" && adopted === null) void dryRun.refetch();
+    wasInFlight.current = inFlight;
+  }, [inFlight]);
+
   const reason = rollbackBlockedReason({
     roleReason: gate.reason,
+    otherRunning: otherRunning !== null,
     // A dry run loading again (after Run the dry run again, or an acknowledgement) holds the confirm as well.
     dryRunPending: dryRun.isPending || dryRun.isFetching,
     dryRunFailed,
@@ -117,13 +135,19 @@ export function RollbackSheet({ open, project, orgId, envName, target, current, 
   const withData = restoreData && restoreOffered(review);
 
   const send = (acknowledgeUpgrades: readonly string[] = acknowledged) => {
-    if (!gate.allowed || running) return;
+    if (!gate.allowed || running || otherRunning) return;
+    setChoiceChanged(false);
     rollback.mutate({
       targetDeployId: target.deployId,
+      targetLabel: COPY.targetLabel(version, rev),
       ...(withData ? { restoreDataConfirmation: typed } : {}),
       acknowledgeUpgrades,
+      // Bound to the deploy the dry run showed as live (the server refuses it if another is live now).
+      ...(answerOk ? { expectedCurrentDeploymentId: answerOk.rollbackFromDeploymentId } : {}),
     });
   };
+  // The request a refusal answered (this sheet's, or the one it followed).
+  const refusedRequest = rollback.variables ?? adopted?.variables ?? null;
 
   // After a failure or a refusal, the confirm waits for a fresh dry run.
   const runAgain = () => {
@@ -137,9 +161,19 @@ export function RollbackSheet({ open, project, orgId, envName, target, current, 
     setAcknowledged(next);
     setAckChecked([]);
     setFocusAfterAck(true);
-    // A refused rollback is sent again with every acknowledgement so far; a refused dry run runs again (a new key).
-    if (majorsFromRollback) send(next);
-    else setDryRunAcks(next);
+    // A refused rollback is sent again as it was, with every acknowledgement so far. If the data choice changed since,
+    // it goes through the confirm again instead (the dry run runs with the acknowledgements, then the normal gate).
+    if (majorsFromRollback && refusedRequest) {
+      const sameChoice = (refusedRequest.restoreDataConfirmation !== undefined) === withData;
+      if (sameChoice && gate.allowed && !running && !otherRunning) {
+        rollback.mutate({ ...refusedRequest, acknowledgeUpgrades: next });
+        return;
+      }
+      rollback.reset();
+      setFollowed(null);
+      setChoiceChanged(!sameChoice);
+    }
+    setDryRunAcks(next);
   };
 
   const progress: ProgressStep[] | null = running
@@ -163,11 +197,18 @@ export function RollbackSheet({ open, project, orgId, envName, target, current, 
             const err = ownError ?? { code: refusal?.error.code, message: refusal?.error.message };
             const described = describeError(err);
             const copy = errorCopy((err as { code?: string }).code ?? null);
+            // The code went back but the data restore failed or is unknown: said as what happened, not a plain failure.
+            const partial =
+              refusal?.error.codeRolledBack === true
+                ? refusal.error.dataRestored === "unknown"
+                  ? COPY.partialUnknown(rev)
+                  : COPY.partialNotRestored(rev)
+                : null;
             return [
               {
                 id: "rollback",
                 title: COPY.failedTitle(env),
-                sentence: copy.known ? copy.sentence : described.text,
+                sentence: partial ?? (copy.known ? copy.sentence : described.text),
                 state: "failed" as const,
                 why: copy.fix ?? described.text,
                 fix: { label: COPY.planAgain, onClick: runAgain },
@@ -232,12 +273,30 @@ export function RollbackSheet({ open, project, orgId, envName, target, current, 
           </SheetSection>
         ) : null}
 
+        {otherRunning ? (
+          <div data-testid="rollback-other-running">
+            <Callout variant="info" title={COPY.otherRunning(env, otherRunning.variables?.targetLabel ?? otherRunning.variables?.targetDeployId ?? "")} />
+          </div>
+        ) : null}
+        {choiceChanged ? (
+          <div data-testid="rollback-choice-changed">
+            <Callout variant="info" title={COPY.ackNeedsConfirm} />
+          </div>
+        ) : null}
+
         <SheetSection title={COPY.dryRunTitle}>
           <dl data-testid="rollback-diff-summary" className="grid min-w-0 grid-cols-2 gap-x-6 gap-y-1 rounded-md elev-sunk px-4 py-3 type-body">
             <dt className="type-caption text-text-muted">{COPY.now}</dt>
             <dt className="type-caption text-text-muted">{COPY.target}</dt>
-            <dd className="min-w-0 truncate font-mono text-text-primary">
-              {current ? COPY.current(current.versionLabel, current.revision, short(current.buildHash)) : COPY.currentUnknown}
+            <dd data-testid="rollback-current-summary" className="min-w-0 truncate font-mono text-text-primary">
+              {/* What the dry run found live (the rollback is bound to it), not the page's history. */}
+              {!answerOk
+                ? COPY.currentUnknown
+                : answerOk.rollbackFromDeploymentId === null
+                  ? COPY.nothingLive
+                  : current && current.deployId === answerOk.rollbackFromDeploymentId
+                    ? COPY.current(current.versionLabel, current.revision, short(current.buildHash))
+                    : COPY.currentDeploy(answerOk.rollbackFromDeploymentId, answerOk.currentRevision ?? null)}
             </dd>
             <dd data-testid="rollback-target-summary" className="min-w-0 truncate font-mono text-text-primary">
               {COPY.current(version, rev, short(target.buildHash))}

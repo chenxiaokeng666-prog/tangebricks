@@ -289,16 +289,21 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
     // Story 11.5: the rollback sheet (a side panel, full height from the right), with the dry run before the confirm.
     const modal = page.getByRole("dialog", { name: "Roll back Preview" });
     await expect(modal).toBeVisible();
-    const modalStyle = await modal.evaluate((el) => {
+    // The dry run's layout: what is live now beside what the rollback goes back to (two columns, current → target).
+    const diffSummary = modal.getByTestId("rollback-diff-summary");
+    await expect(diffSummary).toBeVisible();
+    const diffLayout = await diffSummary.evaluate((el) => {
       const s = window.getComputedStyle(el);
-      return {
-        display: s.display,
-        flexDirection: s.flexDirection,
-      };
+      return { display: s.display, columns: s.gridTemplateColumns.split(" ").filter(Boolean).length };
     });
-    expect(modalStyle.display).toBe("flex");
-    expect(modalStyle.flexDirection).toBe("column");
-    await expect(modal.getByTestId("rollback-diff-summary")).toBeVisible();
+    expect(diffLayout).toEqual({ display: "grid", columns: 2 });
+    await expect(diffSummary.locator("dt")).toHaveText(["Live now", "Rolls back to"]);
+    const [currentBox, targetBox] = await Promise.all([
+      modal.getByTestId("rollback-current-summary").boundingBox(),
+      modal.getByTestId("rollback-target-summary").boundingBox(),
+    ]);
+    expect(currentBox!.x).toBeLessThan(targetBox!.x);
+    expect(Math.abs(currentBox!.y - targetBox!.y)).toBeLessThan(2);
 
     await expect(modal.getByTestId("rollback-target-summary")).toContainText(`v1 · r${dep1.revision} (${dep1.buildHash.slice(0, 10)})`);
     await expect(modal.getByTestId("rollback-worker-diff-card")).toContainText("Cached build reused");
@@ -423,7 +428,9 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
     await modal.getByTestId("confirm-rollback-button").click();
     await expect(modal.getByTestId("rollback-success-banner")).toContainText("Rolled back to r6");
     await expect(modal.getByTestId("rollback-success-data")).toHaveText("Code only: the data was kept.");
-    await expect.poll(() => sent.filter((b) => b.dryRun !== true)).toEqual([{ targetDeploymentId: ROLLBACK_TARGET, orgId: expect.any(String) }]);
+    await expect
+      .poll(() => sent.filter((b) => b.dryRun !== true))
+      .toEqual([{ targetDeploymentId: ROLLBACK_TARGET, orgId: expect.any(String), expectedCurrentDeploymentId: "dep_e2e_6_2_r8" }]);
     await modal.getByTestId("cancel-rollback-button").click();
 
     // the opt-in data restore: checkbox, then the environment's name typed; anything else keeps the button disabled
@@ -443,7 +450,15 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
     await expect(modal.getByTestId("rollback-success-data")).toHaveText("The data was restored to the snapshot.");
     await expect
       .poll(() => sent.filter((b) => b.dryRun !== true && b.restoreData === true))
-      .toEqual([{ targetDeploymentId: ROLLBACK_TARGET, restoreData: true, confirmDataLoss: "preview", orgId: expect.any(String) }]);
+      .toEqual([
+        {
+          targetDeploymentId: ROLLBACK_TARGET,
+          restoreData: true,
+          confirmDataLoss: "preview",
+          orgId: expect.any(String),
+          expectedCurrentDeploymentId: "dep_e2e_6_2_r8",
+        },
+      ]);
     expect(pageErrors).toEqual([]);
   });
 });

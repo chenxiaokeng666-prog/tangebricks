@@ -7,6 +7,8 @@ import { typedNameReason } from "../../ui/dialog.tsx";
 export interface RollbackConfirmState {
   /** The role helper's reason, when the role can't roll back. */
   roleReason: string | null;
+  /** A rollback of this environment to another deploy is running (started from a sheet closed since). */
+  otherRunning?: boolean;
   /** The dry run's answer for what the sheet shows is not here yet (a first load, or one again after a change). */
   dryRunPending: boolean;
   dryRunFailed: boolean;
@@ -33,6 +35,7 @@ export function restoreOffered(review: RollbackReviewPayload | null): boolean {
  */
 export function rollbackBlockedReason(state: RollbackConfirmState): string | null {
   if (state.roleReason) return state.roleReason;
+  if (state.otherRunning) return COPY.otherRunningReason;
   if (state.running) return COPY.reasons.running;
   if (state.failed) return COPY.reasons.failed;
   if (state.dryRunFailed) return COPY.reasons.dryRunFailed;

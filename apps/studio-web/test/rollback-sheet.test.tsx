@@ -24,6 +24,7 @@ const deployment = (id: string, version: string, revision: number) =>
   }) as unknown as EnvironmentDeploymentRecordPayload;
 const TARGET = deployment("dep_v1", "v1", 1);
 const CURRENT = deployment("dep_v2", "v2", 2);
+const OLDER = deployment("dep_v0", "v0", 0);
 
 const plan = {
   worker: { scriptName: "px-acme-preview", currentCodeHash: "c2".repeat(32), nextCodeHash: "c1".repeat(32), currentGraphHash: null, nextGraphHash: null },
@@ -74,10 +75,10 @@ const rolledBack = (restored = false) => ({
   ...(restored ? { restoreData: { restored: true, fromDeploymentId: "dep_v1" } } : {}),
 });
 
-function sheet(client: QueryClient, open = true) {
+function sheet(client: QueryClient, open = true, target: EnvironmentDeploymentRecordPayload = TARGET) {
   return (
     <QueryClientProvider client={client}>
-      <RollbackSheet open={open} project="acme" orgId="org_1" envName="preview" target={TARGET} current={CURRENT} onClose={() => {}} />
+      <RollbackSheet open={open} project="acme" orgId="org_1" envName="preview" target={target} current={CURRENT} onClose={() => {}} />
     </QueryClientProvider>
   );
 }
@@ -130,7 +131,7 @@ describe("the rollback sheet (story 11.5)", () => {
     await waitFor(() => expect(screen.getByTestId("rollback-success-banner").textContent).toContain("Rolled back to r1."));
     expect(screen.getByTestId("rollback-success-banner").textContent).toContain("rolled back from dep_v2");
     expect(screen.getByTestId("rollback-success-data").textContent).toBe("Code only: the data was kept.");
-    expect(sent.filter((b) => !b.dryRun)).toEqual([{ targetDeploymentId: "dep_v1", orgId: "org_1" }]);
+    expect(sent.filter((b) => !b.dryRun)).toEqual([{ targetDeploymentId: "dep_v1", orgId: "org_1", expectedCurrentDeploymentId: "dep_v2" }]);
     expect(screen.getByTestId("cancel-rollback-button").textContent).toBe("Close");
   });
 
@@ -156,7 +157,9 @@ describe("the rollback sheet (story 11.5)", () => {
     expect(isDisabled(confirm)).toBe(false);
     fireEvent.click(confirm);
     await waitFor(() => expect(screen.getByTestId("rollback-success-data").textContent).toBe("The data was restored to the snapshot."));
-    expect(sent.filter((b) => !b.dryRun)).toEqual([{ targetDeploymentId: "dep_v1", restoreData: true, confirmDataLoss: "preview", orgId: "org_1" }]);
+    expect(sent.filter((b) => !b.dryRun)).toEqual([
+      { targetDeploymentId: "dep_v1", restoreData: true, confirmDataLoss: "preview", orgId: "org_1", expectedCurrentDeploymentId: "dep_v2" },
+    ]);
   });
 
   it("a refusal is worded by the copy module and offers the dry run again", async () => {
@@ -302,6 +305,176 @@ describe("the rollback sheet (story 11.5)", () => {
   });
 });
 
+const majorRefusal = {
+  ok: false,
+  error: {
+    code: "UPGRADE_MAJOR_REQUIRES_ACK",
+    message: "brick-a major upgrade needs acknowledgement",
+    refusals: [{ code: "UPGRADE_MAJOR_REQUIRES_ACK", brick: "brick-a", from: "1.4.0", to: "2.0.0", acknowledge: "brick-a@2", message: "x" }],
+    requiresAcknowledgement: ["brick-a@2"],
+  },
+};
+
+describe("the rollback sheet: review fixes (story 11.5)", () => {
+  it("opened on another target while a rollback runs, it names the one running, blocks the confirm, and adopts nothing", async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    let release: () => void = () => {};
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      sent.push(body);
+      if (body.dryRun) return json({ ...dryRun(), targetDeploymentId: body.targetDeploymentId });
+      await new Promise<void>((resolve) => (release = resolve));
+      return json(majorRefusal, 422);
+    });
+    const client = newClient();
+    const first = render(sheet(client));
+    await screen.findByTestId("rollback-worker-diff-card");
+    fireEvent.click(screen.getByTestId("confirm-rollback-button"));
+    await waitFor(() => expect(screen.getByTestId("rollback-sheet").getAttribute("data-state")).toBe("rolling-back"));
+    first.unmount();
+
+    // the history row of another deploy: its sheet describes that one, and names the rollback that runs
+    render(sheet(client, true, OLDER));
+    await screen.findByTestId("rollback-worker-diff-card");
+    expect(screen.getByTestId("rollback-other-running").textContent).toBe("A rollback of Preview to v1 (r1) is running. This one can start when it finishes.");
+    expect(screen.getByTestId("rollback-sheet").getAttribute("data-state")).not.toBe("rolling-back");
+    expect(isDisabled(screen.getByTestId("confirm-rollback-button"))).toBe(true);
+    expect(screen.getByTestId("rollback-confirm-reason").textContent).toBe("Another rollback of this environment is running");
+    fireEvent.click(screen.getByTestId("confirm-rollback-button"));
+    release();
+    // the other target's refusal for a major is not this sheet's: no panel to acknowledge it with
+    await waitFor(() => expect(screen.queryByTestId("rollback-other-running")).toBeNull());
+    expect(screen.queryByTestId("rollback-upgrade-ack")).toBeNull();
+    await waitFor(() => expect(isDisabled(screen.getByTestId("confirm-rollback-button"))).toBe(false));
+    expect(sent.filter((b) => !b.dryRun).map((b) => b.targetDeploymentId)).toEqual(["dep_v1"]);
+  });
+
+  it("acknowledging a refused rollback resends that request as it was; a data choice ticked since goes through the confirm again", async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      sent.push(body);
+      if (body.dryRun) return json(dryRun());
+      return Array.isArray(body.acknowledgeUpgrades) ? json(rolledBack(body.restoreData === true)) : json(majorRefusal, 422);
+    });
+    render(sheet(newClient()));
+    await screen.findByTestId("rollback-worker-diff-card");
+    fireEvent.click(screen.getByTestId("confirm-rollback-button"));
+    await screen.findByTestId("rollback-upgrade-ack");
+    // refused code only; the data restore ticked and typed since
+    fireEvent.click(screen.getByRole("checkbox", { name: "Restore data too" }));
+    fireEvent.change(screen.getByTestId("rollback-confirm-data-input"), { target: { value: "preview" } });
+    fireEvent.click(screen.getByTestId("rollback-upgrade-ack-checkbox-brick-a"));
+    fireEvent.click(screen.getByTestId("rollback-upgrade-ack-confirm"));
+    await screen.findByTestId("rollback-choice-changed");
+    // nothing sent at the acknowledgement: the dry run runs with it, then the confirm (the normal gate) sends it
+    await waitFor(() => expect(sent.filter((b) => b.dryRun && Array.isArray(b.acknowledgeUpgrades))).toHaveLength(1));
+    expect(sent.filter((b) => !b.dryRun)).toHaveLength(1);
+    await waitFor(() => expect(isDisabled(screen.getByTestId("confirm-rollback-button"))).toBe(false));
+    expect(screen.getByTestId("confirm-rollback-button").textContent).toContain("Roll back and restore data to v1 (r1)");
+    fireEvent.click(screen.getByTestId("confirm-rollback-button"));
+    await waitFor(() => expect(screen.getByTestId("rollback-sheet").getAttribute("data-state")).toBe("rolled-back"));
+    expect(sent.filter((b) => !b.dryRun)).toEqual([
+      { targetDeploymentId: "dep_v1", orgId: "org_1", expectedCurrentDeploymentId: "dep_v2" },
+      {
+        targetDeploymentId: "dep_v1",
+        restoreData: true,
+        confirmDataLoss: "preview",
+        orgId: "org_1",
+        acknowledgeUpgrades: ["brick-a@2"],
+        expectedCurrentDeploymentId: "dep_v2",
+      },
+    ]);
+  });
+
+  it("a refused data restore unticked since is not sent again with the data: the confirm sends the code only", async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      sent.push(body);
+      if (body.dryRun) return json(dryRun());
+      return Array.isArray(body.acknowledgeUpgrades) ? json(rolledBack(body.restoreData === true)) : json(majorRefusal, 422);
+    });
+    render(sheet(newClient()));
+    await screen.findByTestId("rollback-worker-diff-card");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Restore data too" }));
+    fireEvent.change(screen.getByTestId("rollback-confirm-data-input"), { target: { value: "preview" } });
+    fireEvent.click(screen.getByTestId("confirm-rollback-button"));
+    await screen.findByTestId("rollback-upgrade-ack");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Restore data too" }));
+    fireEvent.click(screen.getByTestId("rollback-upgrade-ack-checkbox-brick-a"));
+    fireEvent.click(screen.getByTestId("rollback-upgrade-ack-confirm"));
+    await screen.findByTestId("rollback-choice-changed");
+    await waitFor(() => expect(isDisabled(screen.getByTestId("confirm-rollback-button"))).toBe(false));
+    expect(sent.filter((b) => !b.dryRun)).toHaveLength(1);
+    fireEvent.click(screen.getByTestId("confirm-rollback-button"));
+    await waitFor(() => expect(screen.getByTestId("rollback-sheet").getAttribute("data-state")).toBe("rolled-back"));
+    expect(screen.getByTestId("rollback-success-data").textContent).toBe("Code only: the data was kept.");
+    expect(sent.filter((b) => !b.dryRun)).toEqual([
+      { targetDeploymentId: "dep_v1", restoreData: true, confirmDataLoss: "preview", orgId: "org_1", expectedCurrentDeploymentId: "dep_v2" },
+      { targetDeploymentId: "dep_v1", orgId: "org_1", acknowledgeUpgrades: ["brick-a@2"], expectedCurrentDeploymentId: "dep_v2" },
+    ]);
+  });
+
+  it("shows what the dry run found live, and runs the dry run again when another deploy went live since (409)", async () => {
+    let dryRuns = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      if (body.dryRun) {
+        dryRuns += 1;
+        return json(dryRuns === 1 ? dryRun() : { ...dryRun(), rollbackFromDeploymentId: "dep_v9", currentRevision: 3 });
+      }
+      return json({ ok: false, error: { code: "ROLLBACK_LIVE_CHANGED", message: "newer deploy", currentDeploymentId: "dep_v9" } }, 409);
+    });
+    render(sheet(newClient()));
+    await screen.findByTestId("rollback-worker-diff-card");
+    expect(screen.getByTestId("rollback-current-summary").textContent).toBe(`v2 · r2 (${CURRENT.buildHash.slice(0, 10)})`);
+    fireEvent.click(screen.getByTestId("confirm-rollback-button"));
+    await waitFor(() => expect(screen.getByTestId("rollback-sheet").getAttribute("data-state")).toBe("failed"));
+    expect(screen.getByTestId("rollback-progress").textContent).toContain("Another deploy went live since this rollback's dry run.");
+    await waitFor(() => expect(dryRuns).toBe(2));
+    // the deploy live now is the dry run's answer, not the page's history
+    await waitFor(() => expect(screen.getByTestId("rollback-current-summary").textContent).toBe("dep_v9 · r3"));
+  });
+
+  it("a rollback whose code went back but whose data restore failed or is unknown says so, and refreshes what is live", async () => {
+    let answer: Record<string, unknown> = {
+      ok: false,
+      error: { code: "DATA_RESTORE_FAILED", message: "x", codeRolledBack: true, dataRestored: false, deployId: "dep_v3" },
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      return body.dryRun ? json(dryRun()) : json(answer, 502);
+    });
+    const updated = vi.fn();
+    window.addEventListener("studio:environments-updated", updated);
+    try {
+      render(sheet(newClient()));
+      await screen.findByTestId("rollback-worker-diff-card");
+      fireEvent.click(screen.getByRole("checkbox", { name: "Restore data too" }));
+      fireEvent.change(screen.getByTestId("rollback-confirm-data-input"), { target: { value: "preview" } });
+      fireEvent.click(screen.getByTestId("confirm-rollback-button"));
+      await waitFor(() => expect(screen.getByTestId("rollback-sheet").getAttribute("data-state")).toBe("failed"));
+      expect(screen.getByTestId("rollback-progress").textContent).toContain("Rolled back to r1; the data was not restored.");
+      expect(updated).toHaveBeenCalledTimes(1);
+      cleanup();
+
+      answer = { ok: false, error: { code: "DATA_RESTORE_STATE_UNKNOWN", message: "x", codeRolledBack: true, dataRestored: "unknown", deployId: "dep_v3" } };
+      render(sheet(newClient()));
+      await screen.findByTestId("rollback-worker-diff-card");
+      fireEvent.click(screen.getByRole("checkbox", { name: "Restore data too" }));
+      fireEvent.change(screen.getByTestId("rollback-confirm-data-input"), { target: { value: "preview" } });
+      fireEvent.click(screen.getByTestId("confirm-rollback-button"));
+      await waitFor(() => expect(screen.getByTestId("rollback-sheet").getAttribute("data-state")).toBe("failed"));
+      expect(screen.getByTestId("rollback-progress").textContent).toContain("Rolled back to r1; whether the data was restored is unknown.");
+      expect(screen.getByTestId("rollback-progress").textContent).toContain("Run the rollback's dry run again");
+      expect(updated).toHaveBeenCalledTimes(2);
+    } finally {
+      window.removeEventListener("studio:environments-updated", updated);
+    }
+  });
+});
+
 describe("rollbackBlockedReason", () => {
   const base = {
     roleReason: null,
@@ -318,6 +491,7 @@ describe("rollbackBlockedReason", () => {
   it("says why in the order a person fixes things, and nothing when the rollback can run", () => {
     expect(rollbackBlockedReason(base)).toBeNull();
     expect(rollbackBlockedReason({ ...base, roleReason: "Only owners can roll back" })).toBe("Only owners can roll back");
+    expect(rollbackBlockedReason({ ...base, otherRunning: true })).toBe("Another rollback of this environment is running");
     expect(rollbackBlockedReason({ ...base, review: review({ rollbackAllowed: false }) })).toMatch(/needs database changes/);
     expect(rollbackBlockedReason({ ...base, pendingMajors: 1 })).toBe("Acknowledge the major upgrades above first");
     expect(rollbackBlockedReason({ ...base, review: review({ codeOnlyAllowed: false }) })).toMatch(/Tick Restore data too/);

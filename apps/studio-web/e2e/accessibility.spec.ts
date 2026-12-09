@@ -406,7 +406,7 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     // the disabled confirm says why, and is described by it
     const confirm = modal.getByTestId("confirm-rollback-button");
     await expect(confirm).toBeDisabled();
-    await expect(confirm).toHaveAccessibleDescription(/Type preview to confirm\./);
+    await expect(confirm).toHaveAccessibleDescription("Type preview to confirm.");
     await page.keyboard.type("preview");
     await expect(confirm).toBeEnabled();
     // the reason line now says what the confirm does

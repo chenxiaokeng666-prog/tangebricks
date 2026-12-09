@@ -1,6 +1,6 @@
 // Story 11.5's Verify: the rollback sheet on the Deploys page. A new project deployed to Preview twice (the fake deploy
 // client of the e2e backend) rolls Preview back to the earlier deploy from the history table: the dry run shows before
-// the confirm; "Restore data too" (its restore point added to the dry run's real answer) keeps the confirm disabled
+// the confirm; "Restore data too" (the second deploy runs a migration, so the backend records a real restore point) keeps the confirm disabled
 // until the environment's name is typed; a code-only rollback runs and the Preview card's revision changes. A viewer
 // can't open the sheet. Axe and the tells check run with the sheet open.
 import AxeBuilder from "@axe-core/playwright";
@@ -51,8 +51,8 @@ async function seedDeployable(project: string) {
   expect(secret.status, JSON.stringify(secret.body)).toBeLessThan(300);
 }
 
-async function deployPreview(project: string) {
-  const res = await e2eOwnerApi(`/api/projects/${project}/environments/preview/deploy`, {});
+async function deployPreview(project: string, body: Record<string, unknown> = {}) {
+  const res = await e2eOwnerApi(`/api/projects/${project}/environments/preview/deploy`, body);
   expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
   return res.body as { deployId: string; revision: number };
 }
@@ -97,7 +97,11 @@ test.describe("Rollback sheet (story 11.5)", () => {
       ],
     });
     expect(more.status, JSON.stringify(more.body)).toBeLessThan(300);
-    const second = await deployPreview(project);
+    // A migration on the database the first deploy made: the backend saves a copy of the data before it runs (the
+    // restore point "Restore data too" offers).
+    const second = await deployPreview(project, {
+      migrations: [{ name: "0002_create_invoices.sql", sql: "CREATE TABLE invoices (id TEXT PRIMARY KEY, amount REAL);" }],
+    });
     expect(second.revision).toBeGreaterThan(first.revision);
 
     // Every rollback request the page sends, to check the dry run comes first and what the rollback asked for.
@@ -106,28 +110,6 @@ test.describe("Rollback sheet (story 11.5)", () => {
       if (request.method() === "POST" && request.url().includes(`/api/projects/${project}/environments/preview/rollback`)) {
         sent.push(JSON.parse(request.postData() ?? "{}") as Record<string, unknown>);
       }
-    });
-
-    // These deploys ran no database change, so the e2e backend keeps no copy of the data to restore. The dry run's real
-    // answer is passed through with a restore point added, so the data restore step shows; the rollback itself (code
-    // only) goes to the backend untouched.
-    await page.route(`**/api/projects/${project}/environments/preview/rollback`, async (route) => {
-      const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
-      if (body.dryRun !== true) return route.continue();
-      const response = await route.fetch();
-      const answer = (await response.json()) as { rollback?: { dataRestore?: Record<string, unknown> } };
-      if (answer.rollback && answer.rollback.dataRestore?.available !== true) {
-        const takenAt = new Date(Date.now() - 30 * 60_000).toISOString();
-        answer.rollback.dataRestore = {
-          available: true,
-          restorePointDeploymentId: first.deployId,
-          takenAt,
-          minutesAgo: 30,
-          ago: "about 30 minutes ago",
-          lossWindow: "Restoring data loses every write made since the saved copy.",
-        };
-      }
-      return route.fulfill({ response, json: answer });
     });
 
     await page.goto(`/p/${project}/deploys`);
@@ -175,7 +157,9 @@ test.describe("Rollback sheet (story 11.5)", () => {
     await expect(sheet.getByTestId("rollback-success-banner")).toContainText(`Rolled back to r${first.revision}.`, { timeout: 30_000 });
     await expect(sheet.getByTestId("rollback-success-banner")).toContainText(`rolled back from ${second.deployId}`);
     await expect(sheet.getByTestId("rollback-success-data")).toHaveText("Code only: the data was kept.");
-    expect(sent.filter((b) => b.dryRun !== true)).toEqual([{ targetDeploymentId: first.deployId, orgId: expect.any(String) }]);
+    expect(sent.filter((b) => b.dryRun !== true)).toEqual([
+      { targetDeploymentId: first.deployId, orgId: expect.any(String), expectedCurrentDeploymentId: second.deployId },
+    ]);
     await sheet.getByTestId("cancel-rollback-button").click();
     await expect(sheet).toHaveCount(0);
 

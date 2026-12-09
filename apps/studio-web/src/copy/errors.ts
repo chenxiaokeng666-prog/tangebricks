@@ -181,7 +181,14 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   NO_RESTORE_POINT: { sentence: "There's no saved copy of the data from that deploy.", fix: "Roll back the code only." },
   RESTORE_POINT_EXPIRED: { sentence: "The saved copy of the data from that deploy has expired.", fix: "Roll back the code only." },
   DATA_RESTORE_FAILED: { sentence: "The data couldn't be restored.", fix: "The code rollback stands; try restoring the data again." },
-  DATA_RESTORE_STATE_UNKNOWN: { sentence: "Studio can't tell whether the data was restored.", fix: "Check the data in Data before trying again." },
+  DATA_RESTORE_STATE_UNKNOWN: {
+    sentence: "The code was rolled back, but Studio can't tell whether the data was restored.",
+    fix: "Run the rollback's dry run again: it reads the database back. Check the data in Data before trying again.",
+  },
+  ROLLBACK_LIVE_CHANGED: {
+    sentence: "Another deploy went live since this rollback's dry run.",
+    fix: "Run the dry run again to see what the rollback undoes now.",
+  },
   NO_TARGET: { sentence: "There's nothing to roll back to.", fix: "Deploy at least twice before rolling back." },
   COPY_SAMPLE_DATA_REMOVED: { sentence: "Copying sample data is no longer offered.", fix: "Move the app without it." },
 

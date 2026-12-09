@@ -88,6 +88,10 @@ export function useLatestRollback(
 
 export interface RollbackRequest {
   targetDeployId: string;
+  /** The target as people know it ("v1 (r1)"), so a sheet opened on another target can name the one running. */
+  targetLabel?: string;
+  /** The deploy the dry run showed as live: a newer one live now is refused (409 ROLLBACK_LIVE_CHANGED). */
+  expectedCurrentDeploymentId?: string | null;
   /** The typed environment name: sent as the data-loss confirmation, and asks for the data restore. */
   restoreDataConfirmation?: string;
   acknowledgeUpgrades?: readonly string[];
@@ -108,15 +112,23 @@ export function useRollbackEnvironment(projectId: string | null, envName: Rollba
           ...(request.restoreDataConfirmation !== undefined ? { restoreData: true, confirmDataLoss: request.restoreDataConfirmation } : {}),
           ...(orgId ? { orgId } : {}),
           ...(request.acknowledgeUpgrades && request.acknowledgeUpgrades.length > 0 ? { acknowledgeUpgrades: [...request.acknowledgeUpgrades] } : {}),
+          ...(request.expectedCurrentDeploymentId !== undefined ? { expectedCurrentDeploymentId: request.expectedCurrentDeploymentId } : {}),
         });
       } catch (error) {
         throw asStudioError(error, "The rollback request didn't reach Studio");
       }
     },
     onSuccess: (result) => {
-      if (!result.ok) return;
+      if (!projectId) return;
+      // Another deploy went live since the dry run: the dry runs of this environment are stale and load again.
+      if (!result.ok && result.error.code === "ROLLBACK_LIVE_CHANGED") {
+        void client.invalidateQueries({ queryKey: ["p", projectId, "rollback-dry-run", envName] });
+        return;
+      }
+      // A rollback, or one whose code went back while its data restore failed or is unknown: what is live changed.
+      if (!result.ok && result.error.codeRolledBack !== true) return;
       window.dispatchEvent(new CustomEvent(ENVIRONMENTS_UPDATED_EVENT));
-      if (projectId) void client.invalidateQueries({ queryKey: deploymentsKey(projectId) });
+      void client.invalidateQueries({ queryKey: deploymentsKey(projectId) });
     },
   });
 }
