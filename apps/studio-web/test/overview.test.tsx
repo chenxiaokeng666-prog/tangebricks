@@ -987,21 +987,11 @@ describe("Story 8.9: an empty project's Overview", () => {
         .map((li) => li.textContent),
     ).toEqual(["multi-workspace", "Sign-in", "credit-wallet"]);
     expect(screen.queryByTestId("overview-status")).toBeNull();
-    // Review fix 3: Connect your coding agent opens the connection setup, with this project's values; never a no-op.
+    // Story 11.14: Connect your coding agent opens the Agents page's Connect an agent sheet (`connect=1`), the one way
+    // to connect; never a no-op.
     fireEvent.click(screen.getByRole("button", { name: "Connect your coding agent" }));
-    const dialog = await screen.findByRole("dialog", { name: "Connect your coding agent" });
-    const setup = within(dialog).getByTestId("connect-agent-setup");
-    expect(setup.textContent).toContain("POST /api/orgs/org_1/mcp-tokens");
-    expect(setup.textContent).toContain('"projectId": "acme"');
-    expect(within(dialog).getByRole("region", { name: "Claude Code command" }).textContent).toMatch(
-      /^claude mcp add --transport http tangebricks http:\/\/[^ ]+\/mcp --header "Authorization: Bearer \$STUDIO_MCP_TOKEN"$/,
-    );
-    expect(within(dialog).getByRole("region", { name: "MCP client config" }).textContent).toContain("Bearer ${STUDIO_MCP_TOKEN}");
-    expect(setup.textContent).not.toMatch(/px_mcp_/);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(router.state.location.pathname).toBe("/p/acme/overview");
-    expect(state()).toBe("picker");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/p/acme/agents"));
+    expect(router.state.location.search).toMatchObject({ connect: "1" });
   });
 
   it("Start empty shows the empty Overview that leads to Bricks, and the choice lasts the session", async () => {

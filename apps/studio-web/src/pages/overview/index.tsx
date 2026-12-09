@@ -276,7 +276,6 @@ export function OverviewPage({ project }: { project: string }) {
       <TemplatePicker
         project={project}
         search={search}
-        orgId={orgId}
         titleRef={titleRef}
         onStartEmpty={() => {
           rememberStartEmpty(project);

@@ -124,6 +124,8 @@ export interface StudioView {
   monitorTab: MonitorTab;
   /** Agents page (story 11.13): which agents show (`show=revoked`, the active ones when omitted). */
   agentsShow: AgentsShow;
+  /** Story 11.14: the Connect an agent sheet is open (`connect=1`). Never remembered by the sidebar. */
+  agentsConnect: boolean;
   /**
    * Monitor's Runs tab (story 11.7): its filters (`status`, `workflow`, `trigger`, `since`; all runs when ""). Written
    * only on the Runs tab. Kept apart from the Workflows drawer's `runs*` filters, which filter one workflow's runs.
@@ -164,6 +166,7 @@ export const DEFAULT_VIEW: StudioView = {
   monitorWindow: "24h",
   monitorTab: "runs",
   agentsShow: "active",
+  agentsConnect: false,
   monitorRunsStatus: "",
   monitorRunsWorkflow: "",
   monitorRunsTrigger: "",
@@ -231,6 +234,8 @@ export const monitorSearchSchema = z.object({
 export const agentsSearchSchema = z.object({
   ...commonSearch,
   show: choice(AGENTS_SHOWS, "active"),
+  // Story 11.14: the Connect an agent sheet (Overview's and the empty Inbox's connect actions open it).
+  connect: choice(["1"]),
 });
 
 /** Story 8.8: the Overview has no view of its own to keep (the backend health panel left it for Monitor). */
@@ -632,6 +637,7 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
     view.brickPanel = search.panel === "about" || search.panel === "upgrades" ? search.panel : "settings";
   } else if (nav === "agents") {
     view.agentsShow = search.show === "revoked" ? "revoked" : "active";
+    view.agentsConnect = search.connect === "1";
   } else if (nav === "monitor") {
     view.monitorWindow = search.window === "7d" ? "7d" : "24h";
     view.monitorTab = search.tab === "logs" || search.tab === "failing" ? search.tab : "runs";
@@ -760,6 +766,7 @@ export function hrefForState(state: StudioNavigationState): string | null {
       put("deploy", selection?.kind === "revision" ? null : state.view.historyDeploy);
     } else if (nav === "agents") {
       put("show", state.view.agentsShow === "revoked" ? "revoked" : null);
+      put("connect", state.view.agentsConnect ? "1" : null);
     } else if (nav === "monitor") {
       put("window", state.view.monitorWindow !== "24h" ? state.view.monitorWindow : null);
       put("tab", state.view.monitorTab !== "runs" ? state.view.monitorTab : null);

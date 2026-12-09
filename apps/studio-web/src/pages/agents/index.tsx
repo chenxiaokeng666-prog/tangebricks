@@ -5,7 +5,7 @@ import type { AgentScope, AgentTokenSummary } from "../../api.ts";
 import { AGENTS_COPY } from "../../copy/agents.ts";
 import { describeError } from "../../copy/errors.ts";
 import { useAgents, useRevokeAgent, useUpdateAgentScopes } from "../../data/agents.ts";
-import { activeRoleOf, useCan } from "../../data/permissions.ts";
+import { activeRoleOf, can, useCan } from "../../data/permissions.ts";
 import { AGENTS_SHOWS } from "../../navigation.ts";
 import { useStudioStore } from "../../store.ts";
 import type { StudioOrgRole } from "../../types.ts";
@@ -21,13 +21,15 @@ import { PageHeader } from "../../ui/page-header.tsx";
 import { Loading, Skeleton } from "../../ui/skeleton.tsx";
 import { toast } from "../../ui/toast.tsx";
 import { agentView, agentsShown, nextScopes } from "./agents-face.ts";
+import { grantableScopes } from "./connect-commands.ts";
+import { ConnectAgentSheet } from "./connect-sheet.tsx";
 
 // Story 11.13 (EXPERIENCE.md Agents; AD-2, AD-7, AD-10, AD-13; epic R11, R17, R18): the Agents page. The coding agents
 // connected to this project (the org's MCP tokens bound to it), each with its tile, name, project, the member it acts
 // for, last seen, and its scopes as plain switches. A switch asks first, naming the effect, then saves through the
 // mcp-tokens API; Revoke asks in a dialog naming the agent. `show=revoked` lists the revoked ones. Only owners and admins
 // manage agents (`can('manage_agents')`, which the API also enforces): anyone else sees why, and no list loads.
-// "Connect an agent" opens in story 11.14; until then it says so.
+// "Connect an agent" (story 11.14) opens the connect sheet (`connect=1`, so Overview and the empty Inbox open it too).
 
 type ViewState = "loading" | "error" | "ready" | "empty" | "read-only";
 
@@ -45,6 +47,7 @@ export function AgentsPage() {
   const projectId = useStudioStore((s) => s.activeProjectId);
   const orgId = useStudioStore((s) => s.activeOrgId);
   const show = useStudioStore((s) => s.view.agentsShow);
+  const connecting = useStudioStore((s) => s.view.agentsConnect);
   const setView = useStudioStore((s) => s.setView);
   const role = useStudioStore((s) => activeRoleOf(s));
   const viewerRole: StudioOrgRole | null = role === "owner" || role === "admin" || role === "builder" || role === "viewer" ? role : null;
@@ -100,8 +103,18 @@ export function AgentsPage() {
     });
   };
 
+  // Story 11.14: the sheet is in the URL (`connect=1`); closing it replaces the entry, so Back doesn't reopen it.
+  const openConnect = () => {
+    if (!manage.allowed) return;
+    setView({ agentsConnect: true });
+  };
+  const closeConnect = () => setView({ agentsConnect: false }, { replace: true });
   const connect = (
-    <Button icon={PlugsConnectedIcon} data-testid="agents-connect" disabled disabledReason={manage.allowed ? AGENTS_COPY.connectLater : (manage.reason ?? "")}>
+    <Button
+      icon={PlugsConnectedIcon}
+      data-testid="agents-connect"
+      {...(manage.allowed ? { onClick: openConnect } : { disabled: true, disabledReason: manage.reason ?? "" })}
+    >
       {AGENTS_COPY.connect}
     </Button>
   );
@@ -166,7 +179,7 @@ export function AgentsPage() {
             <EmptyState
               title={AGENTS_COPY.emptyTitle}
               body={AGENTS_COPY.emptyBody}
-              action={{ label: AGENTS_COPY.connect, icon: PlugsConnectedIcon, onClick: () => undefined, disabledReason: AGENTS_COPY.connectLater }}
+              action={{ label: AGENTS_COPY.connect, icon: PlugsConnectedIcon, onClick: openConnect }}
             />
           )}
         </div>
@@ -222,6 +235,17 @@ export function AgentsPage() {
       <PageHeader title={AGENTS_COPY.title} description={AGENTS_COPY.description} actions={connect} />
       {filter}
       {body}
+      {connecting && manage.allowed && orgId && projectId ? (
+        <ConnectAgentSheet
+          orgId={orgId}
+          projectId={projectId}
+          grantable={grantableScopes(viewerRole)}
+          agents={agents.data}
+          allowed={() => can("manage_agents", activeRoleOf(useStudioStore.getState())).allowed}
+          onIssued={() => void agents.refetch()}
+          onClose={closeConnect}
+        />
+      ) : null}
       {confirm ? (
         <ConfirmDialog
           {...confirm}
