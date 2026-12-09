@@ -254,6 +254,11 @@
       "runTimestamp": "2026-12-04T02:42:04.882Z",
       "status": "recorded"
     },
+    "evidence/deployed/studio-bricks-data-result.json": {
+      "sha256": "c1b07a096e442b5d9c21e9376ed681b74d423fdd273f5b7760fa9361903129a2",
+      "runTimestamp": "2026-12-09T03:34:59.991Z",
+      "status": "recorded"
+    },
     "evidence/deployed/studio-bricks-tracer-result.json": {
       "sha256": "b87816a239d8276573e41b525809e7653c2cc6790033bc6ee4ca46cf2e56ddff",
       "runTimestamp": "2026-12-08T04:33:33.286Z",
