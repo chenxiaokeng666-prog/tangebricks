@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_VIEW, hrefForState, monitorSearchSchema, registerStudioNavigator, viewFromSearch } from "../src/navigation.ts";
+import { DEFAULT_VIEW, correctMonitorSearch, hrefForState, monitorSearchSchema, registerStudioNavigator, viewFromSearch } from "../src/navigation.ts";
 import type { StudioView } from "../src/navigation.ts";
 import { MonitorPage } from "../src/pages/monitor/index.tsx";
 import { OPEN_DEPLOY_EVENT } from "../src/shell/open-deploy.ts";
@@ -57,6 +57,7 @@ const summary = (window: "24h" | "7d", requests: number, source: "d1-sovereign" 
 type Answer = { status: number; body: unknown };
 let answers: Record<string, Answer> = {};
 let requested: string[] = [];
+let runQueries: Array<Record<string, string>> = [];
 const fetchBefore = globalThis.fetch;
 
 function answer(path: string, body: unknown, status = 200) {
@@ -86,6 +87,18 @@ function signIn(role: "owner" | "viewer", view: Partial<StudioView> = {}) {
     currentRevision: 9,
     activeNav: "monitor",
     view: { ...DEFAULT_VIEW, ...view },
+    projectState: {
+      schemaVersion: 2,
+      project: "acme-saas",
+      identity: "stub",
+      bricks: [],
+      entities: [],
+      secretRefs: [],
+      workflows: [
+        { id: "wf-billing", name: "Billing", nodes: [], edges: [] },
+        { id: "wf-email", name: "Welcome email", nodes: [], edges: [] },
+      ],
+    } as never,
   });
 }
 
@@ -102,6 +115,7 @@ async function renderPage() {
   const router = createRouter({ routeTree: rootRoute, history: createMemoryHistory({ initialEntries: ["/p/acme-saas/monitor"] }) });
   render(<RouterProvider router={router as never} />);
   await screen.findByTestId("view-monitor");
+  return router;
 }
 
 let navigations: string[] = [];
@@ -110,6 +124,7 @@ let unregister: () => void = () => {};
 beforeEach(() => {
   defaultAnswers();
   requested = [];
+  runQueries = [];
   navigations = [];
   unregister = registerStudioNavigator((href) => navigations.push(href));
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -117,6 +132,7 @@ beforeEach(() => {
     url.searchParams.delete("orgId");
     const key = url.pathname.endsWith("/health") ? `${url.pathname}?${url.searchParams.toString()}` : url.pathname;
     requested.push(key);
+    if (url.pathname.endsWith("/runs")) runQueries.push(Object.fromEntries(url.searchParams));
     // AD-7: the health read passes react-query's abort signal.
     if (url.pathname.endsWith("/health")) expect(init?.signal).toBeInstanceOf(AbortSignal);
     const hit = answers[key];
@@ -282,5 +298,188 @@ describe("Monitor page (story 11.6)", () => {
     const url = new URL(href, "http://studio.test");
     expect(url.pathname).toBe("/p/acme-saas/workflows");
     expect(Object.fromEntries(url.searchParams)).toEqual({ env: "production", drawer: "logs" });
+  });
+});
+
+const run = (runId: string, workflowId: string, status: "failed" | "succeeded", minutesAgo: number) => ({
+  runId,
+  workflowId,
+  revision: 3,
+  triggerType: "webhook",
+  workspaceId: "ws_default",
+  status,
+  durationMs: 1200,
+  retries: 0,
+  startedAt: iso(minutesAgo),
+});
+
+describe("Monitor Runs and Failing tabs (story 11.7)", () => {
+  it("keeps the Runs filters in the URL only on the Runs tab, and drops them on another", () => {
+    expect(monitorSearchSchema.parse({ status: "failed", workflow: "wf-billing", trigger: "webhook", since: "24h", extra: "x" })).toEqual({
+      status: "failed",
+      workflow: "wf-billing",
+      trigger: "webhook",
+      since: "24h",
+    });
+    const onRuns = viewFromSearch("monitor", { status: "failed", workflow: "wf-billing", since: "7d" }, DEFAULT_VIEW);
+    expect(onRuns).toMatchObject({ monitorRunsStatus: "failed", monitorRunsWorkflow: "wf-billing", monitorRunsSince: "7d" });
+    const onFailing = viewFromSearch("monitor", { tab: "failing", status: "failed", workflow: "wf-billing" }, DEFAULT_VIEW);
+    expect(onFailing).toMatchObject({ monitorRunsStatus: "", monitorRunsWorkflow: "" });
+    const state = {
+      activeOrgId: "org_1",
+      orgs: [],
+      activeProjectId: "acme-saas",
+      activeNav: "monitor" as const,
+      selection: null,
+      activeWorkflowId: null,
+      runHistoryDrawerOpen: false,
+      activeProposalId: null,
+      requestedProposalId: null,
+    };
+    expect(hrefForState({ ...state, view: onRuns })).toBe("/p/acme-saas/monitor?status=failed&workflow=wf-billing&since=7d");
+    expect(hrefForState({ ...state, view: { ...onRuns, monitorTab: "failing" } })).toBe("/p/acme-saas/monitor?tab=failing");
+  });
+
+  it("corrects a filter on another tab with a replace", () => {
+    const correct = (search: Record<string, unknown>) => {
+      try {
+        correctMonitorSearch({ location: { pathname: "/p/acme-saas/monitor", search } });
+        return null;
+      } catch (thrown) {
+        return (thrown as { options?: { href?: string } }).options?.href ?? (thrown as { href?: string }).href ?? "redirect";
+      }
+    };
+    expect(correct({ tab: "logs", status: "failed", workflow: "wf-billing" })).toBe("/p/acme-saas/monitor?tab=logs");
+    expect(correct({ status: "failed", workflow: "wf-billing" })).toBeNull();
+  });
+
+  it("lists the environment's runs in a table, filters through the URL, and links each run to its replay", async () => {
+    answer("/api/projects/acme-saas/runs", {
+      project: "acme-saas",
+      env: "preview",
+      runs: [run("run_1", "wf-billing", "failed", 5), run("run_2", "wf-email", "succeeded", 90)],
+      nextCursor: null,
+      hasMore: false,
+    });
+    signIn("owner");
+    await renderPage();
+    await waitFor(() => expect(screen.getByTestId("monitor-runs").getAttribute("data-state")).toBe("ready"));
+    const table = within(screen.getByTestId("monitor-runs"));
+    const rows = table.getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.textContent).toContain("Failed");
+    expect(rows[0]!.textContent).toContain("Billing");
+    expect(rows[0]!.textContent).toContain("Webhook");
+    expect(rows[0]!.textContent).toContain("5 min ago");
+    expect(rows[1]!.textContent).toContain("Welcome email");
+    expect(screen.getByTestId("monitor-run-link-run_1").getAttribute("href")).toBe("/p/acme-saas/workflows/wf-billing?run=run_1");
+    // every workflow's runs, unfiltered
+    expect(runQueries[0]).toEqual({ env: "preview" });
+
+    useStudioStore.getState().setView({ monitorRunsStatus: "failed", monitorRunsWorkflow: "wf-billing" }, { replace: true });
+    expect(navigations.at(-1)).toBe("/p/acme-saas/monitor?status=failed&workflow=wf-billing");
+    await waitFor(() => expect(runQueries.at(-1)).toEqual({ env: "preview", workflowId: "wf-billing", status: "failed" }));
+  });
+
+  it("carries production onto the replay link", async () => {
+    answer("/api/projects/acme-saas/runs", {
+      project: "acme-saas",
+      env: "production",
+      runs: [run("run_p", "wf-billing", "failed", 5)],
+      nextCursor: null,
+      hasMore: false,
+    });
+    signIn("owner", { environment: "production" });
+    await renderPage();
+    await waitFor(() => expect(screen.getByTestId("monitor-run-link-run_p")).toBeDefined());
+    expect(screen.getByTestId("monitor-run-link-run_p").getAttribute("href")).toBe("/p/acme-saas/workflows/wf-billing?env=production&run=run_p");
+    expect(runQueries[0]).toEqual({ env: "production" });
+  });
+
+  it("teaches what Runs shows when there are none, and offers Show all runs when a filter hides them", async () => {
+    answer("/api/projects/acme-saas/runs", { project: "acme-saas", env: "preview", runs: [], nextCursor: null, hasMore: false });
+    signIn("owner", { monitorRunsStatus: "failed" });
+    await renderPage();
+    await waitFor(() => expect(screen.getByTestId("monitor-runs").getAttribute("data-state")).toBe("empty"));
+    fireEvent.click(within(screen.getByTestId("monitor-runs")).getByRole("button", { name: "Show all runs" }));
+    expect(navigations.at(-1)).toBe("/p/acme-saas/monitor");
+  });
+
+  it("lists the failing workflows with their counts and the failed runs, each linking to Runs filtered to the workflow", async () => {
+    const failing = summary("24h", 200, "cloudflare-graphql+d1");
+    failing.workflows.topFailingWorkflows = [{ workflowId: "wf-billing", failedCount: 2, lastFailedRunId: "run_1" }] as never;
+    answer("/api/projects/acme-saas/environments/preview/health?window=24h", failing);
+    answer("/api/projects/acme-saas/runs", {
+      project: "acme-saas",
+      env: "preview",
+      runs: [run("run_1", "wf-billing", "failed", 5), run("run_0", "wf-billing", "failed", 50)],
+      nextCursor: null,
+      hasMore: false,
+    });
+    signIn("owner", { monitorTab: "failing" });
+    await renderPage();
+    const workflowsTable = await screen.findByTestId("monitor-failing-workflows");
+    await waitFor(() => expect(within(workflowsTable).getAllByRole("row")).toHaveLength(2));
+    const row = within(workflowsTable).getAllByRole("row")[1]!;
+    expect(row.textContent).toContain("Billing");
+    expect(row.textContent).toContain("2");
+    expect(screen.getByTestId("monitor-failing-workflow-wf-billing").getAttribute("href")).toBe(
+      "/p/acme-saas/monitor?status=failed&workflow=wf-billing&since=24h",
+    );
+    // the failed runs over the window
+    await waitFor(() => expect(runQueries.some((q) => q.status === "failed" && typeof q.from === "string" && q.workflowId === undefined)).toBe(true));
+    const runsTable = screen.getByTestId("monitor-failing-runs");
+    await waitFor(() => expect(within(runsTable).getAllByRole("row")).toHaveLength(3));
+  });
+
+  it("says why the runs didn't load, with Retry, and opens a run's replay from its row", async () => {
+    answer("/api/projects/acme-saas/runs", { error: { code: "INTERNAL", message: "x" } }, 500);
+    signIn("owner");
+    const router = await renderPage();
+    await waitFor(() => expect(screen.getByTestId("monitor-runs").getAttribute("data-state")).toBe("error"));
+    expect(within(screen.getByTestId("monitor-runs")).getByRole("button", { name: "Try again" })).toBeDefined();
+
+    answer("/api/projects/acme-saas/runs", {
+      project: "acme-saas",
+      env: "preview",
+      runs: [run("run_9", "wf-email", "succeeded", 3)],
+      nextCursor: null,
+      hasMore: false,
+    });
+    fireEvent.click(within(screen.getByTestId("monitor-runs")).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByTestId("monitor-runs").getAttribute("data-state")).toBe("ready"));
+    fireEvent.click(within(screen.getByTestId("monitor-runs")).getAllByRole("row")[1]!.querySelector("td")!);
+    await waitFor(() => expect(router.state.location.href).toBe("/p/acme-saas/workflows/wf-email?run=run_9"));
+  });
+
+  it("says why the failing workflows didn't load, and still lists the failed runs", async () => {
+    answer("/api/projects/acme-saas/environments/preview/health?window=24h", { error: { code: "INTERNAL", message: "x" } }, 500);
+    answer("/api/projects/acme-saas/runs", {
+      project: "acme-saas",
+      env: "preview",
+      runs: [run("run_1", "wf-billing", "failed", 5)],
+      nextCursor: null,
+      hasMore: false,
+    });
+    signIn("owner", { monitorTab: "failing" });
+    await renderPage();
+    const workflowsSection = await screen.findByTestId("monitor-failing-workflows");
+    await waitFor(() => expect(within(workflowsSection).getByRole("button", { name: "Try again" })).toBeDefined());
+    expect(screen.queryByTestId("monitor-failing-no-health")).toBeNull();
+    await waitFor(() => expect(within(screen.getByTestId("monitor-failing-runs")).getAllByRole("row")).toHaveLength(2));
+  });
+
+  it("says where failing workflows come from when the environment runs nothing", async () => {
+    answer("/api/projects/acme-saas/runs", { project: "acme-saas", env: "production", runs: [], nextCursor: null, hasMore: false });
+    signIn("owner", { environment: "production", monitorTab: "failing" });
+    await renderPage();
+    expect((await screen.findByTestId("monitor-failing-no-health")).textContent).toContain("deployed environment's health");
+  });
+
+  it("says runs cover Preview and Production on the sandbox", async () => {
+    signIn("owner", { environment: "sandbox" });
+    await renderPage();
+    expect(screen.getByTestId("monitor-tab-panel-runs").textContent).toContain("Runs are listed for Preview and Production.");
+    expect(requested.some((r) => r.endsWith("/runs"))).toBe(false);
   });
 });

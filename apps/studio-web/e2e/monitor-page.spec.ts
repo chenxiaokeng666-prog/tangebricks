@@ -8,7 +8,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { holdAcmeCloudflareTokens, releaseAcmeCloudflareTokens } from "./acme-cloudflare-tokens.ts";
-import { e2eOwnerApi } from "./project-token.ts";
+import { e2eDeployPreviewSandbox, e2eOwnerApi } from "./project-token.ts";
 import { currentProject, newProject } from "./shell-helpers.ts";
 import { measureTells } from "./tells.ts";
 
@@ -204,5 +204,112 @@ test.describe("Monitor page (story 11.6)", () => {
     await expect(page.getByTestId("view-monitor")).toHaveAttribute("data-window", "24h", { timeout: 15_000 });
     await expect.poll(() => new URL(page.url()).search).toBe("");
     await expect(page.getByTestId("view-monitor")).toHaveAttribute("data-tab", "runs");
+  });
+
+  // Story 11.7: the Runs and Failing tabs over real runs. Two workflows (a webhook into a core.math divide, which fails
+  // on b = 0) run for real on the deployed Preview: Billing fails twice and succeeds once, Welcome email fails once and
+  // succeeds once. Runs filters to Billing's failed runs (the URL holds both filters), a run opens on its replay, and
+  // Failing shows Billing with its 2 failed runs and follows it back to the filtered Runs tab. Axe runs on both tabs.
+  test("filters Runs in the URL, opens a run's replay, and follows a failing workflow to its failed runs", async ({ page }) => {
+    test.setTimeout(240_000);
+    await signIn(page, "alice@example.com", "password12345");
+    await newProject(page);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
+    const project = await currentProject(page);
+
+    await seedDeployable(project);
+    const workflow = (id: string, name: string) => ({
+      opId: `m-${id}`,
+      type: "add_workflow",
+      workflow: {
+        id,
+        name,
+        trigger: "core.webhook",
+        nodes: [
+          { id: "step_trigger", type: "core.webhook", label: "Webhook Trigger", data: { method: "post" } },
+          { id: "step_divide", type: "core.math", label: "Split Amount", data: { operation: "div" } },
+        ],
+        edges: [{ id: "e1", source: "step_trigger", sourceHandle: "out", target: "step_divide", targetHandle: "in" }],
+      },
+    });
+    const added = await e2eOwnerApi(`/api/projects/${project}/ops`, {
+      summary: "Two workflows",
+      ops: [workflow("wf_mon_billing", "Billing"), workflow("wf_mon_email", "Welcome email")],
+    });
+    expect(added.status, JSON.stringify(added.body)).toBeLessThan(300);
+
+    const orgs = (await e2eOwnerApi("/api/orgs", undefined, "GET")).body as { orgs?: Array<{ id: string; slug?: string }> };
+    const acme = orgs.orgs?.find((o) => o.slug === "acme") ?? orgs.orgs?.[0];
+    await holdAcmeCloudflareTokens();
+    const saved = await e2eOwnerApi(`/api/orgs/${acme!.id}/cloudflare-tokens/verify-and-save`, {
+      token: "cf_scoped_valid_token_e2e_story117_5823",
+      accountName: "E2E Story 11.7 Account",
+      projectId: project,
+    });
+    expect(saved.status, JSON.stringify(saved.body)).toBeLessThan(300);
+    const deployed = await e2eOwnerApi(`/api/projects/${project}/environments/preview/deploy`, {});
+    expect(deployed.status, JSON.stringify(deployed.body)).toBeLessThan(300);
+    // A real run writes to the project's preview data store (story 11.25).
+    await e2eDeployPreviewSandbox(project);
+
+    const tag = project.replace(/-/g, "_");
+    const runWorkflow = async (workflowId: string, runId: string, fails: boolean) => {
+      const res = await e2eOwnerApi(`/api/projects/${project}/workflows/${workflowId}/runs`, {
+        runId: `run_${tag}_${runId}`,
+        triggerType: "webhook",
+        triggerPayload: { a: 300, b: fails ? 0 : 10 },
+      });
+      expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
+      expect((res.body as { runStatus?: string }).runStatus).toBe(fails ? "failed" : "succeeded");
+    };
+    await runWorkflow("wf_mon_billing", "billing_ok", false);
+    await runWorkflow("wf_mon_billing", "billing_fail_1", true);
+    await runWorkflow("wf_mon_billing", "billing_fail_2", true);
+    await runWorkflow("wf_mon_email", "email_ok", false);
+    await runWorkflow("wf_mon_email", "email_fail", true);
+
+    // Runs: every workflow's runs, then filtered to Billing's failed runs; the URL holds both filters.
+    await page.goto(`/p/${project}/monitor`);
+    const view = page.getByTestId("view-monitor");
+    await expect(view).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
+    const runs = page.getByTestId("monitor-runs");
+    await expect(runs).toHaveAttribute("data-state", "ready");
+    await expect(runs.locator("[data-slot=table-row]")).toHaveCount(5);
+    await checkPage(page);
+
+    await page.getByTestId("monitor-runs-filter-status").getByRole("combobox").click();
+    await page.getByRole("option", { name: "Failed", exact: true }).click();
+    await expect(page).toHaveURL(/[?&]status=failed(&|$)/);
+    await page.getByTestId("monitor-runs-filter-workflow").getByRole("combobox").click();
+    await page.getByRole("option", { name: "Billing", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/p/${project}/monitor\\?status=failed&workflow=wf_mon_billing$`));
+    await expect(runs.locator("[data-slot=table-row]")).toHaveCount(2);
+    await expect(runs).not.toContainText("Welcome email");
+    await expect(runs).not.toContainText("Succeeded");
+    // A reload keeps the filters.
+    await page.reload();
+    await expect(page.getByTestId("monitor-runs").locator("[data-slot=table-row]")).toHaveCount(2);
+
+    // A run opens on its replay on the canvas.
+    const failedRun = `run_${tag}_billing_fail_1`;
+    await page.getByTestId(`monitor-run-link-${failedRun}`).click();
+    // The replay then names the run's failed step itself (story 9.8).
+    await expect(page).toHaveURL(new RegExp(`/p/${project}/workflows/wf_mon_billing\\?(step=step_divide&)?run=${failedRun}$`));
+    await expect(page.getByTestId("run-replay-banner")).toBeVisible({ timeout: 15_000 });
+
+    // Failing: Billing with its 2 failed runs (the most), then Welcome email; following Billing opens Runs filtered to it.
+    await page.goto(`/p/${project}/monitor?tab=failing`);
+    const failingWorkflows = page.getByTestId("monitor-failing-workflows");
+    await expect(failingWorkflows.locator("[data-slot=table-row]")).toHaveCount(2, { timeout: 15_000 });
+    const billing = failingWorkflows.locator("[data-slot=table-row]").first();
+    await expect(billing).toContainText("Billing");
+    await expect(billing).toContainText("2");
+    await expect(page.getByTestId("monitor-failing-runs").locator("[data-slot=table-row]")).toHaveCount(3);
+    await checkPage(page);
+
+    await page.getByTestId("monitor-failing-workflow-wf_mon_billing").click();
+    await expect(page).toHaveURL(new RegExp(`/p/${project}/monitor\\?status=failed&workflow=wf_mon_billing&since=24h$`));
+    await expect(view).toHaveAttribute("data-tab", "runs");
+    await expect(page.getByTestId("monitor-runs").locator("[data-slot=table-row]")).toHaveCount(2);
   });
 });

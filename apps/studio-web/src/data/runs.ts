@@ -11,6 +11,7 @@ import type { RunSinceFilter, RunStatusFilter, RunTriggerFilter } from "../navig
 // invalidates them when it answers.
 
 export interface RunsFilters {
+  /** One workflow's runs, or "" for every workflow's (story 11.7: Monitor's Runs tab). */
   workflowId: string;
   env: "preview" | "production";
   status: "" | RunStatusFilter;
@@ -23,8 +24,8 @@ export function runsKey(projectId: string) {
   return ["p", projectId, "runs"] as const;
 }
 
-/** `['p', projectId, 'runs', workflowId, env, status, trigger, since]`. */
-function workflowRunsKey(projectId: string, filters: RunsFilters) {
+/** `['p', projectId, 'runs', workflowId, env, status, trigger, since]`; workflowId "" is every workflow. */
+function filteredRunsKey(projectId: string, filters: RunsFilters) {
   return [...runsKey(projectId), filters.workflowId, filters.env, filters.status, filters.trigger, filters.since] as const;
 }
 
@@ -46,16 +47,25 @@ export function runsRequest(filters: RunsFilters, now: number = Date.now()): Run
   };
 }
 
-/** The workflow's runs, newest first; idle while there is no project or workflow, or `enabled` is false. */
-export function useWorkflowRuns(projectId: string, filters: RunsFilters, enabled = true) {
+/**
+ * Story 11.7: the runs the filters pick, newest first: one workflow's, or every workflow's when `workflowId` is "" (the
+ * server lists the project's runs then). Idle while there is no project, or `enabled` is false. One key shape with
+ * useWorkflowRuns, so Monitor filtered to a workflow and that workflow's drawer share one cache entry.
+ */
+export function useRuns(projectId: string, filters: RunsFilters, enabled = true) {
   return useQuery({
-    queryKey: workflowRunsKey(projectId, filters),
+    queryKey: filteredRunsKey(projectId, filters),
     // A superseded request (a filter changed, the drawer closed) is aborted.
     queryFn: async ({ signal }): Promise<RunHistoryItem[]> => (await fetchProjectRuns(projectId, runsRequest(filters), signal)).runs ?? [],
-    enabled: enabled && Boolean(projectId) && Boolean(filters.workflowId),
+    enabled: enabled && Boolean(projectId),
     // A filter change keeps the last list on screen until the new one lands.
     placeholderData: keepPreviousData,
   });
+}
+
+/** The workflow's runs, newest first; idle while there is no project or workflow, or `enabled` is false. */
+export function useWorkflowRuns(projectId: string, filters: RunsFilters, enabled = true) {
+  return useRuns(projectId, filters, enabled && Boolean(filters.workflowId));
 }
 
 /** Marks the project's runs stale, so an open drawer loads them again (a rerun answered, a run started or ended). */

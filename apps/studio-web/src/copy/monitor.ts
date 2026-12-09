@@ -71,10 +71,41 @@ export const MONITOR_COPY = {
   sandboxTitle: "Monitor covers Preview and Production.",
   sandboxBody: "The sandbox is a short free trial on Studio's account and keeps no health data. Show Preview to see how it's doing.",
   showPreview: "Show Preview",
-  /** The tabs, until stories 11.7 and 11.8 fill them: where to find the same thing today. */
-  runsSoon: "Workflow runs will list here. Until then, the Workflows page's runs drawer lists them.",
+  /** The Logs tab, until story 11.8 fills it: where the logs show today. */
   logsSoon: "Your app's logs will show here. Until then, the Workflows page's logs drawer shows them.",
-  failingSoon: "Failing workflows will list here. Until then, the Workflow failures card counts them.",
-  openRuns: "Open runs on Workflows",
   openLogs: "Open logs on Workflows",
+  /** The sandbox on the Runs and Failing tabs: the runs API covers Preview and Production. */
+  runsSandbox: "Runs are listed for Preview and Production. Show Preview to see its runs.",
+  /** Story 11.7: the Runs tab. */
+  runs: {
+    // The runs API lists the project's runs whatever the environment, so the table is not named after one.
+    label: "Workflow runs",
+    filters: { status: "Status", workflow: "Workflow", trigger: "Started by", since: "Time" },
+    anyStatus: "All",
+    anyWorkflow: "All workflows",
+    anyTrigger: "All",
+    anyTime: "Last 14 days",
+    columns: { status: "Status", workflow: "Workflow", trigger: "Started by", when: "When", duration: "Duration", run: "Run" },
+    runLabel: (runId: string) => `run ${runId}`,
+    openRun: (runId: string) => `Replay run ${runId}`,
+    emptyTitle: "No runs yet.",
+    emptyBody: "Runs show here once a workflow runs, from a trigger or a test. Open Workflows to test one.",
+    openWorkflows: "Open Workflows",
+    emptyFilteredTitle: "No runs match.",
+    emptyFilteredBody: "Try another status, workflow, trigger or time.",
+    clearFilters: "Show all runs",
+  },
+  /** Story 11.7: the Failing tab. */
+  failing: {
+    workflowsLabel: "Failing workflows",
+    workflowsBody: (window: string) => `The workflows with the most failed runs, ${window.toLowerCase()}.`,
+    runsLabel: "Failed runs",
+    runsBody: (window: string) => `The latest failed runs, ${window.toLowerCase()}, newest first.`,
+    columns: { workflow: "Workflow", failed: "Failed runs", last: "Last failed run", when: "When", trigger: "Started by", run: "Run" },
+    showRuns: (workflow: string) => `Show failed runs of ${workflow}`,
+    nothingTitle: "Nothing is failing.",
+    nothingBody: (window: string) => `No workflow run failed ${window.toLowerCase()}. Runs lists every run.`,
+    showAllRuns: "Show all runs",
+    noHealth: "Failing workflows come from a deployed environment's health. They show here once this environment is deployed.",
+  },
 } as const;
