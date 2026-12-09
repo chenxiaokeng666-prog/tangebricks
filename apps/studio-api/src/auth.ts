@@ -268,6 +268,36 @@ export async function resolveStudioAuthSession(
   };
 }
 
+/** Story 11.12: the shortest gap between two last-used writes of one token. */
+const MCP_TOKEN_LAST_USED_THROTTLE_MS = 60_000;
+
+/**
+ * Story 11.12: records that a token which fully resolved was used. `previous` is the value read with the token, so a call
+ * within a minute of the last write issues no write at all. The first use (null to set) is never throttled: 11.24 detects
+ * a token's first connection on it. Each UPDATE is conditional, so concurrent calls write at most once per window. A
+ * failed write is logged and never fails the call.
+ */
+async function recordMcpTokenUse(db: D1Like, tokenId: string, previous: string | null): Promise<"first" | "updated" | "throttled"> {
+  const now = Date.now();
+  if (previous !== null) {
+    const previousMs = Date.parse(previous);
+    if (Number.isFinite(previousMs) && now - previousMs < MCP_TOKEN_LAST_USED_THROTTLE_MS) return "throttled";
+  }
+  const nowIso = new Date(now).toISOString();
+  try {
+    if (previous === null) {
+      const res = await db.prepare("UPDATE studio_mcp_tokens SET last_used_at = ? WHERE id = ? AND last_used_at IS NULL").bind(nowIso, tokenId).run();
+      return res.meta.changes > 0 ? "first" : "throttled";
+    }
+    const cutoffIso = new Date(now - MCP_TOKEN_LAST_USED_THROTTLE_MS).toISOString();
+    const res = await db.prepare("UPDATE studio_mcp_tokens SET last_used_at = ? WHERE id = ? AND last_used_at <= ?").bind(nowIso, tokenId, cutoffIso).run();
+    return res.meta.changes > 0 ? "updated" : "throttled";
+  } catch (error) {
+    console.error("MCP token last-used write failed:", error instanceof Error ? error.message : error);
+    return "throttled";
+  }
+}
+
 export async function resolveStudioCaller(
   env: StudioApiEnv,
   request: Request,
@@ -282,7 +312,7 @@ export async function resolveStudioCaller(
     const tokenHash = await sha256Hex(bearerToken);
     const mcpTokenRow = await db
       .prepare(
-        `SELECT id, org_id, project_id, user_id, client_name, scopes, revoked_at
+        `SELECT id, org_id, project_id, user_id, client_name, scopes, revoked_at, last_used_at
          FROM studio_mcp_tokens
          WHERE token_hash = ?
          LIMIT 1`,
@@ -296,6 +326,7 @@ export async function resolveStudioCaller(
         client_name: string;
         scopes: string;
         revoked_at: string | null;
+        last_used_at: string | null;
       }>();
 
     if (mcpTokenRow) {
@@ -338,6 +369,8 @@ export async function resolveStudioCaller(
           },
         };
       }
+
+      await recordMcpTokenUse(db, mcpTokenRow.id, mcpTokenRow.last_used_at);
 
       // Only the fixed scope list counts; anything else stored on an old row (`*`, `write`) grants nothing.
       const scopes = parseTokenScopes(mcpTokenRow.scopes).filter(isStudioMcpScope);
@@ -878,6 +911,56 @@ const CreateMcpTokenBodySchema = z.object({
   projectId: z.string().regex(PROJECT_SLUG_PATTERN),
   scopes: z.union([z.array(z.string().min(1)), z.string().min(1)]).optional(),
 });
+
+/** Story 11.12: the shape of a token id (`mcp_<uuid>`, and the seeded test ids); a path id outside it is a 404. */
+const MCP_TOKEN_ID_PATTERN = /^mcp_[A-Za-z0-9_-]{1,96}$/;
+
+/** Story 11.12: a scope change replaces the token's scopes with one to four of STUDIO_MCP_SCOPES. Nothing else changes. */
+const UpdateMcpTokenBodySchema = z
+  .object({
+    scopes: z.array(z.string().min(1).max(32)).min(1).max(8),
+  })
+  .strict();
+
+/** Story 11.12: what the Agents page sees of a token. Columns are named, so the token hash is never read. */
+const MCP_TOKEN_SUMMARY_SELECT = `SELECT t.id, t.org_id, t.project_id, t.user_id, u."name" AS user_name, t.client_name, t.scopes, t.created_at, t.last_used_at, t.revoked_at
+  FROM studio_mcp_tokens t
+  LEFT JOIN "user" u ON u."id" = t.user_id`;
+
+interface McpTokenSummaryRow {
+  id: string;
+  org_id: string;
+  project_id: string | null;
+  user_id: string;
+  user_name: string | null;
+  client_name: string;
+  scopes: string;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+}
+
+/** Scopes in the fixed order of STUDIO_MCP_SCOPES; anything else stored on an old row grants nothing and is not shown. */
+function canonicalMcpScopes(scopes: readonly string[]): StudioMcpScope[] {
+  return STUDIO_MCP_SCOPES.filter((scope) => scopes.includes(scope));
+}
+
+function mcpTokenSummary(row: McpTokenSummaryRow) {
+  return {
+    id: row.id,
+    orgId: row.org_id,
+    /** The agent's name, as the client gave it at issuance. */
+    clientName: row.client_name,
+    projectId: row.project_id,
+    scopes: canonicalMcpScopes(parseTokenScopes(row.scopes)),
+    /** The member the token acts for: its issuer, unless it was issued for another member. */
+    userId: row.user_id,
+    userName: row.user_name,
+    createdAt: row.created_at,
+    lastUsedAt: row.last_used_at,
+    revokedAt: row.revoked_at,
+  };
+}
 
 /**
  * Slugs no new project may take. `default` is the project id that connection rows carry when no project is given, so a
@@ -1794,6 +1877,195 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
     });
 
     return c.json({ ok: true, id: tokenId, revokedAt: nowIso }, 200);
+  });
+
+  // Story 11.12: the org's MCP tokens for the Agents page (owner or admin, signed in). Never the token or its hash.
+  router.get("/api/orgs/:orgId/mcp-tokens", async (c) => {
+    const resolved = await resolveStudioCaller(c.env, c.req.raw);
+    if (!resolved.ok) {
+      return c.json({ error: resolved.error }, 401);
+    }
+
+    const orgId = c.req.param("orgId");
+    const db = c.env.STUDIO_DB;
+
+    const tokenRefusal = refuseMcpTokenOnOrgRoute(resolved.caller);
+    if (tokenRefusal) {
+      // Audited in the token's own org, never in an org the caller named.
+      if (resolved.caller.kind === "mcp_token") {
+        await recordStudioAuditLog(db, {
+          orgId: resolved.caller.orgId,
+          actorType: resolved.caller.author.type,
+          actorId: resolved.caller.author.id,
+          action: "org.mcp_token.list",
+          status: "forbidden",
+          details: { code: "FORBIDDEN_TOKEN_CALLER", tokenId: resolved.caller.tokenId, requestedOrgId: orgId },
+          request: c.req.raw,
+        });
+      }
+      return c.json({ error: tokenRefusal }, 403);
+    }
+
+    const callerMember = await db
+      .prepare("SELECT role FROM studio_org_members WHERE org_id = ? AND user_id = ? LIMIT 1")
+      .bind(orgId, resolved.caller.userId)
+      .first<{ role: StudioOrgRole }>();
+
+    if (!callerMember || !canManageOrg(callerMember.role)) {
+      await recordStudioAuditLog(db, {
+        orgId,
+        actorType: resolved.caller.author.type,
+        actorId: resolved.caller.author.id,
+        action: "org.mcp_token.list",
+        status: "forbidden",
+        details: { code: callerMember ? "FORBIDDEN_ROLE" : "FORBIDDEN_ORG", callerRole: callerMember?.role ?? null },
+        request: c.req.raw,
+      });
+      return callerMember
+        ? c.json({ error: { code: "FORBIDDEN_ROLE", message: "Only owner or admin can list MCP tokens" } }, 403)
+        : c.json({ error: { code: "FORBIDDEN_ORG", message: "Caller is not a member of this organization" } }, 403);
+    }
+
+    const projectFilter = c.req.query("projectId")?.trim();
+    const rows = projectFilter
+      ? await db
+          .prepare(`${MCP_TOKEN_SUMMARY_SELECT} WHERE t.org_id = ? AND t.project_id = ? ORDER BY t.created_at DESC, t.id ASC`)
+          .bind(orgId, projectFilter)
+          .all<McpTokenSummaryRow>()
+      : await db.prepare(`${MCP_TOKEN_SUMMARY_SELECT} WHERE t.org_id = ? ORDER BY t.created_at DESC, t.id ASC`).bind(orgId).all<McpTokenSummaryRow>();
+
+    return c.json({ tokens: (rows.results ?? []).map(mcpTokenSummary) }, 200);
+  });
+
+  // Story 11.12: changes a token's scopes in place (owner or admin, signed in, audited). The token's next call uses the new
+  // scopes: resolveStudioCaller reads them on every request. AD-V8 is unaffected: it gates every MCP token by its kind, so
+  // a wider scope never lets an agent deploy, promote, roll back or revert without a human approval, and the token's owner
+  // role still caps what any scope allows.
+  router.patch("/api/orgs/:orgId/mcp-tokens/:tokenId", async (c) => {
+    const resolved = await resolveStudioCaller(c.env, c.req.raw);
+    if (!resolved.ok) {
+      return c.json({ error: resolved.error }, 401);
+    }
+
+    const orgId = c.req.param("orgId");
+    const tokenId = c.req.param("tokenId");
+    const db = c.env.STUDIO_DB;
+
+    // A token id is `mcp_` and a short id. Anything else cannot exist: it never reaches the audit log, and once the
+    // caller is allowed it answers 404 (the caller checks come first, so a refused caller learns nothing from the id).
+    const tokenIdValid = MCP_TOKEN_ID_PATTERN.test(tokenId);
+    const auditTokenId = tokenIdValid ? tokenId : null;
+
+    if (resolved.caller.kind === "mcp_token") {
+      await recordStudioAuditLog(db, {
+        orgId: resolved.caller.orgId,
+        actorType: resolved.caller.author.type,
+        actorId: resolved.caller.author.id,
+        action: "org.mcp_token.update",
+        status: "forbidden",
+        targetRef: auditTokenId,
+        details: { code: "FORBIDDEN_TOKEN_CALLER", tokenId: auditTokenId, requestedOrgId: orgId },
+        request: c.req.raw,
+      });
+      return c.json(
+        {
+          error: {
+            code: "FORBIDDEN_TOKEN_CALLER",
+            message: "MCP tokens cannot change MCP token scopes; sign in as an organization owner or admin",
+          },
+        },
+        403,
+      );
+    }
+
+    const callerMember = await db
+      .prepare("SELECT role FROM studio_org_members WHERE org_id = ? AND user_id = ? LIMIT 1")
+      .bind(orgId, resolved.caller.userId)
+      .first<{ role: StudioOrgRole }>();
+
+    if (!callerMember) {
+      await recordStudioAuditLog(db, {
+        orgId,
+        actorType: resolved.caller.author.type,
+        actorId: resolved.caller.author.id,
+        action: "org.mcp_token.update",
+        status: "forbidden",
+        targetRef: auditTokenId,
+        details: { code: "FORBIDDEN_ORG", tokenId: auditTokenId },
+        request: c.req.raw,
+      });
+      return c.json({ error: { code: "FORBIDDEN_ORG", message: "Caller is not a member of this organization" } }, 403);
+    }
+    if (!canManageOrg(callerMember.role)) {
+      await recordStudioAuditLog(db, {
+        orgId,
+        actorType: resolved.caller.author.type,
+        actorId: resolved.caller.author.id,
+        action: "org.mcp_token.update",
+        status: "forbidden",
+        targetRef: auditTokenId,
+        details: { code: "FORBIDDEN_ROLE", tokenId: auditTokenId, callerRole: callerMember.role },
+        request: c.req.raw,
+      });
+      return c.json({ error: { code: "FORBIDDEN_ROLE", message: "Only owner or admin can change MCP token scopes" } }, 403);
+    }
+
+    if (!tokenIdValid) {
+      return c.json({ error: { code: "MCP_TOKEN_NOT_FOUND", message: "No MCP token with that id in this organization" } }, 404);
+    }
+
+    const parsed = UpdateMcpTokenBodySchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: { code: "INVALID_MCP_TOKEN_REQUEST", issues: parsed.error.issues } }, 400);
+    }
+    const requested = parsed.data.scopes.map((s) => s.trim());
+    const invalidScopes = requested.filter((s) => !isStudioMcpScope(s));
+    if (invalidScopes.length > 0) {
+      return c.json(
+        {
+          error: {
+            code: "INVALID_MCP_TOKEN_SCOPE",
+            message: `Scopes must be one or more of ${STUDIO_MCP_SCOPES.join(", ")}`,
+            invalidScopes,
+          },
+        },
+        400,
+      );
+    }
+    const scopes = canonicalMcpScopes(requested);
+
+    // Another org's token answers exactly as a missing one does.
+    const current = await db.prepare(`${MCP_TOKEN_SUMMARY_SELECT} WHERE t.id = ? AND t.org_id = ? LIMIT 1`).bind(tokenId, orgId).first<McpTokenSummaryRow>();
+    if (!current) {
+      return c.json({ error: { code: "MCP_TOKEN_NOT_FOUND", message: "No MCP token with that id in this organization" } }, 404);
+    }
+    if (current.revoked_at !== null) {
+      return c.json({ error: { code: "MCP_TOKEN_REVOKED", message: "This MCP token is revoked; its scopes can no longer change" } }, 409);
+    }
+
+    const before = canonicalMcpScopes(parseTokenScopes(current.scopes));
+    // Guarded by revoked_at so a revoke that lands in between is never undone or hidden.
+    const updated = await db
+      .prepare("UPDATE studio_mcp_tokens SET scopes = ? WHERE id = ? AND org_id = ? AND revoked_at IS NULL")
+      .bind(scopes.join(","), tokenId, orgId)
+      .run();
+    if (updated.meta.changes === 0) {
+      return c.json({ error: { code: "MCP_TOKEN_REVOKED", message: "This MCP token is revoked; its scopes can no longer change" } }, 409);
+    }
+
+    await recordStudioAuditLog(db, {
+      orgId,
+      projectId: current.project_id,
+      actorType: resolved.caller.author.type,
+      actorId: resolved.caller.author.id,
+      action: "org.mcp_token.update",
+      status: "succeeded",
+      targetRef: tokenId,
+      details: { tokenId, clientName: current.client_name, projectId: current.project_id, before, after: scopes },
+      request: c.req.raw,
+    });
+
+    return c.json({ mcpToken: mcpTokenSummary({ ...current, scopes: scopes.join(",") }) }, 200);
   });
 
   router.post("/api/orgs/:orgId/projects", async (c) => {

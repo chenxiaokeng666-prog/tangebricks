@@ -274,6 +274,11 @@
       "runTimestamp": "2026-12-03T10:35:09.113Z",
       "status": "recorded"
     },
+    "evidence/deployed/studio-deploys-tracer-result.json": {
+      "sha256": "e733b52b1ddda3906af329eb6c78bbad169b1b613ade751249587aa7c28e63dd",
+      "runTimestamp": "2026-12-09T08:40:05.155Z",
+      "status": "recorded"
+    },
     "evidence/deployed/studio-eject-drill-result.json": {
       "sha256": "bd510c6127d13c0628c894beebbaff976fb72aa0c9240bad65550bd02b011873",
       "runTimestamp": "2026-12-01T07:24:34.229Z",

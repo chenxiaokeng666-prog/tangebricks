@@ -20,6 +20,7 @@ import { Route as PProjectIndexRouteImport } from "./routes/p.$project.index";
 import { Route as PProjectBricksRouteImport } from "./routes/p.$project.bricks";
 import { Route as PProjectConnectionsRouteImport } from "./routes/p.$project.connections";
 import { Route as PProjectDataRouteImport } from "./routes/p.$project.data";
+import { Route as PProjectDeploysRouteImport } from "./routes/p.$project.deploys";
 import { Route as PProjectHistoryRouteImport } from "./routes/p.$project.history";
 import { Route as PProjectInboxRouteImport } from "./routes/p.$project.inbox";
 import { Route as PProjectOverviewRouteImport } from "./routes/p.$project.overview";
@@ -85,6 +86,11 @@ const PProjectDataRoute = PProjectDataRouteImport.update({
   path: "/data",
   getParentRoute: () => PProjectRoute,
 } as any);
+const PProjectDeploysRoute = PProjectDeploysRouteImport.update({
+  id: "/deploys",
+  path: "/deploys",
+  getParentRoute: () => PProjectRoute,
+} as any);
 const PProjectHistoryRoute = PProjectHistoryRouteImport.update({
   id: "/history",
   path: "/history",
@@ -143,6 +149,7 @@ export interface FileRoutesByFullPath {
   "/p/$project/bricks": typeof PProjectBricksRouteWithChildren;
   "/p/$project/connections": typeof PProjectConnectionsRoute;
   "/p/$project/data": typeof PProjectDataRouteWithChildren;
+  "/p/$project/deploys": typeof PProjectDeploysRoute;
   "/p/$project/history": typeof PProjectHistoryRouteWithChildren;
   "/p/$project/inbox": typeof PProjectInboxRouteWithChildren;
   "/p/$project/overview": typeof PProjectOverviewRoute;
@@ -164,6 +171,7 @@ export interface FileRoutesByTo {
   "/p/$project/bricks": typeof PProjectBricksRouteWithChildren;
   "/p/$project/connections": typeof PProjectConnectionsRoute;
   "/p/$project/data": typeof PProjectDataRouteWithChildren;
+  "/p/$project/deploys": typeof PProjectDeploysRoute;
   "/p/$project/history": typeof PProjectHistoryRouteWithChildren;
   "/p/$project/inbox": typeof PProjectInboxRouteWithChildren;
   "/p/$project/overview": typeof PProjectOverviewRoute;
@@ -187,6 +195,7 @@ export interface FileRoutesById {
   "/p/$project/bricks": typeof PProjectBricksRouteWithChildren;
   "/p/$project/connections": typeof PProjectConnectionsRoute;
   "/p/$project/data": typeof PProjectDataRouteWithChildren;
+  "/p/$project/deploys": typeof PProjectDeploysRoute;
   "/p/$project/history": typeof PProjectHistoryRouteWithChildren;
   "/p/$project/inbox": typeof PProjectInboxRouteWithChildren;
   "/p/$project/overview": typeof PProjectOverviewRoute;
@@ -211,6 +220,7 @@ export interface FileRouteTypes {
     | "/p/$project/bricks"
     | "/p/$project/connections"
     | "/p/$project/data"
+    | "/p/$project/deploys"
     | "/p/$project/history"
     | "/p/$project/inbox"
     | "/p/$project/overview"
@@ -232,6 +242,7 @@ export interface FileRouteTypes {
     | "/p/$project/bricks"
     | "/p/$project/connections"
     | "/p/$project/data"
+    | "/p/$project/deploys"
     | "/p/$project/history"
     | "/p/$project/inbox"
     | "/p/$project/overview"
@@ -254,6 +265,7 @@ export interface FileRouteTypes {
     | "/p/$project/bricks"
     | "/p/$project/connections"
     | "/p/$project/data"
+    | "/p/$project/deploys"
     | "/p/$project/history"
     | "/p/$project/inbox"
     | "/p/$project/overview"
@@ -352,6 +364,13 @@ declare module "@tanstack/react-router" {
       path: "/data";
       fullPath: "/p/$project/data";
       preLoaderRoute: typeof PProjectDataRouteImport;
+      parentRoute: typeof PProjectRoute;
+    };
+    "/p/$project/deploys": {
+      id: "/p/$project/deploys";
+      path: "/deploys";
+      fullPath: "/p/$project/deploys";
+      preLoaderRoute: typeof PProjectDeploysRouteImport;
       parentRoute: typeof PProjectRoute;
     };
     "/p/$project/history": {
@@ -493,6 +512,7 @@ interface PProjectRouteChildren {
   PProjectBricksRoute: typeof PProjectBricksRouteWithChildren;
   PProjectConnectionsRoute: typeof PProjectConnectionsRoute;
   PProjectDataRoute: typeof PProjectDataRouteWithChildren;
+  PProjectDeploysRoute: typeof PProjectDeploysRoute;
   PProjectHistoryRoute: typeof PProjectHistoryRouteWithChildren;
   PProjectInboxRoute: typeof PProjectInboxRouteWithChildren;
   PProjectOverviewRoute: typeof PProjectOverviewRoute;
@@ -504,6 +524,7 @@ const PProjectRouteChildren: PProjectRouteChildren = {
   PProjectBricksRoute: PProjectBricksRouteWithChildren,
   PProjectConnectionsRoute: PProjectConnectionsRoute,
   PProjectDataRoute: PProjectDataRouteWithChildren,
+  PProjectDeploysRoute: PProjectDeploysRoute,
   PProjectHistoryRoute: PProjectHistoryRouteWithChildren,
   PProjectInboxRoute: PProjectInboxRouteWithChildren,
   PProjectOverviewRoute: PProjectOverviewRoute,

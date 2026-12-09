@@ -174,6 +174,12 @@ const commonSearch = {
 
 export const pageSearchSchema = z.object(commonSearch);
 
+/**
+ * Story 11.1 (AD-2): the Deploys page's view is the environment it shows (the common `env`: Preview when omitted); it has
+ * no params of its own.
+ */
+export const deploysSearchSchema = z.object(commonSearch);
+
 /** Story 8.8: the Overview has no view of its own to keep (the backend health panel left it for Monitor). */
 export const overviewSearchSchema = z.object(commonSearch);
 
