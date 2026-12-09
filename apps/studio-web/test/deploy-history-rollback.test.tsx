@@ -8,6 +8,9 @@ import { DriftCheck } from "../src/pages/deploys/drift-check.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { openEnvironmentMenu } from "./top-bar-helpers.ts";
 
+/** A ui Button that can't run stays focusable: it says so with aria-disabled. */
+const isDisabled = (el: HTMLElement) => el.hasAttribute("disabled") || el.getAttribute("aria-disabled") === "true";
+
 describe("Story 5.5 — Studio Web Drift Badge, Deployment History & Rollback Modal", () => {
   const originalFetch = globalThis.fetch;
 
@@ -427,11 +430,11 @@ describe("Story 5.5 — Studio Web Drift Badge, Deployment History & Rollback Mo
     });
     expect(screen.getByTestId("deploys-history").textContent).toContain("v1");
 
-    // Roll back on the Preview card targets the deploy before the live one: v1
+    // Roll back on the Preview card targets the deploy before the live one: v1 (story 11.5: in the rollback sheet)
     fireEvent.click(screen.getByTestId("deploys-env-rollback-preview"));
 
     await waitFor(() => {
-      expect(screen.getByTestId("rollback-confirmation-modal")).toBeTruthy();
+      expect(screen.getByTestId("rollback-sheet")).toBeTruthy();
     });
 
     // Story 6.4: the migration since v1 is not additive: the code-only rollback is refused, with the reason
@@ -440,16 +443,16 @@ describe("Story 5.5 — Studio Web Drift Badge, Deployment History & Rollback Mo
     });
     expect(screen.getByTestId("rollback-data-loss-window").textContent).toContain("Restoring data loses every write made since 14:02 UTC");
 
-    const confirmBtn = screen.getByTestId("confirm-rollback-button") as HTMLButtonElement;
-    expect(confirmBtn.disabled).toBe(true);
+    const confirmBtn = screen.getByTestId("confirm-rollback-button");
+    expect(isDisabled(confirmBtn)).toBe(true);
 
     // the opt-in data restore: the checkbox, then the environment's name typed
-    fireEvent.click(screen.getByTestId("rollback-restore-data-checkbox"));
-    expect(confirmBtn.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Restore data too" }));
+    expect(isDisabled(confirmBtn)).toBe(true);
     fireEvent.change(screen.getByTestId("rollback-confirm-data-input"), { target: { value: "prod" } });
-    expect(confirmBtn.disabled).toBe(true);
+    expect(isDisabled(confirmBtn)).toBe(true);
     fireEvent.change(screen.getByTestId("rollback-confirm-data-input"), { target: { value: "preview" } });
-    expect(confirmBtn.disabled).toBe(false);
+    expect(isDisabled(confirmBtn)).toBe(false);
 
     // Confirm rollback
     fireEvent.click(confirmBtn);
@@ -460,7 +463,7 @@ describe("Story 5.5 — Studio Web Drift Badge, Deployment History & Rollback Mo
     expect(screen.getByTestId("rollback-success-data").textContent).toBe("The data was restored to the snapshot.");
     expect(sentRollbacks.filter((b) => !b.dryRun)).toEqual([expect.objectContaining({ restoreData: true, confirmDataLoss: "preview" })]);
 
-    // Close modal and verify v3 is now in the deploy history
+    // Close the sheet and verify v3 is now in the deploy history
     fireEvent.click(screen.getByTestId("cancel-rollback-button"));
     await waitFor(() => {
       expect(screen.getByTestId("deploys-history").textContent).toContain("v3");

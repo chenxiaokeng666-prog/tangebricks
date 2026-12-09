@@ -286,7 +286,8 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
     await expect(rollbackV1Btn).toBeVisible();
     await rollbackV1Btn.click();
 
-    const modal = page.getByTestId("rollback-confirmation-modal");
+    // Story 11.5: the rollback sheet (a side panel, full height from the right), with the dry run before the confirm.
+    const modal = page.getByRole("dialog", { name: "Roll back Preview" });
     await expect(modal).toBeVisible();
     const modalStyle = await modal.evaluate((el) => {
       const s = window.getComputedStyle(el);
@@ -296,12 +297,13 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
       };
     });
     expect(modalStyle.display).toBe("flex");
-    expect(modalStyle.flexDirection).toBe("row");
+    expect(modalStyle.flexDirection).toBe("column");
+    await expect(modal.getByTestId("rollback-diff-summary")).toBeVisible();
 
     await expect(modal.getByTestId("rollback-target-summary")).toContainText(`v1 · r${dep1.revision} (${dep1.buildHash.slice(0, 10)})`);
-    await expect(modal.getByTestId("rollback-worker-diff-card")).toContainText("Cached Build Reused");
+    await expect(modal.getByTestId("rollback-worker-diff-card")).toContainText("Cached build reused");
 
-    // 6. Confirm rollback in modal
+    // 6. Confirm the rollback in the sheet
     await modal.getByTestId("confirm-rollback-button").click();
     await expect(modal.getByTestId("rollback-success-banner")).toContainText(`Rolled back to r${dep1.revision}`);
     // The new deployment is recorded as rolled back from the live one (v2)
@@ -360,7 +362,7 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
     await expect(rollbackButton).toBeVisible({ timeout: 15_000 });
     await rollbackButton.click();
 
-    const modal = page.getByTestId("rollback-confirmation-modal");
+    const modal = page.getByRole("dialog", { name: "Roll back Preview" });
     const panel = modal.getByTestId("rollback-upgrade-ack");
     await expect(panel).toBeVisible();
     for (const m of MAJORS) await expect(panel).toContainText(`${m.brick}: ${m.from} → ${m.to} (major)`);
@@ -412,11 +414,11 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
     const rollbackButton = page.getByTestId("deploys-env-rollback-preview");
     await expect(rollbackButton).toBeVisible({ timeout: 15_000 });
     await rollbackButton.click();
-    let modal = page.getByTestId("rollback-confirmation-modal");
+    let modal = page.getByRole("dialog", { name: "Roll back Preview" });
     await expect(modal.getByTestId("rollback-code-only-card")).toContainText("the data is kept");
     await expect(modal.getByTestId("rollback-schema-note")).toContainText("older code runs on the current schema");
     await expect(modal.getByTestId("rollback-data-loss-window")).toContainText(SHOWN_LOSS_WINDOW);
-    await expect(modal.getByTestId("rollback-restore-data-checkbox")).not.toBeChecked();
+    await expect(modal.getByRole("checkbox", { name: "Restore data too" })).not.toBeChecked();
     await expect(modal.getByTestId("confirm-rollback-button")).toBeEnabled();
     await modal.getByTestId("confirm-rollback-button").click();
     await expect(modal.getByTestId("rollback-success-banner")).toContainText("Rolled back to r6");
@@ -426,9 +428,9 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
 
     // the opt-in data restore: checkbox, then the environment's name typed; anything else keeps the button disabled
     await rollbackButton.click();
-    modal = page.getByTestId("rollback-confirmation-modal");
+    modal = page.getByRole("dialog", { name: "Roll back Preview" });
     await expect(modal.getByTestId("rollback-data-loss-window")).toContainText(SHOWN_LOSS_WINDOW);
-    await modal.getByTestId("rollback-restore-data-checkbox").check();
+    await modal.getByRole("checkbox", { name: "Restore data too" }).check();
     const confirm = modal.getByTestId("confirm-rollback-button");
     await expect(confirm).toBeDisabled();
     await expect(confirm).toContainText("restore data");

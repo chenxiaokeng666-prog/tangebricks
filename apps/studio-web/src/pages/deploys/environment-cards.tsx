@@ -20,7 +20,7 @@ import { DriftCheck } from "./drift-check.tsx";
 
 // Story 11.1 (EXPERIENCE.md Deploys; component-specs 9): the three environment cards. A card shows its environment (the
 // whole card) and carries Deploy and Roll back. Deploy opens the deploy plan sheet through the shell (story 11.3; the
-// Sandbox card's too); Roll back opens the legacy rollback dialog the page mounts until story 11.5.
+// Sandbox card's too); Roll back opens the rollback sheet (story 11.5) on the deploy before the live one.
 
 const ICONS: Record<DeployEnvironment, Icon> = { production: GlobeIcon, preview: TestTubeIcon, sandbox: FlaskIcon };
 
@@ -97,6 +97,7 @@ export function EnvironmentCards({
         if (deployGate.allowed) {
           actions.push({ label: DEPLOYS_COPY.deploy(name), icon: RocketLaunchIcon, onClick: () => onDeploy(env), testId: `deploys-env-deploy-${env}` });
         }
+        // Story 11.5: Roll back opens the rollback sheet on the deploy before the live one (the sheet asks the role again).
         if (rollbackGate.allowed && target) {
           actions.push({
             label: DEPLOYS_COPY.rollBack,
