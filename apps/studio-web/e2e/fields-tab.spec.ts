@@ -45,7 +45,7 @@ async function seedProject() {
               id: "node-if-2",
               type: "core.if",
               label: "If paid",
-              data: { field: "{{steps.trigger.output.status}}", operator: "eq", value: "paid" },
+              data: { field: "{{steps.trigger.output.record.status}}", operator: "eq", value: "paid" },
               position: { x: 48, y: 200 },
             },
           ],

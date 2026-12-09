@@ -30,6 +30,7 @@ import {
   readJson,
   settingsChanged,
   stepResultView,
+  withPathFix,
 } from "./test-run.ts";
 import { RerunFromStep } from "./rerun.tsx";
 import type { InputSource, ResultRow, StepResultView } from "./test-run.ts";
@@ -361,7 +362,9 @@ export function StepTest({ workflow, node, config, stepName, onShowField }: Step
   const [problem, setProblem] = useState<{ text: string; details?: string } | null>(null);
 
   const ownResult = stepTestResults[`${workflow.id}:${node.id}`] ?? null;
-  const result = stepResultView(ownResult, lastRun, node.id, external);
+  const view = stepResultView(ownResult, lastRun, node.id, external);
+  // Story 9.13: a setting that names a field where its earlier step doesn't put it says where the field is.
+  const result = view?.error ? { ...view, error: withPathFix(view.error, workflow) } : view;
   const stale = result?.origin === "run" && settingsChanged(config, runSettings);
   const pinned = pinnedOutputOf(pins, workflow.id, node.id).pinned;
   const upstreamName = choices.upstreamId ? stepName(choices.upstreamId) : "";

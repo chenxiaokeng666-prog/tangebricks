@@ -3,7 +3,7 @@ import { projectIntegrationToNodes } from "@tangebricks/assembler";
 import type { Catalog, IntegrationManifestFile, IntegrationOperation } from "@tangebricks/assembler";
 import { coreNodeExecutors } from "@tangebricks/core-nodes";
 import * as coreNodeExports from "@tangebricks/core-nodes";
-import { NotConfiguredError, catalogNodeToBrickManifest, isProductionEnvironment, toyRegistry } from "@tangebricks/sdk";
+import { NotConfiguredError, catalogNodeToBrickManifest, isProductionEnvironment, sendMessageFromStep, toyRegistry } from "@tangebricks/sdk";
 import type { BrickManifest, ExecutionContext, Executor, Executors, Registry } from "@tangebricks/sdk";
 import {
   assertNoReservedDataKeys,
@@ -312,7 +312,8 @@ const placeholderBrickExecutorModules: Readonly<Record<string, Readonly<Record<s
       out: {
         dispatched: true,
         channel: typeof ctx.data.channel === "string" ? ctx.data.channel : "email",
-        message: ctx.inputs.in ?? null,
+        // Story 9.13: the step's settings over its input, as the brick reads them.
+        message: ((m) => (m.ok ? m.message : null))(sendMessageFromStep(ctx.data, ctx.inputs.in)),
       },
     }),
   },

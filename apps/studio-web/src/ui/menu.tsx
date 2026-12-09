@@ -1,7 +1,7 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { CheckIcon } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
-import { Fragment, useId } from "react";
+import { Fragment, useId, useRef } from "react";
 import type { ReactElement } from "react";
 import { POPUP_MOTION, cn } from "./lib/utils.ts";
 import { StatusDot } from "./tag.tsx";
@@ -187,13 +187,30 @@ function RadioOption({ option }: { option: MenuRadioOption }) {
 export function Menu({ trigger, items, side = "bottom", align = "start" }: MenuProps) {
   const headerId = useId();
   const hasHeader = items.some((entry) => "header" in entry);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  // Closing returns focus to the trigger (Base UI's default), unless the chosen item has already put focus somewhere else
+  // (More's Rename focuses the name field, a confirm its Cancel): a function makes Base UI's return explicit, so this
+  // keeps its default's respect for focus that moved on. With the trigger gone, nothing is returned: Base UI would fall
+  // back to whatever was focused before some earlier popup opened (the header's Test after a test run), so when the
+  // switcher's Rename replaces the switcher with the name field, the field would blur and close (story 9.13). An item
+  // that removes its own row gains nothing from that fallback either: Base UI picks the row's trigger while it is
+  // still attached and focuses it once it is gone, so focus ends on the body.
+  const finalFocus = () => {
+    const trigger = triggerRef.current;
+    if (!trigger?.isConnected) return false;
+    const doc = trigger.ownerDocument;
+    const active = doc.activeElement;
+    const movedOn = active !== null && active !== doc.body && active !== trigger && !active.closest("[data-slot=menu]");
+    return !movedOn;
+  };
   return (
     <MenuPrimitive.Root>
-      <MenuPrimitive.Trigger render={trigger} />
+      <MenuPrimitive.Trigger ref={triggerRef} render={trigger} />
       <MenuPrimitive.Portal>
         <MenuPrimitive.Positioner side={side} align={align} sideOffset={4} className="z-50">
           <MenuPrimitive.Popup
             data-slot="menu"
+            finalFocus={finalFocus}
             aria-describedby={hasHeader ? headerId : undefined}
             className={cn("max-w-inspector-min min-w-48 rounded-md p-1 elev-3 outline-hidden", POPUP_MOTION)}
           >

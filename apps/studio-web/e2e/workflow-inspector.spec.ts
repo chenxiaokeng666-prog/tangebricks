@@ -47,9 +47,9 @@ test.describe("Step Inspector (story 9.3)", () => {
     // The If step's settings: a pill from the webhook, "is less than", 50.
     await selectStep(page, "node-if-2");
     await expect(page.getByTestId("inspector-node-incoming")).not.toHaveText("None");
-    await insertPill(page, "field", "trigger", "out");
+    await insertPill(page, "field", "trigger", "body");
     await expect(pills(page, "field")).toHaveCount(1);
-    await expect(pills(page, "field").first()).toHaveAttribute("data-raw", "{{steps.trigger.output.out}}");
+    await expect(pills(page, "field").first()).toHaveAttribute("data-raw", "{{steps.trigger.output.body}}");
     await chooseSetting(page, "operator", "is less than");
     await fillSetting(page, "value", "50");
     await expect(inspector(page).getByRole("status").filter({ hasText: "unsaved" })).toHaveText("3 unsaved fields");
@@ -62,7 +62,7 @@ test.describe("Step Inspector (story 9.3)", () => {
     const before = await revision(page);
     await saveStep(page);
     expect(await revision(page)).toBe(before + 1);
-    await expect.poll(() => savedSettings(page)).toMatchObject({ field: "{{steps.trigger.output.out}}", operator: "lt", value: "50" });
+    await expect.poll(() => savedSettings(page)).toMatchObject({ field: "{{steps.trigger.output.body}}", operator: "lt", value: "50" });
 
     // Discard makes none; closing with edits asks first, and Keep editing keeps them.
     await fillSetting(page, "value", "60");

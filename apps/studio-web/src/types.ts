@@ -13,6 +13,7 @@ import {
   semanticHash as canonicalSemanticHash,
 } from "@tangebricks/blueprint";
 import { extractStepExpressionPills, extractTemplatePlaceholders, validateStepExpression } from "@tangebricks/runtime/expressions";
+import { triggerOutputFields, triggerOutputShape } from "@tangebricks/sdk";
 import type {
   BlueprintMetadata,
   BlueprintState as CanonicalBlueprintState,
@@ -1724,6 +1725,21 @@ export interface UpstreamAncestorNodeInfo {
   role: CatalogNodeDefinition["role"];
   boundEntityName: string | null;
   fields: DataPillFieldOption[];
+  /**
+   * Story 9.13: the step's output also has fields nobody declared (a trigger that spreads its payload at the top), so an
+   * expression naming another field is not an error here; the run says if it is missing.
+   */
+  acceptsAnyField?: boolean;
+  /**
+   * Story 9.13 review: field names an expression may use though the picker doesn't offer them. A trigger's output port
+   * ids (`out`): earlier canvases offered them, and `{{steps.trigger.output.out}}` still resolves at run time.
+   */
+  hiddenFieldNames?: string[];
+}
+
+/** The field names an expression may use on an earlier step: those offered, hidden ones, and "*" for any. */
+export function ancestorAcceptedFields(anc: UpstreamAncestorNodeInfo): string[] {
+  return [...anc.fields.map((f) => f.fieldName), ...(anc.hiddenFieldNames ?? []), ...(anc.acceptsAnyField ? ["*"] : [])];
 }
 
 export function getUpstreamAncestorNodes(
@@ -1778,6 +1794,30 @@ export function getUpstreamAncestorNodes(
         sourceKind,
       });
     };
+
+    // Story 9.13: a trigger offers exactly the paths its output has at run time (@tangebricks/sdk trigger-outputs, which
+    // the runtime's trigger executors are tested against): Entity Record Created holds the record under `record`, so a
+    // bound table's columns are `record.<column>`.
+    const columns = boundEntity
+      ? [{ name: "id", dataType: "string" as const }, ...boundEntity.fields.map((f) => ({ name: f.name, dataType: entityFieldTypeToPortDataType(f.type) }))]
+      : [];
+    const shape = triggerOutputShape(ancNode.type);
+    const triggerFields = triggerOutputFields(ancNode.type, columns);
+    if (shape && triggerFields) {
+      const fixed = new Set(shape.fixed.map((f) => f.path));
+      for (const f of triggerFields) addField(f.path, f.label, f.dataType, fixed.has(f.path) ? "node-output" : "entity-column");
+      return {
+        node: ancNode,
+        label: nodeLabel,
+        type: ancNode.type,
+        role: baseDef.role,
+        boundEntityName: boundEntity?.name ?? null,
+        fields,
+        // A payload spread at the top whose fields nobody declared (no bound table) may hold any field.
+        acceptsAnyField: shape.payloadAt === "" && columns.length === 0,
+        hiddenFieldNames: baseDef.outputs.map((p) => p.id),
+      };
+    }
 
     if (boundEntity) {
       addField("id", "id", "string", "entity-column");
@@ -2358,7 +2398,8 @@ export function computeStudioValidationIssues(
       const ancestorById = new Map(ancestors.map((a) => [a.node.id, a]));
       const ancestorNodeOutputs: Record<string, string[]> = {};
       for (const anc of ancestors) {
-        ancestorNodeOutputs[anc.node.id] = anc.fields.map((f) => f.fieldName);
+        // Story 9.13: as the inspector checks it (ancestorFieldMap).
+        ancestorNodeOutputs[anc.node.id] = ancestorAcceptedFields(anc);
       }
 
       for (const [fieldKey, rawVal] of Object.entries(rawData)) {
