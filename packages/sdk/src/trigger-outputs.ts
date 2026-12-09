@@ -100,7 +100,15 @@ export function triggerOutputFields(
 export function correctedTriggerPath(type: string, path: string): string | undefined {
   const shape = triggerOutputShape(type);
   if (!shape || !shape.payloadAt) return undefined;
-  const root = path.split(".")[0] ?? "";
-  if (!root || shape.fixed.some((f) => f.path === root)) return undefined;
-  return `${shape.payloadAt}.${path}`;
+  // A stale path through the output port (`out.status`, from canvases that offered port ids) names the same output.
+  const segments = path.split(".");
+  while (segments.length > 1 && TRIGGER_PORT_IDS.has(segments[0] ?? "")) segments.shift();
+  const bare = segments.join(".");
+  const root = segments[0] ?? "";
+  if (!root) return undefined;
+  if (shape.fixed.some((f) => f.path === root)) return bare === path ? undefined : bare;
+  return `${shape.payloadAt}.${bare}`;
 }
+
+/** The ids a trigger's output port goes by in a path: `out` (the executor's port) and `output`. */
+const TRIGGER_PORT_IDS = new Set(["out", "output"]);

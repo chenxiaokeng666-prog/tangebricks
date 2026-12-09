@@ -1,7 +1,7 @@
 import type { Icon } from "@phosphor-icons/react";
 import { SEND_MESSAGE_SETTINGS } from "@tangebricks/sdk";
 import { INSPECTOR_COPY, choiceWord, settingCopy } from "../../copy/inspector.ts";
-import { validateStepExpression } from "../../types.ts";
+import { ancestorAcceptedFields, validateStepExpression } from "../../types.ts";
 import type { CatalogSettingDefinition, UpstreamAncestorNodeInfo, WorkflowNode } from "../../types.ts";
 import type { UpstreamStep } from "../../ui/expression-field.tsx";
 
@@ -143,8 +143,8 @@ export function upstreamSteps(ancestors: UpstreamAncestorNodeInfo[], iconFor: (n
 
 /** The fields each earlier step outputs, for checking expressions. */
 export function ancestorFieldMap(ancestors: UpstreamAncestorNodeInfo[]): Record<string, string[]> {
-  // "*": a step whose output also has undeclared fields (a payload spread at the top) takes any field name.
-  return Object.fromEntries(ancestors.map((anc) => [anc.node.id, [...anc.fields.map((f) => f.fieldName), ...(anc.acceptsAnyField ? ["*"] : [])]]));
+  // Offered fields, hidden ones still accepted (a trigger's port id) and "*" for a payload spread at the top.
+  return Object.fromEntries(ancestors.map((anc) => [anc.node.id, ancestorAcceptedFields(anc)]));
 }
 
 /** The step's pending edits: overrides over its current values. `null` for the table removes it. */

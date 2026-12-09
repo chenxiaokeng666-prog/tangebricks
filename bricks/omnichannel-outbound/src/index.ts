@@ -1,4 +1,4 @@
-import { NotConfiguredError, sendMessageFromStep } from "@tangebricks/sdk";
+import { NotConfiguredError, SEND_TO_EMPTY, SEND_TO_EMPTY_COPY, sendMessageFromStep } from "@tangebricks/sdk";
 import type { D1Like, DeliveryAdapter, ExecutionContext } from "@tangebricks/sdk";
 import { CHANNEL_CREDENTIALS_KEY_ENV, MessageDispatcherService } from "./dispatcher.ts";
 import type { OutboundTemplate } from "./dispatcher.ts";
@@ -70,8 +70,12 @@ export function createSendOutboundMessageExecutor(options: SendOutboundMessageEx
   if (!options || !options.adapters)
     throw new NotConfiguredError("createSendOutboundMessageExecutor needs an adapters map (it may be empty: the outbox is built in)");
   return async (ctx: Pick<ExecutionContext, "nodeId" | "workspaceId" | "data" | "inputs" | "secret" | "binding">): Promise<Record<string, unknown>> => {
-    // Story 9.13: the Send to (`to`), Subject and Message (`body`) settings, where they hold text, over the input's fields.
-    const input = sendMessageFromStep(ctx.data, ctx.inputs.in) ?? {};
+    // Story 9.13: with any of Send to (`to`), Subject and Message (`body`) set, the recipient is Send to's alone; an empty
+    // Send to fails here, before anything is sent.
+    const read = sendMessageFromStep(ctx.data, ctx.inputs.in);
+    if (!read.ok && read.code === SEND_TO_EMPTY)
+      throw new Error(`omnichannel-outbound.send_message (${ctx.nodeId}): ${SEND_TO_EMPTY}: ${SEND_TO_EMPTY_COPY.why}`);
+    const input = read.ok ? read.message : {};
     const channel =
       typeof input.channel === "string" && input.channel.length > 0 ? input.channel : typeof ctx.data.channel === "string" ? ctx.data.channel : "email";
     if (typeof input.recipient !== "string")

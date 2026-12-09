@@ -1,4 +1,4 @@
-import { correctedTriggerPath } from "@tangebricks/sdk";
+import { SEND_TO_EMPTY, SEND_TO_EMPTY_COPY, correctedTriggerPath } from "@tangebricks/sdk";
 import type { PinnedNodeOutputRecord, TestStepResponse, TestStepStructuredError, WorkflowRunApiResponse } from "../../api.ts";
 import { STEP_TEST_COPY } from "../../copy/workflows.ts";
 import { isDryOutput } from "../../dry-output.ts";
@@ -194,7 +194,8 @@ export interface StepResultView {
   error: TestStepStructuredError | null;
 }
 
-const MISSING_INPUT = /RUN_STEP_MISSING_INPUT: Step "[^"]*" field "([^"]+)" mapped to "\{\{\s*steps\.([^.}\s]+)\.output\.([^}\s]+)\s*\}\}"/;
+// `{{steps.<id>.output.<path>}}`, or its short form `{{<id>.output.<path>}}`.
+const MISSING_INPUT = /RUN_STEP_MISSING_INPUT: Step "[^"]*" field "([^"]+)" mapped to "\{\{\s*(?:steps\.)?([^.}\s]+)\.output\.([^}\s]+)\s*\}\}"/;
 
 /**
  * Story 9.13: a stored setting that names a field where its earlier step doesn't put it (`status` for Entity Record
@@ -202,6 +203,10 @@ const MISSING_INPUT = /RUN_STEP_MISSING_INPUT: Step "[^"]*" field "([^"]+)" mapp
  * shape says where the field is, the fix names that path, and the setting to change.
  */
 export function withPathFix(error: TestStepStructuredError, workflow: WorkflowDefinition): TestStepStructuredError {
+  // Story 9.13 review: Send message with its settings and an empty Send to says so in Studio's words.
+  if (error.message.includes(SEND_TO_EMPTY) || error.why === SEND_TO_EMPTY_COPY.why) {
+    return { ...error, why: STEP_TEST_COPY.error.sendToEmpty.why, whatToDo: STEP_TEST_COPY.error.sendToEmpty.fix, field: "to" };
+  }
   const match = MISSING_INPUT.exec(`${error.message} ${error.why}`);
   if (!match) return error;
   const [, setting, sourceId, path] = match as unknown as [string, string, string, string];

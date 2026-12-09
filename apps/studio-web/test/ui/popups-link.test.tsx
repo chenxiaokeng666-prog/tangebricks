@@ -4,6 +4,7 @@ import { CopyIcon, DotsThreeIcon, PencilSimpleIcon, TrashIcon } from "@phosphor-
 import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Button } from "../../src/ui/button.tsx";
 import { ExternalLink, Link } from "../../src/ui/link.tsx";
@@ -86,6 +87,73 @@ describe("Menu", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(trigger));
     expect(remove).not.toHaveBeenCalled();
+  });
+});
+
+// Story 9.13 review: where focus goes when the chosen item changes the page.
+describe("Menu focus after an item changes the page", () => {
+  function Rows() {
+    const [rows, setRows] = useState(["Invoices", "Refunds"]);
+    return (
+      <div>
+        {rows.map((row) => (
+          <div key={row}>
+            <span>{row}</span>
+            <Menu
+              trigger={<Button iconOnly variant="ghost" icon={DotsThreeIcon} aria-label={`More for ${row}`} />}
+              items={[{ label: "Delete row", icon: TrashIcon, danger: true, onSelect: () => setRows((all) => all.filter((r) => r !== row)) }]}
+            />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  // Base UI picks where focus returns while the deleted row is still on the page (its own trigger) and focuses it once
+  // it is gone, so its fallback would end on the body too; the menu pulls focus nowhere (to no earlier element).
+  it("a row menu that deletes its own row closes cleanly, and focus is not left on a removed element", async () => {
+    const user = userEvent.setup();
+    render(<Rows />);
+    const refunds = screen.getByRole("button", { name: "More for Refunds" });
+    screen.getByRole("button", { name: "More for Invoices" }).focus();
+    await user.keyboard("{Enter}");
+    const menu = await screen.findByRole("menu");
+    await waitFor(() => expect(document.activeElement).toBe(within(menu).getByRole("menuitem", { name: "Delete row" })));
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(screen.queryByText("Invoices")).toBeNull();
+    expect(document.activeElement?.isConnected).toBe(true);
+    expect(document.activeElement).not.toBe(refunds);
+    // The next row's menu still opens and closes as usual.
+    refunds.focus();
+    await user.keyboard("{Enter}");
+    await screen.findByRole("menu");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(document.activeElement).toBe(refunds));
+  });
+
+  it("an item that puts focus somewhere else keeps it there", async () => {
+    const user = userEvent.setup();
+    function Renaming() {
+      const [editing, setEditing] = useState(false);
+      return (
+        <div>
+          {editing ? <input aria-label="Name" autoFocus /> : null}
+          <Menu
+            trigger={<Button iconOnly variant="ghost" icon={DotsThreeIcon} aria-label="More" />}
+            items={[{ label: "Rename", icon: PencilSimpleIcon, onSelect: () => setEditing(true) }]}
+          />
+        </div>
+      );
+    }
+    render(<Renaming />);
+    screen.getByRole("button", { name: "More" }).focus();
+    await user.keyboard("{Enter}");
+    const menu = await screen.findByRole("menu");
+    await waitFor(() => expect(document.activeElement).toBe(within(menu).getByRole("menuitem", { name: "Rename" })));
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Name" })));
   });
 });
 

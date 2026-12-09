@@ -1730,6 +1730,16 @@ export interface UpstreamAncestorNodeInfo {
    * expression naming another field is not an error here; the run says if it is missing.
    */
   acceptsAnyField?: boolean;
+  /**
+   * Story 9.13 review: field names an expression may use though the picker doesn't offer them. A trigger's output port
+   * ids (`out`): earlier canvases offered them, and `{{steps.trigger.output.out}}` still resolves at run time.
+   */
+  hiddenFieldNames?: string[];
+}
+
+/** The field names an expression may use on an earlier step: those offered, hidden ones, and "*" for any. */
+export function ancestorAcceptedFields(anc: UpstreamAncestorNodeInfo): string[] {
+  return [...anc.fields.map((f) => f.fieldName), ...(anc.hiddenFieldNames ?? []), ...(anc.acceptsAnyField ? ["*"] : [])];
 }
 
 export function getUpstreamAncestorNodes(
@@ -1805,6 +1815,7 @@ export function getUpstreamAncestorNodes(
         fields,
         // A payload spread at the top whose fields nobody declared (no bound table) may hold any field.
         acceptsAnyField: shape.payloadAt === "" && columns.length === 0,
+        hiddenFieldNames: baseDef.outputs.map((p) => p.id),
       };
     }
 
@@ -2387,8 +2398,8 @@ export function computeStudioValidationIssues(
       const ancestorById = new Map(ancestors.map((a) => [a.node.id, a]));
       const ancestorNodeOutputs: Record<string, string[]> = {};
       for (const anc of ancestors) {
-        // Story 9.13: as the inspector checks it (ancestorFieldMap): a payload spread at the top takes any field name.
-        ancestorNodeOutputs[anc.node.id] = [...anc.fields.map((f) => f.fieldName), ...(anc.acceptsAnyField ? ["*"] : [])];
+        // Story 9.13: as the inspector checks it (ancestorFieldMap).
+        ancestorNodeOutputs[anc.node.id] = ancestorAcceptedFields(anc);
       }
 
       for (const [fieldKey, rawVal] of Object.entries(rawData)) {

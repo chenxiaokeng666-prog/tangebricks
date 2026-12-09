@@ -6,7 +6,7 @@
 // unchanged and still fail NOT_CONFIGURED.
 
 import type { BrickManifest, ExecutionContext, Executor, Executors, Registry } from "@tangebricks/sdk";
-import { sendMessageFromStep } from "@tangebricks/sdk";
+import { SEND_TO_EMPTY, SEND_TO_EMPTY_COPY, sendMessageFromStep } from "@tangebricks/sdk";
 import { isNotConfiguredExecutor } from "./not-configured-executor.ts";
 
 /** Said with every dry result: nothing was sent. */
@@ -181,14 +181,16 @@ const E164 = /^\+[1-9]\d{6,14}$/;
 
 const previewSendMessage: SpecificPreview = (ctx, fail) => {
   // Story 9.13: the step's Send to, Subject and Message settings, where they hold text, over its input's message.
-  const input = sendMessageFromStep(ctx.data, ctx.inputs.in);
-  if (input === null) {
+  const read = sendMessageFromStep(ctx.data, ctx.inputs.in);
+  if (!read.ok && read.code === SEND_TO_EMPTY) return fail("to", SEND_TO_EMPTY_COPY.why, SEND_TO_EMPTY_COPY.whatToDo);
+  if (!read.ok) {
     return fail(
       "in",
       "The step's input is not a message, so there is no recipient or body to send.",
       "Fill in Send to and Message in the step's settings, or send it an object with recipient and body from an earlier step.",
     );
   }
+  const input = read.message;
   const channel =
     typeof input.channel === "string" && input.channel.length > 0 ? input.channel : typeof ctx.data.channel === "string" ? ctx.data.channel : "email";
   if (!(SEND_CHANNELS as readonly string[]).includes(channel)) {

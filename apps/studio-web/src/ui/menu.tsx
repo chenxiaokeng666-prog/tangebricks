@@ -188,16 +188,19 @@ export function Menu({ trigger, items, side = "bottom", align = "start" }: MenuP
   const headerId = useId();
   const hasHeader = items.some((entry) => "header" in entry);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  // Closing returns focus to the trigger, unless the chosen item moved it on (More's Rename focuses the name field, a
-  // confirm its Cancel): a function makes Base UI's return explicit, so this keeps its default's respect for that. And
-  // when the item took the trigger off the page (the switcher's Rename puts the name field in its place), focus stays
-  // where the item put it: Base UI would otherwise fall back to whatever was focused before (the header's Test after a
-  // test run), and the name field would blur and close (story 9.13).
+  // Closing returns focus to the trigger (Base UI's default), unless the chosen item has already put focus somewhere else
+  // (More's Rename focuses the name field, a confirm its Cancel): a function makes Base UI's return explicit, so this
+  // keeps its default's respect for focus that moved on. With the trigger gone, nothing is returned: Base UI would fall
+  // back to whatever was focused before some earlier popup opened (the header's Test after a test run), so when the
+  // switcher's Rename replaces the switcher with the name field, the field would blur and close (story 9.13). An item
+  // that removes its own row gains nothing from that fallback either: Base UI picks the row's trigger while it is
+  // still attached and focuses it once it is gone, so focus ends on the body.
   const finalFocus = () => {
     const trigger = triggerRef.current;
     if (!trigger?.isConnected) return false;
-    const active = trigger.ownerDocument.activeElement;
-    const movedOn = active !== null && active !== trigger.ownerDocument.body && active !== trigger && !active.closest("[data-slot=menu]");
+    const doc = trigger.ownerDocument;
+    const active = doc.activeElement;
+    const movedOn = active !== null && active !== doc.body && active !== trigger && !active.closest("[data-slot=menu]");
     return !movedOn;
   };
   return (

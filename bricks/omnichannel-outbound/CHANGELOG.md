@@ -4,11 +4,13 @@
 
 ### Added
 
-- **Send to, Subject and Message settings.** The `send_message` node reads its recipient, subject and body from its
-  `to`, `subject` and `body` settings when they hold text (after their `{{steps.…}}` expressions are resolved), over
-  the same fields of its `in` message. Empty settings leave the input's message as it was, so a workflow that sends
-  its input as the message is unchanged. The rule is `sendMessageFromStep` in `@tangebricks/sdk`, shared with Studio's
-  test mode, which shows the same message as "would be sent" and sends nothing.
+- **Send to, Subject and Message settings.** The `send_message` node can take its message from its `to`, `subject`
+  and `body` settings (after their `{{steps.…}}` expressions are resolved). With none of them set, it sends its `in`
+  message as before. With any of them set, the recipient comes from `to` alone, never from the input: a `to` that
+  resolves to no text (null, empty, an object) fails the step with `SEND_TO_EMPTY` and sends nothing. A `body` that
+  holds text replaces the input's body and template, a `subject` that holds text its subject, and the `channel`
+  setting the input's channel. The rule is `sendMessageFromStep` in `@tangebricks/sdk`, shared with Studio's test
+  mode, which shows the same message as "would be sent" and sends nothing.
 
 ## 2.0.0 — real delivery adapters (story 2.4) and the outbox (story 3.3)
 

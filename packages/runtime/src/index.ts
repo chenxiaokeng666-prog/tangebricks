@@ -313,7 +313,7 @@ const placeholderBrickExecutorModules: Readonly<Record<string, Readonly<Record<s
         dispatched: true,
         channel: typeof ctx.data.channel === "string" ? ctx.data.channel : "email",
         // Story 9.13: the step's settings over its input, as the brick reads them.
-        message: sendMessageFromStep(ctx.data, ctx.inputs.in) ?? ctx.inputs.in ?? null,
+        message: ((m) => (m.ok ? m.message : null))(sendMessageFromStep(ctx.data, ctx.inputs.in)),
       },
     }),
   },

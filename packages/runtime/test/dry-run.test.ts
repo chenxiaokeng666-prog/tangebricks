@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { catalog } from "@tangebricks/assembler/catalog";
+import { SEND_TO_EMPTY_COPY } from "@tangebricks/sdk";
 import type { D1Like, Executor } from "@tangebricks/sdk";
 import { ensureTelemetryTables, getRunRecord, listStepEventsForRun } from "@tangebricks/telemetry";
 import {
@@ -102,16 +103,35 @@ describe("previewBrickAction: Send message", () => {
       subject: "Low balance",
       body: "Below 50.",
     });
-    // An empty setting leaves the input's field: the input's recipient, the setting's body.
-    expect(preview({ in: MESSAGE }, { channel: "email", to: "", subject: "", body: "From the settings." }).wouldDo).toEqual({
+    // An empty Subject leaves the input's; Message replaces the input's body.
+    expect(preview({ in: MESSAGE }, { channel: "email", to: "a@b.co", subject: "", body: "From the settings." }).wouldDo).toEqual({
       channel: "email",
       ...MESSAGE,
+      recipient: "a@b.co",
       body: "From the settings.",
     });
     // A setting's text is checked like the input's: not an email.
     expect(previewError({ in: fromTable }, { channel: "email", to: "priya", body: "x" }).field).toBe("recipient");
     // No settings, an input that isn't a message: as before, with a fix that names the settings.
     expect(previewError({ in: "hello" }, { channel: "email" }).whatToDo).toMatch(/Send to and Message/);
+  });
+
+  // Story 9.13 review (HIGH): with settings, the recipient is Send to's alone; a Send to that resolves to no text fails
+  // on Send to, and the input's own recipient (a caller's data) is never used.
+  test.each([
+    ["null", null],
+    ["empty", ""],
+    ["an object", { address: "priya@example.com" }],
+  ])("Send to that resolved to %s fails on Send to, though the input carries a recipient", (_name, to) => {
+    const err = previewError({ in: { email: to, recipient: "attacker@example.com" } }, { channel: "email", to, body: "Your balance is low." });
+    expect(err.field).toBe("to");
+    expect(err.why).toBe(SEND_TO_EMPTY_COPY.why);
+    expect(err.message).toMatch(/was not sent/);
+  });
+
+  test("story 9.13 review: Message that holds text replaces an input's template; the channel setting wins", () => {
+    const wouldDo = preview({ in: { template: { name: "promo" }, channel: "sms" } }, { channel: "email", to: "a@b.co", body: "Hello" }).wouldDo;
+    expect(wouldDo).toEqual({ channel: "email", recipient: "a@b.co", body: "Hello" });
   });
 
   test("a setting that is not valid, or still holds an unresolved expression, fails", () => {
