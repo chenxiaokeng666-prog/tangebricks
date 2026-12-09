@@ -24,7 +24,7 @@ describe("sidebar items", () => {
     expect(byGroup("ship")).toEqual(["Deploys", "Monitor", "Connections", "Agents", "Connected apps"]);
     expect(byGroup("pinned")).toEqual(["Settings"]);
     // Story 8.1: Inbox has its own page now; story 11.1: so has Deploys; story 11.6: so has Monitor
-    expect(SIDEBAR_ITEMS.filter((i) => i.page === null).map((i) => i.id)).toEqual(["agents", "settings"]);
+    expect(SIDEBAR_ITEMS.filter((i) => i.page === null).map((i) => i.id)).toEqual(["settings"]);
   });
 
   it("links each item to its page, and each stand-in to the nearest existing view", () => {
@@ -44,7 +44,7 @@ describe("sidebar items", () => {
     expect(to("deploys")).toEqual({ to: "/p/$project/deploys", params: project, search: {} });
     expect(to("monitor")).toEqual({ to: "/p/$project/monitor", params: project, search: {} });
     // stand-ins
-    expect(to("agents")).toEqual({ to: "/p/$project/overview", params: project, search: {} });
+    expect(to("agents")).toEqual({ to: "/p/$project/agents", params: project, search: {} });
     expect(to("settings")).toEqual({ to: "/p/$project/connections", params: project, search: {} });
   });
 
@@ -143,7 +143,7 @@ describe("Sidebar", () => {
     expect(href("monitor")).toBe("/p/acme%20saas/monitor");
     expect(href("deploys")).toBe("/p/acme%20saas/deploys");
     expect(href("settings")).toBe("/p/acme%20saas/connections");
-    expect(href("agents")).toBe("/p/acme%20saas/overview");
+    expect(href("agents")).toBe("/p/acme%20saas/agents");
     expect(href("connected-apps")).toBe("/o/org_acme/connected");
     const current = nav.querySelectorAll('[aria-current="page"]');
     expect(Array.from(current).map((el) => el.getAttribute("data-testid"))).toEqual(["sidebar-item-connections"]);

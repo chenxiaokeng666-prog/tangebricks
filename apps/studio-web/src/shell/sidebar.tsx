@@ -96,6 +96,8 @@ function Item({ item, context, shownPage, inboxCount, inboxCountUnknown, collaps
       return <NavItem {...common} to={target.to} params={target.params} search={target.search} />;
     case "/p/$project/monitor":
       return <NavItem {...common} to={target.to} params={target.params} search={target.search} />;
+    case "/p/$project/agents":
+      return <NavItem {...common} to={target.to} params={target.params} search={target.search} />;
     case "/p/$project/connections":
       return <NavItem {...common} to={target.to} params={target.params} search={target.search} />;
   }

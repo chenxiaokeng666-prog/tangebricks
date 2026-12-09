@@ -59,6 +59,10 @@ export type MonitorWindow = (typeof MONITOR_WINDOWS)[number];
 export const MONITOR_TABS = ["runs", "logs", "failing"] as const;
 export type MonitorTab = (typeof MONITOR_TABS)[number];
 
+/** Story 11.13: the Agents page's filter (`show`, the active agents when omitted). */
+export const AGENTS_SHOWS = ["active", "revoked"] as const;
+export type AgentsShow = (typeof AGENTS_SHOWS)[number];
+
 /** How the current page is viewed: the search params of the routes, mirrored in the store. */
 export interface StudioView {
   /**
@@ -118,6 +122,8 @@ export interface StudioView {
   /** Monitor page (story 11.6): the health cards' window (`window=7d`, 24 hours when omitted) and the tab (`tab`). */
   monitorWindow: MonitorWindow;
   monitorTab: MonitorTab;
+  /** Agents page (story 11.13): which agents show (`show=revoked`, the active ones when omitted). */
+  agentsShow: AgentsShow;
   /**
    * Monitor's Runs tab (story 11.7): its filters (`status`, `workflow`, `trigger`, `since`; all runs when ""). Written
    * only on the Runs tab. Kept apart from the Workflows drawer's `runs*` filters, which filter one workflow's runs.
@@ -157,6 +163,7 @@ export const DEFAULT_VIEW: StudioView = {
   brickPanel: "settings",
   monitorWindow: "24h",
   monitorTab: "runs",
+  agentsShow: "active",
   monitorRunsStatus: "",
   monitorRunsWorkflow: "",
   monitorRunsTrigger: "",
@@ -218,6 +225,12 @@ export const monitorSearchSchema = z.object({
   run: text,
   node: text,
   q: text,
+});
+
+/** Story 11.13 (AD-2): the Agents page's view: the environment (the common `env`) and the filter (`show`, active when omitted). */
+export const agentsSearchSchema = z.object({
+  ...commonSearch,
+  show: choice(AGENTS_SHOWS, "active"),
 });
 
 /** Story 8.8: the Overview has no view of its own to keep (the backend health panel left it for Monitor). */
@@ -312,10 +325,18 @@ type InboxSearch = z.output<typeof inboxSearchSchema>;
 export type HistorySearch = z.output<typeof historySearchSchema>;
 type BricksSearch = z.output<typeof bricksSearchSchema>;
 type MonitorSearch = z.output<typeof monitorSearchSchema>;
+type AgentsSearch = z.output<typeof agentsSearchSchema>;
 /** Every page's search, as one bag of optional strings. */
 export type StudioSearch = Partial<
   Record<
-    keyof OverviewSearch | keyof DataSearch | keyof WorkflowsSearch | keyof InboxSearch | keyof HistorySearch | keyof BricksSearch | keyof MonitorSearch,
+    | keyof OverviewSearch
+    | keyof DataSearch
+    | keyof WorkflowsSearch
+    | keyof InboxSearch
+    | keyof HistorySearch
+    | keyof BricksSearch
+    | keyof MonitorSearch
+    | keyof AgentsSearch,
     string
   >
 >;
@@ -609,6 +630,8 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
       view.bricksTab !== "imported" && search.category && (BRICK_CATEGORY_IDS as readonly string[]).includes(search.category) ? search.category : "";
     view.bricksExperimental = view.bricksTab === "catalog" && search.experimental === "1";
     view.brickPanel = search.panel === "about" || search.panel === "upgrades" ? search.panel : "settings";
+  } else if (nav === "agents") {
+    view.agentsShow = search.show === "revoked" ? "revoked" : "active";
   } else if (nav === "monitor") {
     view.monitorWindow = search.window === "7d" ? "7d" : "24h";
     view.monitorTab = search.tab === "logs" || search.tab === "failing" ? search.tab : "runs";
@@ -735,6 +758,8 @@ export function hrefForState(state: StudioNavigationState): string | null {
       put("since", state.view.historySince);
       put("compare", selection?.kind === "revision" ? state.view.historyCompare : null);
       put("deploy", selection?.kind === "revision" ? null : state.view.historyDeploy);
+    } else if (nav === "agents") {
+      put("show", state.view.agentsShow === "revoked" ? "revoked" : null);
     } else if (nav === "monitor") {
       put("window", state.view.monitorWindow !== "24h" ? state.view.monitorWindow : null);
       put("tab", state.view.monitorTab !== "runs" ? state.view.monitorTab : null);

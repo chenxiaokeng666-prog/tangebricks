@@ -74,6 +74,10 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   INVALID_MCP_TOKEN_SCOPE: { sentence: "One of the scopes isn't valid.", fix: "Choose from read, edit, deploy and connect." },
   MCP_TOKEN_NOT_FOUND: { sentence: "That agent isn't connected to this organization any more.", fix: "Reload the agents list." },
   MCP_TOKEN_REVOKED: { sentence: "That agent's token is revoked, so its scopes can't change.", fix: "Connect the agent again with the scopes it needs." },
+  MCP_TOKEN_CHANGED: {
+    sentence: "Someone else changed this agent's scopes just now.",
+    fix: "The list shows them as they are now. Check them, then try again.",
+  },
 
   // Projects
   PROJECT_NOT_FOUND: { sentence: "That project doesn't exist or was deleted.", fix: "Pick another project from the project switcher." },
