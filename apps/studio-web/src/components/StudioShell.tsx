@@ -3,7 +3,7 @@ import { useRouter } from "@tanstack/react-router";
 import type { UseNavigateResult } from "@tanstack/react-router";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { createOrgProject, deployProjectToSandbox, describeUpgradeIndicator, fetchEnvironmentUpgrades, promoteSandboxToByoc } from "../api.ts";
+import { StudioApiError, createOrgProject, deployProjectToSandbox, describeUpgradeIndicator, fetchEnvironmentUpgrades, promoteSandboxToByoc } from "../api.ts";
 import type { EnvironmentUpgradesPayload, ProjectDeployEnvironmentRecord, StudioSandboxSummaryPayload } from "../api.ts";
 import { AccountMenu } from "../shell/account-menu.tsx";
 import type { AccountMenuProps } from "../shell/account-menu.tsx";
@@ -113,19 +113,30 @@ function SignedInAccountMenu(props: Omit<AccountMenuProps, "invites" | "onOpenIn
   const myInvites = useMyInvites(true);
   const answerInvite = useAnswerInvite();
   const [openInviteId, setOpenInviteId] = useState<string | null>(null);
+  // Story 11.16 review: the invite changed to another role while open; the dialog stays, showing the new role.
+  const [changedInviteId, setChangedInviteId] = useState<string | null>(null);
   const openInvite = myInvites.data?.find((invite) => invite.id === openInviteId) ?? null;
+  const openOrClose = (inviteId: string | null) => {
+    setChangedInviteId(null);
+    setOpenInviteId(inviteId);
+  };
   const answer = (choice: "accept" | "decline") => {
     if (!openInvite) return;
     answerInvite.mutate(
-      { inviteId: openInvite.id, orgId: openInvite.orgId, answer: choice },
+      { inviteId: openInvite.id, orgId: openInvite.orgId, role: openInvite.role, answer: choice },
       {
         onSuccess: (joinOrg) => {
-          setOpenInviteId(null);
+          openOrClose(null);
           void toast(choice === "accept" ? INVITE_COPY.joined(openInvite.orgName) : INVITE_COPY.declined(openInvite.orgName));
           joinOrg?.();
         },
         onError: (error) => {
-          setOpenInviteId(null);
+          if (error instanceof StudioApiError && error.code === "INVITE_CHANGED") {
+            // The invites query refetches on settle; the dialog then shows the new role and a note.
+            setChangedInviteId(openInvite.id);
+            return;
+          }
+          openOrClose(null);
           void toast(describeError(error).text, { tone: "error" });
         },
       },
@@ -133,7 +144,7 @@ function SignedInAccountMenu(props: Omit<AccountMenuProps, "invites" | "onOpenIn
   };
   return (
     <>
-      <AccountMenu {...props} invites={myInvites.data ?? []} onOpenInvite={setOpenInviteId} />
+      <AccountMenu {...props} invites={myInvites.data ?? []} onOpenInvite={openOrClose} />
       {openInvite ? (
         <InviteDialog
           orgName={openInvite.orgName}
@@ -141,7 +152,8 @@ function SignedInAccountMenu(props: Omit<AccountMenuProps, "invites" | "onOpenIn
           invitedByName={openInvite.invitedByName}
           answering={answerInvite.isPending ? (answerInvite.variables?.answer ?? null) : null}
           onAnswer={answer}
-          onClose={() => setOpenInviteId(null)}
+          onClose={() => openOrClose(null)}
+          changed={changedInviteId === openInvite.id}
         />
       ) : null}
     </>

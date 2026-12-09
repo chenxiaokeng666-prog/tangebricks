@@ -434,7 +434,8 @@ async function seedRealStudioBackend(env: StudioApiEnv): Promise<void> {
   });
   const acceptRes = await apiCall(`/api/me/invites/${encodeURIComponent(viewerInviteId)}/accept`, {
     method: "POST",
-    headers: { cookie: extractSessionCookie(viewerSignIn) },
+    headers: { cookie: extractSessionCookie(viewerSignIn), "content-type": "application/json" },
+    body: JSON.stringify({ expectedRole: "viewer" }),
   });
   if (acceptRes.status !== 200) throw new Error(`e2e setup: the viewer's invite was not accepted (${acceptRes.status})`);
 

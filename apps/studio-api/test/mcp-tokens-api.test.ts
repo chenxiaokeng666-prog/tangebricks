@@ -57,7 +57,10 @@ async function signUp(label: string): Promise<{ token: string; userId: string; e
 async function join(person: { token: string; email: string }, orgId: string, owner: { token: string }, role: string): Promise<void> {
   const invited = await call(`/api/orgs/${orgId}/members`, { token: owner.token, body: { email: person.email, role } });
   expect(invited.status, invited.text).toBe(202);
-  const accepted = await call(`/api/me/invites/${invited.body.invite.id as string}/accept`, { method: "POST", token: person.token });
+  const accepted = await call(`/api/me/invites/${invited.body.invite.id as string}/accept`, {
+    token: person.token,
+    body: { expectedRole: invited.body.invite.role },
+  });
   expect(accepted.status, accepted.text).toBe(200);
 }
 

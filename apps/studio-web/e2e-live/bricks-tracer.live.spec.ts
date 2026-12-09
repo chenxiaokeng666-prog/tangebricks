@@ -131,7 +131,14 @@ test("the bricks page on the deployed Studio: tab and category by URL, state wor
   );
   expect(added.status).toBe(202);
   const accepted = await viewer.evaluate(
-    async (inviteId) => (await fetch(`/api/me/invites/${encodeURIComponent(inviteId)}/accept`, { method: "POST" })).status,
+    async (inviteId) =>
+      (
+        await fetch(`/api/me/invites/${encodeURIComponent(inviteId)}/accept`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ expectedRole: "viewer" }),
+        })
+      ).status,
     added.inviteId,
   );
   expect(accepted).toBe(200);

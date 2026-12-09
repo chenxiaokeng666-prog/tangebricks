@@ -99,9 +99,9 @@ export function useMyInvites(enabled: boolean) {
 export function useAnswerInvite() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ inviteId, orgId, answer }: { inviteId: string; orgId: string; answer: "accept" | "decline" }) =>
+    mutationFn: ({ inviteId, orgId, role, answer }: { inviteId: string; orgId: string; role: StudioOrgRole; answer: "accept" | "decline" }) =>
       attempt(async () => {
-        await answerMyInvite(inviteId, answer);
+        await answerMyInvite(inviteId, answer, role);
         if (answer === "decline") return null;
         const [orgs, projects] = await Promise.all([fetchStudioOrgs(), fetchStudioProjects()]);
         return () => {

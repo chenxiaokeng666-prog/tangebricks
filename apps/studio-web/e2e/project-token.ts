@@ -147,6 +147,6 @@ export async function e2eJoinOrg(
   const signedIn = await api("/api/auth/sign-in/email", { body: { email: person.email, password: person.password } });
   const cookie = (signedIn.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
   if (!signedIn.ok || !cookie) throw new Error(`${person.email} could not sign in: HTTP ${signedIn.status}`);
-  const accepted = await api(`/api/me/invites/${encodeURIComponent(inviteId)}/accept`, { cookie, method: "POST" });
+  const accepted = await api(`/api/me/invites/${encodeURIComponent(inviteId)}/accept`, { cookie, body: { expectedRole: role } });
   if (accepted.status !== 200) throw new Error(`${person.email} could not accept the invite: HTTP ${accepted.status}`);
 }

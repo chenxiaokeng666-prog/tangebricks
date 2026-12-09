@@ -1,5 +1,6 @@
 import { INVITE_COPY } from "../copy/settings.ts";
 import { Button } from "../ui/button.tsx";
+import { Callout } from "../ui/callout.tsx";
 import { Dialog } from "../ui/dialog.tsx";
 import type { StudioOrgRole } from "../types.ts";
 
@@ -15,9 +16,11 @@ export interface InviteDialogProps {
   answering: "accept" | "decline" | null;
   onAnswer: (answer: "accept" | "decline") => void;
   onClose: () => void;
+  /** The invite changed to another role while it was open (the accept was refused); the role shown is the new one. */
+  changed?: boolean;
 }
 
-export function InviteDialog({ orgName, role, invitedByName, answering, onAnswer, onClose }: InviteDialogProps) {
+export function InviteDialog({ orgName, role, invitedByName, answering, onAnswer, onClose, changed = false }: InviteDialogProps) {
   const busy = answering !== null;
   return (
     <Dialog
@@ -51,6 +54,12 @@ export function InviteDialog({ orgName, role, invitedByName, answering, onAnswer
           </Button>
         </>
       }
-    />
+    >
+      {changed ? (
+        <Callout variant="warn" title={INVITE_COPY.changed(role)}>
+          {INVITE_COPY.changedDetail}
+        </Callout>
+      ) : null}
+    </Dialog>
   );
 }

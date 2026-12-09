@@ -106,6 +106,9 @@ export const INVITE_COPY = {
   accept: (org: string) => `Join ${org}`,
   decline: "Decline",
   answering: "Sending your answer…",
+  /** The invite was changed to another role while it was open: nothing happened, and the dialog now shows the new role. */
+  changed: (role: StudioOrgRole) => `This invite changed while you were looking. It's now for ${article(role)} ${ROLE_WORD[role].toLowerCase()}.`,
+  changedDetail: "Nothing happened yet. Check the role below, then answer again.",
   joined: (org: string) => `You joined ${org}.`,
   declined: (org: string) => `Declined the invite to ${org}.`,
 } as const;

@@ -3513,8 +3513,15 @@ export async function fetchMyInvites(): Promise<MyInvite[]> {
   return (await readJsonOrThrow<{ invites: MyInvite[] }>(res, "Failed to load invites")).invites ?? [];
 }
 
-/** `POST /api/me/invites/:inviteId/accept` or `/decline`. */
-export async function answerMyInvite(inviteId: string, answer: "accept" | "decline"): Promise<void> {
-  const res = await studioFetch(`/api/me/invites/${encodeURIComponent(inviteId)}/${answer}`, { method: "POST", credentials: "include" });
+/**
+ * `POST /api/me/invites/:inviteId/accept` or `/decline`. An accept names the role the person saw (`expectedRole`); if
+ * the invite changed meanwhile the server answers 409 INVITE_CHANGED and nothing happens.
+ */
+export async function answerMyInvite(inviteId: string, answer: "accept" | "decline", expectedRole: StudioOrgRole): Promise<void> {
+  const res = await studioFetch(`/api/me/invites/${encodeURIComponent(inviteId)}/${answer}`, {
+    method: "POST",
+    credentials: "include",
+    ...(answer === "accept" ? { headers: { "content-type": "application/json" }, body: JSON.stringify({ expectedRole }) } : {}),
+  });
   await readJsonOrThrow<unknown>(res, answer === "accept" ? "Failed to accept the invite" : "Failed to decline the invite");
 }

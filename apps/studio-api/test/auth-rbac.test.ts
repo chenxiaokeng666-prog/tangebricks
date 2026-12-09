@@ -519,7 +519,7 @@ describe("Story 2.1 — Studio Better Auth login, organizations, roles, and audi
       expect(inviteRes.status).toBe(202);
       const invite = ((await inviteRes.json()) as { invite: { id: string; role: string } }).invite;
       expect(invite.role).toBe(stored);
-      const acceptRes = await callStudio(`/api/me/invites/${invite.id}/accept`, { method: "POST", token: person.token });
+      const acceptRes = await callStudio(`/api/me/invites/${invite.id}/accept`, { token: person.token, body: { expectedRole: stored } });
       expect(acceptRes.status).toBe(200);
       expect(((await acceptRes.json()) as { member: { role: string } }).member.role).toBe(stored);
     }
