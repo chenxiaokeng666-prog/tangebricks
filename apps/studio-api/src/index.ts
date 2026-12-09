@@ -109,7 +109,7 @@ import type { StudioAuditLogInput, StudioAuthSession, StudioAuthUser, StudioCall
 import { BlueprintDO, STUDIO_API_MIGRATION_SQL, ensureStudioD1Schema, generateBatchSummary } from "./blueprint-do.ts";
 import { DurableSandboxPlatform, SandboxDO, TEST_STORE_SANDBOX_ID, selectSandboxPlatform } from "./sandbox-do.ts";
 import type { ProjectDataStoreKind, SandboxDoNamespace, TestStoreStatus } from "./sandbox-do.ts";
-import { ProjectDataSchemaError, applyProjectDataSchema } from "./project-data-schema.ts";
+import { ProjectDataSchemaError, ProjectDataStoreError, applyProjectDataSchema } from "./project-data-schema.ts";
 import { defaultSandboxIdFor } from "./project-purge.ts";
 import type { SandboxPlatform } from "../../../packages/deploy/src/sandbox-dispatcher.ts";
 import type {
@@ -13377,7 +13377,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
 
     const sandboxId = bodyData?.sandboxId ?? existingActiveSandbox?.sandbox_id ?? defaultSandboxIdFor(project);
     // Story 11.25: `test` names the project's test store (`<project>/test`); a preview sandbox never takes it.
-    if (sandboxId === TEST_STORE_SANDBOX_ID) {
+    // A sandbox the project already holds under that name (deployed before the name was reserved) still redeploys.
+    if (sandboxId === TEST_STORE_SANDBOX_ID && existingActiveSandbox?.sandbox_id !== TEST_STORE_SANDBOX_ID) {
       return c.json(
         {
           error: {
@@ -15454,6 +15455,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     secretColumns: string[];
     entityTables: Set<string>;
     schemaSql: string[];
+    /** Story 11.25: false when the blueprint could not be read, so schemaSql is empty from an error, not from the app. */
+    stateRead: boolean;
   }
 
   /** Story 11.25: assembled schemas by project and blueprint version, so a run or a read does not assemble again. */
@@ -15490,6 +15493,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const declaredEntities: string[] = [];
     const entityTables = new Set<string>();
     const schemaSql: string[] = [];
+    let stateRead = false;
     const secretColumns = new Set<string>([
       "password",
       "password_hash",
@@ -15510,6 +15514,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       const stateRes = await stub.fetch(`http://blueprint-do/state?project=${encodeURIComponent(project)}`, { method: "GET" });
       if (stateRes.ok) {
         const current = (await stateRes.json()) as ProjectStatePayload;
+        stateRead = true;
         const bpEntities = current.state?.entities ?? [];
         for (const ent of bpEntities) {
           if (ent?.name) {
@@ -15587,6 +15592,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       secretColumns: [...secretColumns],
       entityTables,
       schemaSql,
+      stateRead,
     };
   }
 
@@ -15612,9 +15618,14 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const description = await describeProjectEnvironmentData(env, project);
     let store: Awaited<ReturnType<DurableSandboxPlatform["ensureTestStore"]>>;
     try {
-      store = await new DurableSandboxPlatform(namespace, project).ensureTestStore(description.schemaSql);
+      // A blueprint that could not be read gives no schema (null), never an empty one: the store is used as it is, not
+      // rebuilt empty.
+      store = await new DurableSandboxPlatform(namespace, project).ensureTestStore(description.stateRead ? description.schemaSql : null);
     } catch (error) {
-      if ((error as { code?: unknown }).code === "DATA_SCHEMA_APPLY_FAILED") throw new ProjectDataSchemaError((error as Error).message);
+      const code = (error as { code?: unknown }).code;
+      if (code === "DATA_SCHEMA_APPLY_FAILED") throw new ProjectDataSchemaError((error as Error).message);
+      if (code === "TEST_STORE_ID_TAKEN") throw new ProjectDataStoreError(code, 409, (error as Error).message);
+      if (code === "PROJECT_STATE_UNAVAILABLE") throw new ProjectDataStoreError(code, 503, (error as Error).message);
       throw error;
     }
     return { sandboxId: TEST_STORE_SANDBOX_ID, d1: store.bindings.d1Binding, rawD1: store.bindings.rawD1, created: store.created };

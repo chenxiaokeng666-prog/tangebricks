@@ -22,6 +22,21 @@ export class ProjectDataSchemaError extends Error {
   }
 }
 
+/** A project data store that cannot be used, with its code and status (Studio's app.onError answers it as is). */
+export class ProjectDataStoreError extends Error {
+  readonly code: "TEST_STORE_ID_TAKEN" | "PROJECT_STATE_UNAVAILABLE";
+  readonly status: 409 | 503;
+  constructor(code: "TEST_STORE_ID_TAKEN" | "PROJECT_STATE_UNAVAILABLE", status: 409 | 503, message: string) {
+    super(message);
+    this.name = "ProjectDataStoreError";
+    this.code = code;
+    this.status = status;
+  }
+  getResponse(): Response {
+    return Response.json({ error: { code: this.code, message: this.message } }, { status: this.status });
+  }
+}
+
 async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -61,12 +76,21 @@ function isCreateOnly(sqlText: string): boolean {
     .every((statement) => /^CREATE\s+(?:UNIQUE\s+)?(?:TABLE|INDEX|VIEW|TRIGGER)\s+IF\s+NOT\s+EXISTS\b/i.test(statement));
 }
 
+/** A deploy that already ran this migration: re-running it finds its column or table there. */
+const ALREADY_APPLIED = /duplicate column name|already exists/i;
+
 /**
- * Applies the schema entries the store has not recorded yet, in order, each statement by statement; the first failure
- * throws ProjectDataSchemaError and leaves that entry unrecorded. A store whose tables were created before this record
- * existed (a preview sandbox's deploy has just applied the same migrations) is adopted once: a create-only entry is run
- * (it only adds what is missing; an error is logged), any other entry (a rename, a data copy, an update) is recorded
- * without running, because the store already ran it and running it twice would change data.
+ * Applies the schema entries the store has not recorded yet, in order. Each entry runs as one batch (one transaction)
+ * with its own record, so an entry that fails part way leaves nothing of itself behind and is tried whole next time; the
+ * first failure throws ProjectDataSchemaError. A store whose tables were created before this record existed (a preview
+ * sandbox's deploy has just applied the same migrations) is adopted once: a create-only entry is run (it only adds what
+ * is missing; an error is logged), any other entry (a rename, a data copy, an update) is recorded without running,
+ * because the store already ran it and running it twice would change data.
+ *
+ * A preview store is also migrated by its deploys, which keep their own record (keyed by migration name, not by this
+ * hash). So an entry that is not create-only and fails because its column or table is already there (a brick added and
+ * redeployed: the deploy ran its ALTER first) is the deploy's work: it is recorded as applied, not re-run and not an
+ * error. Every other failure is surfaced.
  */
 export async function applyProjectDataSchema(db: D1Like, schemaSql: readonly string[]): Promise<{ applied: number; adopted: boolean }> {
   const tracked = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").bind(SCHEMA_APPLIED_TABLE).first<{ name: string }>();
@@ -82,15 +106,26 @@ export async function applyProjectDataSchema(db: D1Like, schemaSql: readonly str
   for (const [index, sqlText] of schemaSql.entries()) {
     const hash = await sha256Hex(sqlText);
     if (done.has(hash)) continue;
-    if (!adopt || isCreateOnly(sqlText)) {
+    const record = () => db.prepare(`INSERT OR IGNORE INTO ${SCHEMA_APPLIED_TABLE} (hash, applied_at) VALUES (?, ?)`).bind(hash, new Date().toISOString());
+    const createOnly = isCreateOnly(sqlText);
+    if (adopt && !createOnly) {
+      await record().run();
+    } else {
+      const statements = splitStatements(sqlText).filter((statement) => withoutComments(statement) !== "");
       try {
-        for (const statement of splitStatements(sqlText)) await db.prepare(statement).run();
+        // The entry and its record in one transaction: all of it, or none of it.
+        await db.batch([...statements.map((statement) => db.prepare(statement)), record()]);
       } catch (error) {
-        if (!adopt) throw new ProjectDataSchemaError(`Schema entry ${index + 1} of ${schemaSql.length} failed: ${describeError(error)}`);
-        console.warn(JSON.stringify({ event: "data_schema.adopt_failed", entry: index + 1, error: describeError(error) }));
+        if (adopt) {
+          console.warn(JSON.stringify({ event: "data_schema.adopt_failed", entry: index + 1, error: describeError(error) }));
+        } else if (!createOnly && ALREADY_APPLIED.test(describeError(error))) {
+          console.log(JSON.stringify({ event: "data_schema.already_applied", entry: index + 1, error: describeError(error) }));
+        } else {
+          throw new ProjectDataSchemaError(`Schema entry ${index + 1} of ${schemaSql.length} failed: ${describeError(error)}`);
+        }
+        await record().run();
       }
     }
-    await db.prepare(`INSERT OR IGNORE INTO ${SCHEMA_APPLIED_TABLE} (hash, applied_at) VALUES (?, ?)`).bind(hash, new Date().toISOString()).run();
     done.add(hash);
     applied += 1;
   }

@@ -90,10 +90,12 @@ test.describe("Story 11.25: test runs get their own per-project test data store"
       await route.continue();
     });
     await page.getByTestId("workflow-test-run").click();
-    await expect(page.getByTestId("workflow-test-preparing")).toContainText("Preparing a test space");
+    await expect(page.getByTestId("workflow-test-preparing").getByText("Preparing a test space…", { exact: true })).toBeVisible();
     releaseRun();
     await expect(page.getByTestId("workflow-test-result")).toHaveAttribute("data-passed", "true", { timeout: 15_000 });
-    await expect(page.getByTestId("workflow-test-data-store")).toContainText("Ran on test data, apart from your preview");
+    await expect(page.getByTestId("workflow-test-data-store")).toHaveText(
+      "Ran on test data, apart from your preview. Test data is cleared after 3 days without a test.",
+    );
     await expect(page.getByTestId("workflow-test-preparing")).toHaveCount(0);
     await expect(page.getByTestId("workflow-test-request-error")).toHaveCount(0);
     await expect(page.getByTestId("node-telemetry-badge-node-pick")).toHaveAttribute("data-status", "succeeded");

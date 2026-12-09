@@ -146,7 +146,10 @@ describe("story 11.25: test runs get their own test data", () => {
     await openAndRun();
 
     await waitFor(() => expect(runs.held()).toBe(1));
-    expect((await screen.findByTestId("workflow-test-preparing")).textContent).toContain(WORKFLOW_TEST_COPY.preparing);
+    // The whole title, with a real ellipsis (U+2026), not a substring.
+    expect(WORKFLOW_TEST_COPY.preparing).toBe("Preparing a test space…");
+    const preparing = await screen.findByTestId("workflow-test-preparing");
+    expect(within(preparing).getByText("Preparing a test space…", { exact: true })).toBeTruthy();
     expect(screen.getByTestId("node-telemetry-badge-pick").getAttribute("data-status")).toBe("queued");
 
     exists = true;

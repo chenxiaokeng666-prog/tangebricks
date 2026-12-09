@@ -216,7 +216,8 @@ export type SandboxDoOp =
    * Story 11.25: makes this DO the project's test store (created, or rebuilt when the schema changed), applies the
    * schema, and pushes the idle deletion out to TEST_STORE_IDLE_MS from now.
    */
-  | { op: "ensureTestStore"; sandboxId: string; project: string; schemaSql: string[] }
+  /** schemaSql null: Studio could not read the blueprint, so the store is used as it is and never rebuilt (or refused). */
+  | { op: "ensureTestStore"; sandboxId: string; project: string; schemaSql: string[] | null }
   | { op: "testStoreStatus"; sandboxId: string }
   | { op: "applyMigration"; sandboxId: string; migration: { name: string; sql: string; sha256: string } }
   | { op: "putStoredGraph"; sandboxId: string; workspaceId: string; graphId: string; graphJson: string; graphHash?: string }
@@ -437,36 +438,59 @@ export class SandboxDO extends DurableObjectBase<unknown> implements SandboxDoRp
     nowMs: number,
   ): Promise<{ created: boolean; rebuilt: boolean } & TestStoreStatus> {
     if (op.sandboxId !== TEST_STORE_SANDBOX_ID) throw new Error(`A test store's sandbox id is "${TEST_STORE_SANDBOX_ID}"`);
-    const schemaHash = await projectDataSchemaHash(op.schemaSql);
+    const schemaSql = op.schemaSql;
+    const schemaHash = schemaSql === null ? null : await projectDataSchemaHash(schemaSql);
     const outcome = await this.ctx.blockConcurrencyWhile(async () => {
       try {
         if (this.kind !== "test" && (await this.ctx.storage.get<number>("state:count")) !== undefined) {
-          // Never turns a preview sandbox into a test store (the id is reserved, so this is a guard, not a path).
-          throw Object.assign(new Error("This Durable Object holds a preview sandbox"), { code: "TEST_STORE_READ_ONLY_KIND" });
+          // Never turns a preview sandbox into a test store: a sandbox named `test` from before the id was reserved holds this
+          // object. A conflict with its code, not a server error.
+          throw Object.assign(new Error(`An older sandbox of project "${op.project}" is named "${TEST_STORE_SANDBOX_ID}", the name of its test data`), {
+            code: "TEST_STORE_ID_TAKEN",
+          });
         }
         let meta = await this.ctx.storage.get<TestStoreMeta>(TEST_STORE_META_KEY);
         let created = false;
         let rebuilt = false;
-        if (meta && meta.schemaHash !== schemaHash) {
+        const realNow = Date.now();
+        if (meta && schemaHash !== null && meta.schemaHash !== schemaHash) {
+          // A rebuild deletes the store's rows. Whether a test run is still writing is not tracked; how long ago the last
+          // one started is (a run lasts seconds), so the log says whether one may still be in flight.
+          const lastUsedMsAgo = realNow - meta.lastUsedAt;
+          console.log(
+            JSON.stringify({
+              event: "test_store.rebuild_wipe",
+              project: op.project,
+              previousSchemaHash: meta.schemaHash,
+              schemaHash,
+              lastUsedMsAgo,
+              runMayBeInFlight: lastUsedMsAgo < 60_000,
+            }),
+          );
           await this.wipe();
           meta = undefined;
           rebuilt = true;
         }
-        const realNow = Date.now();
+        if (!meta && schemaSql === null) {
+          // No schema to build from (the blueprint could not be read): never an empty store made from an error.
+          throw Object.assign(new Error(`Project "${op.project}" could not be read, so its test data could not be made`), {
+            code: "PROJECT_STATE_UNAVAILABLE",
+          });
+        }
         if (!meta) {
           await this.ctx.storage.put(KIND_KEY, "test");
           this.kind = "test";
           this.platform = this.freshPlatform("test");
           const db = await this.platform.ensureDatabase(op.sandboxId, nowMs);
           try {
-            await applyProjectDataSchema(db.rawD1, op.schemaSql);
+            await applyProjectDataSchema(db.rawD1, schemaSql ?? []);
           } catch (error) {
             // Nothing half-built is kept: the next test run starts again from an empty store.
             await this.wipe();
             throw error;
           }
           await this.persist(op.sandboxId);
-          meta = { project: op.project, schemaHash, createdAt: realNow, lastUsedAt: realNow };
+          meta = { project: op.project, schemaHash: schemaHash ?? "", createdAt: realNow, lastUsedAt: realNow };
           created = !rebuilt;
           console.log(JSON.stringify({ event: rebuilt ? "test_store.rebuilt" : "test_store.created", project: op.project, schemaHash }));
         }
@@ -787,7 +811,9 @@ export class DurableSandboxPlatform implements SandboxPlatform {
    * Story 11.25: the project's test store (`<project>/test`), created or rebuilt for `schemaSql` and kept for another
    * idle period, with its database's bindings (read through getDatabaseBindings, as a preview store's are).
    */
-  async ensureTestStore(schemaSql: string[]): Promise<{ created: boolean; rebuilt: boolean; status: TestStoreStatus; bindings: SandboxDatabaseBindings }> {
+  async ensureTestStore(
+    schemaSql: string[] | null,
+  ): Promise<{ created: boolean; rebuilt: boolean; status: TestStoreStatus; bindings: SandboxDatabaseBindings }> {
     const sandboxId = TEST_STORE_SANDBOX_ID;
     const { created, rebuilt, ...status } = await this.call<{ created: boolean; rebuilt: boolean } & TestStoreStatus>(sandboxId, {
       op: "ensureTestStore",

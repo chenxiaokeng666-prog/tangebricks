@@ -14,6 +14,10 @@
 //   one blueprint           -> a test store and a deployed preview store have identical schemas
 //   isolation               -> each project has its own store; a purge deletes it; `test` is reserved as a sandbox id
 //   real preview run        -> 503 PREVIEW_NOT_DEPLOYED without a sandbox
+//   redeploy + ALTER        -> a deploy's own ADD COLUMN is recorded by Studio, never run twice (review finding 1)
+//   one entry, one batch    -> a failing statement leaves nothing of its entry; a retry applies it (finding 2)
+//   unreadable blueprint    -> the store is used as it is or refused with a code, never rebuilt empty (finding 4)
+//   legacy `test` sandbox   -> a coded 409 for a test run; the sandbox still redeploys (finding 5)
 //   env.DB                  -> no studio-api source reads it
 import { env } from "cloudflare:workers";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
@@ -31,7 +35,7 @@ import blueprintDoSource from "../src/blueprint-do.ts?raw";
 import projectPurgeSource from "../src/project-purge.ts?raw";
 import { createStudioApiApp, ensureStudioD1Schema, getStudioSandboxPlatform, resetStudioDeployTestState } from "../src/index.ts";
 import type { StudioApiEnv } from "../src/index.ts";
-import { SCHEMA_APPLIED_TABLE } from "../src/project-data-schema.ts";
+import { SCHEMA_APPLIED_TABLE, applyProjectDataSchema } from "../src/project-data-schema.ts";
 import { defaultSandboxIdFor, purgeProjectState } from "../src/project-purge.ts";
 import { DurableSandboxPlatform, TEST_STORE_SANDBOX_ID, sandboxDurableObjectName } from "../src/sandbox-do.ts";
 import type { SandboxDoNamespace } from "../src/sandbox-do.ts";
@@ -140,6 +144,58 @@ async function brandNewProject(label: string) {
   });
   expect(seeded.status, seeded.text).toBe(200);
   return { token, orgId, project, headers };
+}
+
+/** core-auth's secrets, bound so the project deploys. */
+async function bindAuthSecrets(p: { token: string; project: string; headers: Record<string, string> }) {
+  for (const secName of ["BETTER_AUTH_SECRET", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"]) {
+    const secret = await call(`/api/projects/${p.project}/secrets`, {
+      token: p.token,
+      headers: p.headers,
+      body: {
+        ref: `sec_${p.project.replace(/-/g, "_")}_${secName.toLowerCase()}`,
+        kind: "brick_secret",
+        label: secName,
+        appOrBrick: "core-auth",
+        value: `test_only_${secName.toLowerCase()}_value_12345`,
+        bindTarget: { targetKind: "brick", targetId: "core-auth", secretName: secName },
+      },
+    });
+    expect(secret.status, secret.text).toBe(200);
+  }
+}
+
+const realRun = (p: { token: string; orgId: string; project: string }) =>
+  call(`/api/projects/${p.project}/workflows/wf_write/runs`, { token: p.token, body: { orgId: p.orgId, mode: "run", triggerPayload: {} } });
+
+/** A blueprint DO namespace whose stubs fail the state read describeProjectEnvironmentData makes, and nothing else. */
+function failingSchemaReads(real: DurableObjectNamespace): DurableObjectNamespace {
+  return new Proxy(real, {
+    get(target, prop) {
+      if (prop === "get") {
+        return (id: DurableObjectId) => {
+          const stub = target.get(id);
+          return new Proxy(stub, {
+            get(s, key) {
+              if (key === "fetch") {
+                return (input: Request | string | URL, init?: RequestInit) => {
+                  const url = String(input instanceof Request ? input.url : input);
+                  if (url.includes("blueprint-do/state") && (new Error().stack ?? "").includes("describeProjectEnvironmentData")) {
+                    return Promise.resolve(new Response("unavailable", { status: 500 }));
+                  }
+                  return s.fetch(input, init);
+                };
+              }
+              const value = Reflect.get(s, key) as unknown;
+              return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(s) : value;
+            },
+          });
+        };
+      }
+      const value = Reflect.get(target, prop) as unknown;
+      return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+    },
+  });
 }
 
 const testRun = (p: { token: string; orgId: string; project: string }, extra: Record<string, unknown> = {}) =>
@@ -291,6 +347,10 @@ describe("Story 11.25: test runs write to the project's own test store", () => {
 
     expect((await testRun(p)).status).toBe(200);
     expect(logs.filter((l) => l.includes('"test_store.rebuilt"') && l.includes(p.project))).toHaveLength(1);
+    // The wipe itself is logged, with how long ago the last test run started (review 11.25, finding 6).
+    const wipe = logs.find((l) => l.includes('"test_store.rebuild_wipe"') && l.includes(p.project));
+    expect(wipe).toBeDefined();
+    expect(JSON.parse(wipe!)).toMatchObject({ runMayBeInFlight: expect.any(Boolean), lastUsedMsAgo: expect.any(Number) });
     expect(await testStoreRows(p.project)).toBe(1);
     const bindings = await new DurableSandboxPlatform(namespace, p.project).getDatabaseBindings(TEST_STORE_SANDBOX_ID);
     expect(await hasTable(bindings!.rawD1, "ent_tickets")).toBe(true);
@@ -342,21 +402,7 @@ describe("Story 11.25: test runs write to the project's own test store", () => {
 
   it("a test store and a deployed preview store built from one blueprint have identical schemas", async () => {
     const p = await brandNewProject("same");
-    for (const secName of ["BETTER_AUTH_SECRET", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"]) {
-      const secret = await call(`/api/projects/${p.project}/secrets`, {
-        token: p.token,
-        headers: p.headers,
-        body: {
-          ref: `sec_${p.project.replace(/-/g, "_")}_${secName.toLowerCase()}`,
-          kind: "brick_secret",
-          label: secName,
-          appOrBrick: "core-auth",
-          value: `test_only_${secName.toLowerCase()}_value_12345`,
-          bindTarget: { targetKind: "brick", targetId: "core-auth", secretName: secName },
-        },
-      });
-      expect(secret.status, secret.text).toBe(200);
-    }
+    await bindAuthSecrets(p);
     // `test` is reserved for the test store: no preview sandbox takes it.
     const reserved = await call(`/api/projects/${p.project}/sandbox/deploy`, {
       token: p.token,
@@ -415,6 +461,114 @@ describe("Story 11.25: test runs write to the project's own test store", () => {
     const step = await call(`/api/projects/${p.project}/workflows/wf_write/nodes/write/test-step`, { token: p.token, body: { orgId: p.orgId, input: {} } });
     expect(step.status, step.text).toBe(200);
     expect(await testStoreRows(p.project)).toBe(1);
+  });
+
+  it("a preview redeployed with a brick whose migration adds a column still runs: Studio records the deploy's ALTER, never runs it twice", async () => {
+    const p = await brandNewProject("redeploy");
+    await bindAuthSecrets(p);
+    const first = await call(`/api/projects/${p.project}/sandbox/deploy`, { token: p.token, headers: p.headers, body: { orgId: p.orgId } });
+    expect(first.status, first.text).toBe(200);
+    expect((await realRun(p)).status).toBe(200);
+
+    // cron-alarms' 0002 is ALTER TABLE ... ADD COLUMN: the redeploy runs it before Studio's next run sees it.
+    const added = await call(`/api/projects/${p.project}/ops`, {
+      token: p.token,
+      headers: p.headers,
+      body: { ops: [{ opId: "r-cron", type: "enable_brick", brickId: "cron-alarms", config: {} }] },
+    });
+    expect(added.status, added.text).toBe(200);
+    // The deploy applies the migration, then Studio's schema pass over the same store finds its column there.
+    const logs: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => void logs.push(args.map(String).join(" ")));
+    const second = await call(`/api/projects/${p.project}/sandbox/deploy`, { token: p.token, headers: p.headers, body: { orgId: p.orgId } });
+    expect(second.status, second.text).toBe(200);
+    expect(second.body.sandboxId).toBe(first.body.sandboxId);
+    const after = await realRun(p);
+    expect(after.status, after.text).toBe(200);
+    expect(logs.some((l) => l.includes('"data_schema.already_applied"') && l.includes("duplicate column"))).toBe(true);
+    // And the next run finds it recorded: nothing is tried again.
+    logs.length = 0;
+    expect((await realRun(p)).status).toBe(200);
+    expect(logs.some((l) => l.includes('"data_schema.already_applied"'))).toBe(false);
+    const previewDb = (await new DurableSandboxPlatform(namespace, p.project).getDatabaseBindings(second.body.sandboxId as string))!.rawD1;
+    const columns = ((await previewDb.prepare("PRAGMA table_info(cron_schedules)").all<{ name: string }>()).results ?? []).map((c) => c.name);
+    expect(columns).toEqual(expect.arrayContaining(["catch_up", "max_catch_up"]));
+  });
+
+  it("each schema entry is one transaction: a failing second statement leaves nothing of the entry, and a retry applies it", async () => {
+    const project = `tds-atomic-${crypto.randomUUID().slice(0, 8)}`;
+    const db = (await new DurableSandboxPlatform(namespace, project).ensureDatabase(`sbx-atomic-${crypto.randomUUID().slice(0, 8)}`)).rawD1;
+    const entry = "CREATE TABLE IF NOT EXISTS atomic_a (id TEXT);\nINSERT INTO atomic_missing (id) VALUES ('x');";
+    await expect(applyProjectDataSchema(db, [entry])).rejects.toMatchObject({ code: "DATA_SCHEMA_APPLY_FAILED" });
+    expect(await hasTable(db, "atomic_a")).toBe(false);
+    expect(await db.prepare(`SELECT COUNT(*) AS n FROM ${SCHEMA_APPLIED_TABLE}`).first()).toEqual({ n: 0 });
+
+    await db.prepare("CREATE TABLE atomic_missing (id TEXT)").run();
+    expect(await applyProjectDataSchema(db, [entry])).toMatchObject({ applied: 1 });
+    expect(await hasTable(db, "atomic_a")).toBe(true);
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM atomic_missing").first()).toEqual({ n: 1 });
+    // Recorded with it: applying again runs nothing.
+    expect(await applyProjectDataSchema(db, [entry])).toMatchObject({ applied: 0 });
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM atomic_missing").first()).toEqual({ n: 1 });
+  });
+
+  it("a blueprint that cannot be read never rebuilds the test store empty: it is used as it is, or refused with a code", async () => {
+    // In the DO: no schema (null) keeps the store and its rows; with no store yet it is refused.
+    const project = `tds-noread-${crypto.randomUUID().slice(0, 8)}`;
+    const platform = new DurableSandboxPlatform(namespace, project);
+    const made = await platform.ensureTestStore(["CREATE TABLE IF NOT EXISTS kept (id TEXT);"]);
+    await made.bindings.rawD1.prepare("INSERT INTO kept (id) VALUES ('row')").run();
+    const reused = await platform.ensureTestStore(null);
+    expect(reused).toMatchObject({ created: false, rebuilt: false });
+    expect(reused.status).toMatchObject({ exists: true, createdAt: made.status.exists ? made.status.createdAt : "" });
+    expect(await reused.bindings.rawD1.prepare("SELECT COUNT(*) AS n FROM kept").first()).toEqual({ n: 1 });
+    await expect(new DurableSandboxPlatform(namespace, `${project}-none`).ensureTestStore(null)).rejects.toMatchObject({ code: "PROJECT_STATE_UNAVAILABLE" });
+
+    // Through Studio: the run's own read works, the schema read fails; the store and its rows stay.
+    const p = await brandNewProject("noread");
+    expect((await testRun(p)).status).toBe(200);
+    expect(await testStoreRows(p.project)).toBe(1);
+    const failingEnv: StudioApiEnv = { ...DO_ENV, BLUEPRINT_DO: failingSchemaReads(DO_ENV.BLUEPRINT_DO as unknown as DurableObjectNamespace) as never };
+    const run = await call(`/api/projects/${p.project}/workflows/wf_write/runs`, {
+      token: p.token,
+      body: { orgId: p.orgId, mode: "test", triggerPayload: {} },
+      env: failingEnv,
+    });
+    expect(run.status, run.text).toBe(200);
+    expect(await testStoreRows(p.project)).toBe(2);
+
+    // A project with no test store yet: the test is refused with the code, and no empty store is made.
+    const q = await brandNewProject("noread-new");
+    const refused = await call(`/api/projects/${q.project}/workflows/wf_write/runs`, {
+      token: q.token,
+      body: { orgId: q.orgId, mode: "test", triggerPayload: {} },
+      env: failingEnv,
+    });
+    expect(refused.status, refused.text).toBe(503);
+    expect(refused.body.error.code).toBe("PROJECT_STATE_UNAVAILABLE");
+    expect(await new DurableSandboxPlatform(namespace, q.project).testStoreStatus()).toEqual({ exists: false });
+  });
+
+  it("a sandbox named test from before the name was reserved: a test run gets a coded 409, and the sandbox still redeploys", async () => {
+    const p = await brandNewProject("legacy");
+    await bindAuthSecrets(p);
+    // What an older Studio left: an active preview sandbox named `test`, in the object the test store now uses.
+    await new DurableSandboxPlatform(namespace, p.project).ensureDatabase(TEST_STORE_SANDBOX_ID);
+    await studioDb
+      .prepare(
+        `INSERT INTO studio_sandboxes (sandbox_id, project_id, org_id, dispatch_namespace, build_hash, code_hash, graph_hash, deployed_rev, preview_url, status, created_at, expires_at)
+         VALUES (?, ?, ?, 'px-sandboxes', 'b', 'c', 'g', 1, 'https://x.example', 'active', ?, ?)`,
+      )
+      .bind(TEST_STORE_SANDBOX_ID, p.project, p.orgId, new Date().toISOString(), new Date(Date.now() + 86_400_000).toISOString())
+      .run();
+
+    const test = await testRun(p);
+    expect(test.status, test.text).toBe(409);
+    expect(test.body.error.code).toBe("TEST_STORE_ID_TAKEN");
+
+    const redeploy = await call(`/api/projects/${p.project}/sandbox/deploy`, { token: p.token, headers: p.headers, body: { orgId: p.orgId } });
+    expect(redeploy.status, redeploy.text).toBe(200);
+    expect(redeploy.body.sandboxId).toBe(TEST_STORE_SANDBOX_ID);
   });
 
   it("no studio-api source reads env.DB", () => {

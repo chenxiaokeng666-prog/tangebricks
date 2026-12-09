@@ -184,6 +184,8 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   PREVIEW_NOT_DEPLOYED: { sentence: "This project has no preview yet.", fix: "Deploy a preview from Deploys, then try again." },
   DATA_SCHEMA_APPLY_FAILED: { sentence: "The app's data tables couldn't be created.", fix: "Check the entities and bricks the details name, then try again." },
   TEST_STORE_READ_ONLY_KIND: { sentence: "Test data can't be used for that.", fix: "Run a test instead." },
+  TEST_STORE_ID_TAKEN: { sentence: "An older sandbox of this project uses the name kept for test data.", fix: "End that sandbox, then run the test again." },
+  PROJECT_STATE_UNAVAILABLE: { sentence: "Studio couldn't read the project to set up its test data.", fix: "Try the test again in a moment." },
   SANDBOX_LIVE_PAYMENTS_BLOCKED: { sentence: "The sandbox can't take real payments.", fix: "Use test keys, or move to your Cloudflare account." },
   SANDBOX_QUOTA_EXCEEDED: SANDBOX_LIMIT,
   SANDBOX_STORAGE_CAP_EXCEEDED: SANDBOX_LIMIT,

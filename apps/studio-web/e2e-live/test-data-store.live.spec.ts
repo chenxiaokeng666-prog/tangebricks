@@ -108,14 +108,16 @@ test("a test run in a brand-new project writes to its own test data store on the
   });
   const started = Date.now();
   await page.getByTestId("workflow-test-run").click();
-  await expect(page.getByTestId("workflow-test-preparing")).toContainText("Preparing a test space", { timeout: 30_000 });
+  await expect(page.getByTestId("workflow-test-preparing").getByText("Preparing a test space…", { exact: true })).toBeVisible({ timeout: 30_000 });
   result.preparingShown = true;
   release();
   const first = (await (await firstResponse).json()) as { mode?: string; dataStore?: string; runStatus?: string };
   result.firstTest = { status: first.runStatus, mode: first.mode, dataStore: first.dataStore, ms: Date.now() - started };
   expect(first).toMatchObject({ mode: "test", dataStore: "test", runStatus: "succeeded" });
   await expect(page.getByTestId("workflow-test-result")).toHaveAttribute("data-passed", "true", { timeout: 60_000 });
-  await expect(page.getByTestId("workflow-test-data-store")).toContainText("Ran on test data, apart from your preview");
+  await expect(page.getByTestId("workflow-test-data-store")).toHaveText(
+    "Ran on test data, apart from your preview. Test data is cleared after 3 days without a test.",
+  );
   await expect(page.getByTestId("workflow-test-preparing")).toHaveCount(0);
   await page.unroute(runsPath);
 
