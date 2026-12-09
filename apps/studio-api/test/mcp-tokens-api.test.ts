@@ -8,6 +8,7 @@ import { applyMigration, splitStatements } from "@tangebricks/sdk";
 import type { D1Like } from "@tangebricks/sdk";
 import studioAuthOrgsSql from "../migrations/0001_studio_auth_orgs.sql?raw";
 import lastUsedSql from "../migrations/0011_mcp_token_last_used.sql?raw";
+import { revokeMcpTokenRow, writeMcpTokenScopes } from "../src/auth.ts";
 import { app as studioApp, ensureStudioD1Schema } from "../src/index.ts";
 import type { StudioApiEnv } from "../src/index.ts";
 
@@ -408,5 +409,146 @@ describe("Story 11.12: Agents API", () => {
       if (issuanceAnswers.has(text)) continue;
       for (const token of issuedTokens) expect(text.includes(token)).toBe(false);
     }
+  });
+});
+
+// Story 11.13 review: "only an owner touches an owner" for issuing too; a scope change and a revoke land as one guarded
+// write (the token as read, the caller still a manager, an owner's agent widened only by an owner); revoke is idempotent.
+describe("Story 11.13: guarded token writes", () => {
+  async function member(w: World, role: "admin" | "builder" | "owner") {
+    const user = await signUp(role);
+    expect((await call(`/api/orgs/${w.orgA}/members`, { token: w.ownerA.token, body: { email: user.email, role } })).status).toBe(201);
+    return user;
+  }
+  const setRole = (orgId: string, userId: string, role: string) =>
+    studioDb.prepare("UPDATE studio_org_members SET role = ? WHERE org_id = ? AND user_id = ?").bind(role, orgId, userId).run();
+  const scopesOf = async (tokenId: string) =>
+    (await studioDb.prepare("SELECT scopes FROM studio_mcp_tokens WHERE id = ?").bind(tokenId).first<{ scopes: string }>())?.scopes;
+
+  it("lets only an owner issue a token that acts for an owner", async () => {
+    const w = await world();
+    const admin = await member(w, "admin");
+    const builder = await member(w, "builder");
+    const coOwner = await member(w, "owner");
+
+    const forOwner = await call(`/api/orgs/${w.orgA}/mcp-tokens`, { token: admin.token, body: { projectId: w.p1, userId: w.ownerA.userId, scopes: ["read"] } });
+    expect(forOwner.status).toBe(403);
+    expect(forOwner.body.error.code).toBe("FORBIDDEN_ROLE");
+    const refused = (await auditEntries(w.ownerA, w.orgA, "org.mcp_token.create")).filter((e) => e.status === "forbidden");
+    expect(refused.some((e) => e.details.callerRole === "admin" && e.details.targetRole === "owner")).toBe(true);
+
+    const forSelf = await call(`/api/orgs/${w.orgA}/mcp-tokens`, { token: admin.token, body: { projectId: w.p1, scopes: ["read", "deploy"] } });
+    expect(forSelf.status).toBe(201);
+    issuedTokens.push(forSelf.body.token as string);
+    const forBuilder = await call(`/api/orgs/${w.orgA}/mcp-tokens`, {
+      token: admin.token,
+      body: { projectId: w.p1, userId: builder.userId, scopes: ["read"] },
+    });
+    expect(forBuilder.status).toBe(201);
+    issuedTokens.push(forBuilder.body.token as string);
+    const ownerForOwner = await call(`/api/orgs/${w.orgA}/mcp-tokens`, {
+      token: w.ownerA.token,
+      body: { projectId: w.p1, userId: coOwner.userId, scopes: ["read"] },
+    });
+    expect(ownerForOwner.status).toBe(201);
+    issuedTokens.push(ownerForOwner.body.token as string);
+  });
+
+  it("misses a scope change when the scopes changed after they were read", async () => {
+    const w = await world();
+    const admin = await member(w, "admin");
+    const agent = await issue(admin, w.orgA, w.p1, ["read", "edit"]);
+    await studioDb.prepare("UPDATE studio_mcp_tokens SET scopes = 'read' WHERE id = ?").bind(agent.id).run();
+    const miss = await writeMcpTokenScopes(studioDb, {
+      orgId: w.orgA,
+      tokenId: agent.id,
+      callerUserId: admin.userId,
+      callerRole: "admin",
+      expectedScopes: "read,edit",
+      scopes: ["read", "edit", "deploy"],
+      adds: true,
+    });
+    expect(miss).toMatchObject({ status: 409, code: "MCP_TOKEN_CHANGED" });
+    expect(await scopesOf(agent.id)).toBe("read");
+  });
+
+  it("refuses an admin's widening when the agent's member became an owner mid-request", async () => {
+    const w = await world();
+    const admin = await member(w, "admin");
+    const builder = await member(w, "builder");
+    const issued = await call(`/api/orgs/${w.orgA}/mcp-tokens`, { token: admin.token, body: { projectId: w.p1, userId: builder.userId, scopes: ["read"] } });
+    expect(issued.status).toBe(201);
+    issuedTokens.push(issued.body.token as string);
+    const tokenId = issued.body.id as string;
+    // read as a builder's agent, then the builder is made an owner before the write
+    await setRole(w.orgA, builder.userId, "owner");
+    const miss = await writeMcpTokenScopes(studioDb, {
+      orgId: w.orgA,
+      tokenId,
+      callerUserId: admin.userId,
+      callerRole: "admin",
+      expectedScopes: "read",
+      scopes: ["read", "deploy"],
+      adds: true,
+    });
+    expect(miss).toMatchObject({ status: 403, code: "FORBIDDEN_ROLE", forbidden: { targetRole: "owner" } });
+    expect(await scopesOf(tokenId)).toBe("read");
+    // narrowing needs no owner: an admin's narrowing of the same agent still lands
+    await studioDb.prepare("UPDATE studio_mcp_tokens SET scopes = 'read,edit' WHERE id = ?").bind(tokenId).run();
+    expect(
+      await writeMcpTokenScopes(studioDb, {
+        orgId: w.orgA,
+        tokenId,
+        callerUserId: admin.userId,
+        callerRole: "admin",
+        expectedScopes: "read,edit",
+        scopes: ["read"],
+        adds: false,
+      }),
+    ).toBeNull();
+  });
+
+  it("refuses a scope change and a revoke when the caller was demoted mid-request", async () => {
+    const w = await world();
+    const admin = await member(w, "admin");
+    const agent = await issue(admin, w.orgA, w.p1, ["read", "edit"]);
+    await setRole(w.orgA, admin.userId, "builder");
+    const miss = await writeMcpTokenScopes(studioDb, {
+      orgId: w.orgA,
+      tokenId: agent.id,
+      callerUserId: admin.userId,
+      callerRole: "admin",
+      expectedScopes: "read,edit",
+      scopes: ["read"],
+      adds: false,
+    });
+    expect(miss).toMatchObject({ status: 403, code: "FORBIDDEN_ROLE", forbidden: { callerRole: "builder" } });
+    const revoke = await revokeMcpTokenRow(studioDb, { orgId: w.orgA, tokenId: agent.id, callerUserId: admin.userId, nowIso: new Date().toISOString() });
+    expect(revoke).toMatchObject({ status: 403, code: "FORBIDDEN_ROLE" });
+    expect(await scopesOf(agent.id)).toBe("read,edit");
+    const row = await studioDb.prepare("SELECT revoked_at FROM studio_mcp_tokens WHERE id = ?").bind(agent.id).first<{ revoked_at: string | null }>();
+    expect(row?.revoked_at).toBeNull();
+  });
+
+  it("revokes once: a second revoke answers the stored time with no new audit entry; unknown ids are not found", async () => {
+    const w = await world();
+    const agent = await issue(w.ownerA, w.orgA, w.p1, ["read"]);
+    const first = await call(`/api/orgs/${w.orgA}/mcp-tokens/${agent.id}`, { method: "DELETE", token: w.ownerA.token });
+    expect(first.status).toBe(200);
+    const second = await call(`/api/orgs/${w.orgA}/mcp-tokens/${agent.id}`, { method: "DELETE", token: w.ownerA.token });
+    expect(second.status).toBe(200);
+    expect(second.body.revokedAt).toBe(first.body.revokedAt);
+    const succeeded = (await auditEntries(w.ownerA, w.orgA, "org.mcp_token.revoke")).filter((e) => e.status === "succeeded" && e.details.tokenId === agent.id);
+    expect(succeeded).toHaveLength(1);
+    expect(succeeded[0]?.targetRef ?? succeeded[0]?.target_ref).toBe(agent.id);
+
+    const bToken = await issue(w.ownerB, w.orgB, w.pB, ["read"]);
+    for (const id of [bToken.id, "mcp_does_not_exist", "not-a-token-id"]) {
+      const res = await call(`/api/orgs/${w.orgA}/mcp-tokens/${id}`, { method: "DELETE", token: w.ownerA.token });
+      expect(res.status, id).toBe(404);
+      expect(res.body.error.code).toBe("MCP_TOKEN_NOT_FOUND");
+    }
+    const bRow = await studioDb.prepare("SELECT revoked_at FROM studio_mcp_tokens WHERE id = ?").bind(bToken.id).first<{ revoked_at: string | null }>();
+    expect(bRow?.revoked_at).toBeNull();
   });
 });

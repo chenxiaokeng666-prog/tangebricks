@@ -1140,6 +1140,122 @@ function canonicalMcpScopes(scopes: readonly string[]): StudioMcpScope[] {
   return STUDIO_MCP_SCOPES.filter((scope) => scopes.includes(scope));
 }
 
+/** Story 11.13 review: why a guarded token write missed, as the route answers it. */
+export interface McpTokenWriteMiss {
+  status: 403 | 404 | 409;
+  code: "MCP_TOKEN_NOT_FOUND" | "MCP_TOKEN_REVOKED" | "MCP_TOKEN_CHANGED" | "FORBIDDEN_ROLE";
+  message: string;
+  /** Audit details when the miss is a refusal (a role changed under the request). */
+  forbidden?: Record<string, unknown>;
+}
+
+const MCP_TOKEN_NOT_FOUND_MISS: McpTokenWriteMiss = { status: 404, code: "MCP_TOKEN_NOT_FOUND", message: "No MCP token with that id in this organization" };
+const MCP_TOKEN_NOT_FOUND_MISS_BODY = { code: MCP_TOKEN_NOT_FOUND_MISS.code, message: MCP_TOKEN_NOT_FOUND_MISS.message };
+
+/**
+ * Story 11.13 review: a scope change as one compare-and-swap, like writeMemberRole. It lands only if the token is still
+ * the one read (same scopes, not revoked), the caller is still an owner or admin, and, when it adds scopes for a caller
+ * who is not an owner, the token's member is still not an owner. A miss is explained from a fresh read.
+ */
+export async function writeMcpTokenScopes(
+  db: D1Like,
+  write: {
+    orgId: string;
+    tokenId: string;
+    callerUserId: string;
+    callerRole: StudioOrgRole;
+    expectedScopes: string;
+    scopes: readonly StudioMcpScope[];
+    adds: boolean;
+  },
+): Promise<McpTokenWriteMiss | null> {
+  const ownerGuard = write.adds && write.callerRole !== "owner";
+  const managers: StudioOrgRole[] = ["owner", "admin"];
+  const res = await db
+    .prepare(
+      `UPDATE studio_mcp_tokens SET scopes = ?
+       WHERE id = ? AND org_id = ? AND revoked_at IS NULL AND scopes = ?
+         AND ${callerStillAllowedSql(managers)}
+         ${ownerGuard ? "AND NOT EXISTS (SELECT 1 FROM studio_org_members m WHERE m.org_id = studio_mcp_tokens.org_id AND m.user_id = studio_mcp_tokens.user_id AND m.role = 'owner')" : ""}`,
+    )
+    .bind(write.scopes.join(","), write.tokenId, write.orgId, write.expectedScopes, write.orgId, write.callerUserId, ...managers)
+    .run();
+  if (res.meta.changes > 0) return null;
+  const row = await db
+    .prepare(
+      `SELECT t.scopes, t.revoked_at, m.role AS user_role FROM studio_mcp_tokens t
+       LEFT JOIN studio_org_members m ON m.org_id = t.org_id AND m.user_id = t.user_id
+       WHERE t.id = ? AND t.org_id = ? LIMIT 1`,
+    )
+    .bind(write.tokenId, write.orgId)
+    .first<{ scopes: string; revoked_at: string | null; user_role: StudioOrgRole | null }>();
+  if (!row) return MCP_TOKEN_NOT_FOUND_MISS;
+  if (row.revoked_at !== null) return { status: 409, code: "MCP_TOKEN_REVOKED", message: "This MCP token is revoked; its scopes can no longer change" };
+  const changed: McpTokenWriteMiss = {
+    status: 409,
+    code: "MCP_TOKEN_CHANGED",
+    message: "This MCP token's scopes changed while you were changing them; load them again",
+  };
+  if (row.scopes !== write.expectedScopes) return changed;
+  const caller = await db
+    .prepare("SELECT role FROM studio_org_members WHERE org_id = ? AND user_id = ? LIMIT 1")
+    .bind(write.orgId, write.callerUserId)
+    .first<{ role: StudioOrgRole }>();
+  if (!caller || !canManageOrg(caller.role)) {
+    return {
+      status: 403,
+      code: "FORBIDDEN_ROLE",
+      message: "Only owner or admin can change MCP token scopes",
+      forbidden: { code: "FORBIDDEN_ROLE", callerRole: caller?.role ?? null, changedDuringRequest: true },
+    };
+  }
+  if (ownerGuard && row.user_role === "owner") {
+    return {
+      status: 403,
+      code: "FORBIDDEN_ROLE",
+      message: "Only an owner can add scopes to an agent that acts for an owner; an admin may narrow or revoke it",
+      forbidden: { code: "FORBIDDEN_ROLE", callerRole: caller.role, targetRole: "owner", changedDuringRequest: true },
+    };
+  }
+  return changed;
+}
+
+/**
+ * Story 11.13 review: a revoke that lands once. It sets revoked_at only on a live token and only while the caller is
+ * still an owner or admin. A token already revoked answers with its stored time (no second revoke); one that does not
+ * exist in this org is not found; a caller whose role changed under the request is refused.
+ */
+export async function revokeMcpTokenRow(
+  db: D1Like,
+  write: { orgId: string; tokenId: string; callerUserId: string; nowIso: string },
+): Promise<{ revokedAt: string; already: boolean } | McpTokenWriteMiss> {
+  const managers: StudioOrgRole[] = ["owner", "admin"];
+  const res = await db
+    .prepare(
+      `UPDATE studio_mcp_tokens SET revoked_at = ?
+       WHERE id = ? AND org_id = ? AND revoked_at IS NULL AND ${callerStillAllowedSql(managers)}`,
+    )
+    .bind(write.nowIso, write.tokenId, write.orgId, write.orgId, write.callerUserId, ...managers)
+    .run();
+  if (res.meta.changes > 0) return { revokedAt: write.nowIso, already: false };
+  const row = await db
+    .prepare("SELECT revoked_at FROM studio_mcp_tokens WHERE id = ? AND org_id = ? LIMIT 1")
+    .bind(write.tokenId, write.orgId)
+    .first<{ revoked_at: string | null }>();
+  if (!row) return MCP_TOKEN_NOT_FOUND_MISS;
+  if (row.revoked_at !== null) return { revokedAt: row.revoked_at, already: true };
+  const caller = await db
+    .prepare("SELECT role FROM studio_org_members WHERE org_id = ? AND user_id = ? LIMIT 1")
+    .bind(write.orgId, write.callerUserId)
+    .first<{ role: StudioOrgRole }>();
+  return {
+    status: 403,
+    code: "FORBIDDEN_ROLE",
+    message: "Only owner or admin can revoke MCP tokens",
+    forbidden: { code: "FORBIDDEN_ROLE", callerRole: caller?.role ?? null, changedDuringRequest: true },
+  };
+}
+
 function mcpTokenSummary(row: McpTokenSummaryRow) {
   return {
     id: row.id,
@@ -2273,6 +2389,20 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
     if (!targetMember) {
       return c.json({ error: { code: "MEMBER_NOT_FOUND", message: "Target user is not a member of this organization" } }, 404);
     }
+    // Story 11.13 review (the 11.15 rule, "only an owner touches an owner"): a token acts for its member, so only an
+    // owner issues one that acts for an owner. An admin issues for themselves, builders and viewers.
+    if (targetMember.role === "owner" && callerMember.role !== "owner") {
+      await recordStudioAuditLog(db, {
+        orgId,
+        actorType: resolved.caller.author.type,
+        actorId: resolved.caller.author.id,
+        action: "org.mcp_token.create",
+        status: "forbidden",
+        details: { code: "FORBIDDEN_ROLE", callerRole: callerMember.role, targetRole: "owner", targetUserId },
+        request: c.req.raw,
+      });
+      return c.json({ error: { code: "FORBIDDEN_ROLE", message: "Only an owner can issue an MCP token that acts for an owner" } }, 403);
+    }
 
     const clientName = parsed.data.clientName ?? parsed.data.client ?? parsed.data.name ?? "claude-code";
     const defaultScopes: StudioMcpScope[] = targetMember.role === "viewer" ? ["read"] : ["read", "edit"];
@@ -2378,15 +2508,20 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
     const orgId = c.req.param("orgId");
     const tokenId = c.req.param("tokenId");
     const db = c.env.STUDIO_DB;
+    // Story 11.13 review: as PATCH, an id that cannot exist never reaches the audit log and answers 404 once allowed.
+    const tokenIdValid = MCP_TOKEN_ID_PATTERN.test(tokenId);
+    const auditTokenId = tokenIdValid ? tokenId : null;
 
     if (resolved.caller.kind === "mcp_token") {
       await recordStudioAuditLog(db, {
-        orgId,
+        orgId: resolved.caller.orgId,
         actorType: resolved.caller.author.type,
         actorId: resolved.caller.author.id,
         action: "org.mcp_token.revoke",
         status: "forbidden",
-        details: { code: "FORBIDDEN_TOKEN_CALLER", tokenId },
+        targetRef: auditTokenId,
+        details: { code: "FORBIDDEN_TOKEN_CALLER", tokenId: auditTokenId, requestedOrgId: orgId },
+        request: c.req.raw,
       });
       return c.json(
         {
@@ -2411,7 +2546,9 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
         actorId: resolved.caller.author.id,
         action: "org.mcp_token.revoke",
         status: "forbidden",
-        details: { tokenId, callerRole: callerMember?.role ?? null },
+        targetRef: auditTokenId,
+        details: { tokenId: auditTokenId, callerRole: callerMember?.role ?? null },
+        request: c.req.raw,
       });
       return c.json(
         {
@@ -2424,19 +2561,50 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
       );
     }
 
-    const nowIso = new Date().toISOString();
-    await db.prepare("UPDATE studio_mcp_tokens SET revoked_at = ? WHERE id = ? AND org_id = ?").bind(nowIso, tokenId, orgId).run();
+    if (!tokenIdValid) {
+      return c.json({ error: MCP_TOKEN_NOT_FOUND_MISS_BODY }, 404);
+    }
+    const target = await db
+      .prepare("SELECT project_id FROM studio_mcp_tokens WHERE id = ? AND org_id = ? LIMIT 1")
+      .bind(tokenId, orgId)
+      .first<{ project_id: string | null }>();
+    if (!target) {
+      return c.json({ error: MCP_TOKEN_NOT_FOUND_MISS_BODY }, 404);
+    }
 
-    await recordStudioAuditLog(db, {
-      orgId,
-      actorType: resolved.caller.author.type,
-      actorId: resolved.caller.author.id,
-      action: "org.mcp_token.revoke",
-      status: "succeeded",
-      details: { tokenId, revokedAt: nowIso },
-    });
+    const result = await revokeMcpTokenRow(db, { orgId, tokenId, callerUserId: resolved.caller.userId, nowIso: new Date().toISOString() });
+    if ("status" in result) {
+      if (result.forbidden) {
+        await recordStudioAuditLog(db, {
+          orgId,
+          projectId: target.project_id,
+          actorType: resolved.caller.author.type,
+          actorId: resolved.caller.author.id,
+          action: "org.mcp_token.revoke",
+          status: "forbidden",
+          targetRef: tokenId,
+          details: { ...result.forbidden, tokenId },
+          request: c.req.raw,
+        });
+      }
+      return c.json({ error: { code: result.code, message: result.message } }, result.status);
+    }
+    // Already revoked: the stored time, and no second "succeeded" entry.
+    if (!result.already) {
+      await recordStudioAuditLog(db, {
+        orgId,
+        projectId: target.project_id,
+        actorType: resolved.caller.author.type,
+        actorId: resolved.caller.author.id,
+        action: "org.mcp_token.revoke",
+        status: "succeeded",
+        targetRef: tokenId,
+        details: { tokenId, revokedAt: result.revokedAt },
+        request: c.req.raw,
+      });
+    }
 
-    return c.json({ ok: true, id: tokenId, revokedAt: nowIso }, 200);
+    return c.json({ ok: true, id: tokenId, revokedAt: result.revokedAt }, 200);
   });
 
   // Story 11.12: the org's MCP tokens for the Agents page (owner or admin, signed in). Never the token or its hash.
@@ -2624,13 +2792,32 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
         403,
       );
     }
-    // Guarded by revoked_at so a revoke that lands in between is never undone or hidden.
-    const updated = await db
-      .prepare("UPDATE studio_mcp_tokens SET scopes = ? WHERE id = ? AND org_id = ? AND revoked_at IS NULL")
-      .bind(scopes.join(","), tokenId, orgId)
-      .run();
-    if (updated.meta.changes === 0) {
-      return c.json({ error: { code: "MCP_TOKEN_REVOKED", message: "This MCP token is revoked; its scopes can no longer change" } }, 409);
+    // One compare-and-swap (story 11.13 review): the token as read, the caller still a manager, and an owner's agent
+    // still gaining scopes only from an owner. A revoke that lands in between is never undone or hidden.
+    const miss = await writeMcpTokenScopes(db, {
+      orgId,
+      tokenId,
+      callerUserId: resolved.caller.userId,
+      callerRole: callerMember.role,
+      expectedScopes: current.scopes,
+      scopes,
+      adds: added.length > 0,
+    });
+    if (miss) {
+      if (miss.forbidden) {
+        await recordStudioAuditLog(db, {
+          orgId,
+          projectId: current.project_id,
+          actorType: resolved.caller.author.type,
+          actorId: resolved.caller.author.id,
+          action: "org.mcp_token.update",
+          status: "forbidden",
+          targetRef: tokenId,
+          details: { ...miss.forbidden, tokenId, added },
+          request: c.req.raw,
+        });
+      }
+      return c.json({ error: { code: miss.code, message: miss.message } }, miss.status);
     }
 
     await recordStudioAuditLog(db, {

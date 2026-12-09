@@ -4,7 +4,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { StudioApiError } from "../src/api.ts";
 import type { AgentTokenSummary } from "../src/api.ts";
+import { describeError } from "../src/copy/errors.ts";
 import { DEFAULT_VIEW } from "../src/navigation.ts";
 import { AgentsPage } from "../src/pages/agents/index.tsx";
 import { useStudioStore } from "../src/store.ts";
@@ -125,6 +127,34 @@ describe("Agents page (story 11.13)", () => {
           .getAttribute("aria-checked"),
       ).toBe("false"),
     );
+  });
+
+  it("reloads the agents when their scopes changed under the change, and says so in plain words", async () => {
+    signIn("owner");
+    renderPage();
+    await waitFor(() => expect(view().getAttribute("data-state")).toBe("ready"));
+    const fetchOk = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if ((init?.method ?? "GET").toUpperCase() === "PATCH") {
+        list = list.map((a) => ({ ...a, scopes: ["read"] }));
+        calls.push({ method: "PATCH", path: "", body: null });
+        return json({ error: { code: "MCP_TOKEN_CHANGED", message: "changed" } }, 409);
+      }
+      return fetchOk(input, init);
+    }) as typeof fetch;
+    const gets = () => calls.filter((c) => c.method === "GET").length;
+    const before = gets();
+    fireEvent.click(within(screen.getByTestId("agent-mcp_a1")).getByRole("switch", { name: /Connections/ }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Turn on connections" }));
+    await waitFor(() => expect(gets()).toBeGreaterThan(before));
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId("agent-mcp_a1"))
+          .getByRole("switch", { name: /Deploy/ })
+          .getAttribute("aria-checked"),
+      ).toBe("false"),
+    );
+    expect(describeError(new StudioApiError(409, "MCP_TOKEN_CHANGED", "changed")).text).toContain("Someone else changed this agent's scopes just now.");
   });
 
   it("revokes in a dialog naming the agent; it then shows under Revoked", async () => {
