@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The npm publish no longer gives up while npm is still listing a new package.** The `v0.6.0-rc.1` run uploaded
+  `@tangebricks/sdk`, then failed its 3-minute check: npm took about 5 minutes to list the brand-new package.
+  `pnpm release:publish` now uploads every package first, then checks them all together, waiting up to 20 minutes.
+  `0.6.0-rc.1` of `@tangebricks/sdk` stays on npm; this release candidate replaces it.
+
 ## [0.6.0-rc.1] - 2026-12-09
 
 ### Added
