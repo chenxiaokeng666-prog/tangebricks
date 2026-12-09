@@ -313,4 +313,130 @@ test.describe("Monitor page (story 11.6)", () => {
     await expect(view).toHaveAttribute("data-tab", "runs");
     await expect(page.getByTestId("monitor-runs").locator("[data-slot=table-row]")).toHaveCount(2);
   });
+
+  // Story 11.8: the Logs tab. A workflow runs for real twice on the project's preview sandbox, and lines are stored for
+  // each run and for neither. Logs opened from a URL naming one run shows only that run's lines; Details opens a line's
+  // fields and stack; the run chip opens the run's replay on the canvas. Axe and the tells check run on the tab.
+  test("opens Logs filtered by a run from the URL, expands a line, and follows its run chip to the replay", async ({ page }) => {
+    test.setTimeout(180_000);
+    await signIn(page, "alice@example.com", "password12345");
+    await newProject(page);
+    await expect(page.getByTestId("env-chip")).toHaveAttribute("data-current-revision", "r0");
+    const project = await currentProject(page);
+    await seedDeployable(project);
+    const added = await e2eOwnerApi(`/api/projects/${project}/ops`, {
+      summary: "A workflow",
+      ops: [
+        {
+          opId: "m-wf-logs",
+          type: "add_workflow",
+          workflow: {
+            id: "wf_mon_logs",
+            name: "Split",
+            trigger: "core.webhook",
+            nodes: [
+              { id: "step_trigger", type: "core.webhook", label: "Webhook Trigger", data: { method: "post" } },
+              { id: "step_divide", type: "core.math", label: "Split Amount", data: { operation: "div" } },
+            ],
+            edges: [{ id: "e1", source: "step_trigger", sourceHandle: "out", target: "step_divide", targetHandle: "in" }],
+          },
+        },
+      ],
+    });
+    expect(added.status, JSON.stringify(added.body)).toBeLessThan(300);
+    await e2eDeployPreviewSandbox(project);
+
+    const tag = project.replace(/-/g, "_");
+    const failed = `run_${tag}_logs_fail`;
+    const other = `run_${tag}_logs_ok`;
+    for (const [runId, b] of [
+      [failed, 0],
+      [other, 10],
+    ] as const) {
+      const res = await e2eOwnerApi(`/api/projects/${project}/workflows/wf_mon_logs/runs`, { runId, triggerType: "webhook", triggerPayload: { a: 300, b } });
+      expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
+    }
+    const at = (ms: number) => new Date(Date.now() - 60_000 + ms).toISOString();
+    const stored = await e2eOwnerApi(`/api/projects/${project}/environments/preview/logs`, {
+      entries: [
+        {
+          workspaceId: "ws_default",
+          logId: `log_${tag}_1`,
+          ts: at(1),
+          level: "info",
+          message: "Splitting the amount",
+          runId: failed,
+          workflowId: "wf_mon_logs",
+          nodeId: "step_divide",
+          fields: { a: 300, b: 0 },
+        },
+        {
+          workspaceId: "ws_default",
+          logId: `log_${tag}_2`,
+          ts: at(2),
+          level: "error",
+          message: "Split failed: division by zero",
+          runId: failed,
+          workflowId: "wf_mon_logs",
+          nodeId: "step_divide",
+          fields: { a: 300, b: 0 },
+          errorStack: "Error: division by zero\n    at divide (core-math.ts:12:5)",
+        },
+        {
+          workspaceId: "ws_default",
+          logId: `log_${tag}_3`,
+          ts: at(3),
+          level: "info",
+          message: "Split done",
+          runId: other,
+          workflowId: "wf_mon_logs",
+          nodeId: "step_divide",
+          fields: { a: 300, b: 10 },
+        },
+        { workspaceId: "ws_default", logId: `log_${tag}_4`, ts: at(4), level: "warn", message: "A request was slow", fields: { ms: 900 } },
+      ],
+    });
+    expect(stored.status, JSON.stringify(stored.body)).toBe(201);
+
+    // Logs, from a URL naming the failed run: only its two lines.
+    await page.goto(`/p/${project}/monitor?tab=logs&run=${failed}`);
+    const logs = page.getByTestId("monitor-logs");
+    await expect(logs).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
+    // The two stored lines, and what the run logged itself: every line is the failed run's, none the other run's.
+    const rows = logs.locator("[data-slot=log-row]");
+    await expect(page.getByTestId(`log-row-log_${tag}_1`)).toBeVisible();
+    await expect(page.getByTestId(`log-row-log_${tag}_2`)).toBeVisible();
+    await expect.poll(async () => (await rows.count()) >= 2 && (await rows.count()) === (await rows.filter({ hasText: `run ${failed}` }).count())).toBe(true);
+    await expect(rows.filter({ hasText: `run ${other}` })).toHaveCount(0);
+    await expect(page.getByTestId(`log-row-log_${tag}_3`)).toHaveCount(0);
+    await expect(page.getByTestId(`log-row-log_${tag}_4`)).toHaveCount(0);
+    await expect(page.getByTestId("logs-filter-run")).toHaveValue(failed);
+    await expect(page.getByTestId(`log-level-badge-log_${tag}_2`)).toHaveText("Error");
+
+    // Details: the line's fields and its stack.
+    await page.getByTestId(`log-expand-button-log_${tag}_2`).click();
+    await expect(page.getByTestId(`log-fields-json-log_${tag}_2`)).toContainText('"b": 0');
+    await expect(page.getByTestId(`log-error-stack-log_${tag}_2`)).toContainText("division by zero");
+    await checkPage(page);
+
+    // The run chip opens the run's replay on the canvas.
+    await page.getByTestId(`log-chip-run-log_${tag}_2`).click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe(`/p/${project}/workflows/wf_mon_logs`);
+    await expect.poll(() => new URL(page.url()).searchParams.get("run")).toBe(failed);
+    await expect(page.getByTestId("run-replay-banner")).toBeVisible({ timeout: 15_000 });
+
+    // The Workflows page has no logs drawer: an old link opens Monitor's Logs tab instead.
+    await expect(page.getByTestId("logs-drawer")).toHaveCount(0);
+    await expect(page.getByTestId("open-structured-logs-button")).toHaveCount(0);
+    await page.goto(`/p/${project}/workflows/wf_mon_logs?drawer=logs&logRunId=${other}`);
+    await expect.poll(() => new URL(page.url()).pathname).toBe(`/p/${project}/monitor`);
+    await expect(page.getByTestId("logs-drawer")).toHaveCount(0);
+    await expect(page.getByTestId(`log-row-log_${tag}_3`)).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page
+        .getByTestId("monitor-logs")
+        .locator("[data-slot=log-row]")
+        .filter({ hasText: `run ${failed}` }),
+    ).toHaveCount(0);
+  });
 });

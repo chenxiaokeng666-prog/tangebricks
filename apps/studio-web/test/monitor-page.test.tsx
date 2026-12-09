@@ -6,7 +6,16 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_VIEW, correctMonitorSearch, hrefForState, monitorSearchSchema, registerStudioNavigator, viewFromSearch } from "../src/navigation.ts";
+import { invalidateLogsOnFrame } from "../src/data/logs.ts";
+import {
+  DEFAULT_LOGS_FILTERS,
+  DEFAULT_VIEW,
+  correctMonitorSearch,
+  hrefForState,
+  monitorSearchSchema,
+  registerStudioNavigator,
+  viewFromSearch,
+} from "../src/navigation.ts";
 import type { StudioView } from "../src/navigation.ts";
 import { MonitorPage } from "../src/pages/monitor/index.tsx";
 import { OPEN_DEPLOY_EVENT } from "../src/shell/open-deploy.ts";
@@ -58,6 +67,7 @@ type Answer = { status: number; body: unknown };
 let answers: Record<string, Answer> = {};
 let requested: string[] = [];
 let runQueries: Array<Record<string, string>> = [];
+let logQueries: Array<{ path: string; query: Record<string, string> }> = [];
 const fetchBefore = globalThis.fetch;
 
 function answer(path: string, body: unknown, status = 200) {
@@ -125,6 +135,7 @@ beforeEach(() => {
   defaultAnswers();
   requested = [];
   runQueries = [];
+  logQueries = [];
   navigations = [];
   unregister = registerStudioNavigator((href) => navigations.push(href));
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -133,6 +144,11 @@ beforeEach(() => {
     const key = url.pathname.endsWith("/health") ? `${url.pathname}?${url.searchParams.toString()}` : url.pathname;
     requested.push(key);
     if (url.pathname.endsWith("/runs")) runQueries.push(Object.fromEntries(url.searchParams));
+    if (url.pathname.endsWith("/logs")) {
+      logQueries.push({ path: url.pathname, query: Object.fromEntries(url.searchParams) });
+      // AD-7: the logs read passes react-query's abort signal (story 11.8).
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
+    }
     // AD-7: the health read passes react-query's abort signal.
     if (url.pathname.endsWith("/health")) expect(init?.signal).toBeInstanceOf(AbortSignal);
     const hit = answers[key];
@@ -289,16 +305,6 @@ describe("Monitor page (story 11.6)", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Runs" }));
     expect(navigations.at(-1)).toBe("/p/acme-saas/monitor");
   });
-
-  it("keeps the environment on the tabs' links to Workflows", async () => {
-    signIn("owner", { environment: "production", monitorTab: "logs" });
-    await renderPage();
-    await waitFor(() => expect(screen.getByTestId("monitor-tab-panel-logs")).toBeDefined());
-    const href = within(screen.getByTestId("monitor-tab-panel-logs")).getByRole("link").getAttribute("href") ?? "";
-    const url = new URL(href, "http://studio.test");
-    expect(url.pathname).toBe("/p/acme-saas/workflows");
-    expect(Object.fromEntries(url.searchParams)).toEqual({ env: "production", drawer: "logs" });
-  });
 });
 
 const run = (runId: string, workflowId: string, status: "failed" | "succeeded", minutesAgo: number) => ({
@@ -349,7 +355,10 @@ describe("Monitor Runs and Failing tabs (story 11.7)", () => {
         return (thrown as { options?: { href?: string } }).options?.href ?? (thrown as { href?: string }).href ?? "redirect";
       }
     };
-    expect(correct({ tab: "logs", status: "failed", workflow: "wf-billing" })).toBe("/p/acme-saas/monitor?tab=logs");
+    // `workflow` is the Logs tab's filter too (story 11.8); the Runs tab's `status` is not.
+    expect(correct({ tab: "logs", status: "failed", workflow: "wf-billing" })).toBe("/p/acme-saas/monitor?tab=logs&workflow=wf-billing");
+    expect(correct({ tab: "failing", workflow: "wf-billing", run: "r1", level: "error" })).toBe("/p/acme-saas/monitor?tab=failing");
+    expect(correct({ status: "failed", run: "r1", q: "x" })).toBe("/p/acme-saas/monitor?status=failed");
     expect(correct({ status: "failed", workflow: "wf-billing" })).toBeNull();
   });
 
@@ -512,5 +521,159 @@ describe("Monitor Runs and Failing tabs (story 11.7)", () => {
     await renderPage();
     expect(screen.getByTestId("monitor-tab-panel-runs").textContent).toContain("Runs are listed for Preview and Production.");
     expect(requested.some((r) => r.endsWith("/runs"))).toBe(false);
+  });
+});
+
+const SECRET_FREE_STACK = "Error: insufficient balance ([REDACTED])\n    at executeWalletDebit (credit-wallet.ts:42:9)";
+const line = (logId: string, level: "error" | "warn" | "info" | "debug", extra: Record<string, unknown> = {}) => ({
+  seq: 1,
+  logId,
+  ts: "2026-10-31T12:00:00.035Z",
+  level,
+  message: `${level} line`,
+  runId: null,
+  workflowId: null,
+  nodeId: null,
+  brickId: null,
+  workspaceId: null,
+  fields: {},
+  fieldsJson: "{}",
+  errorStack: null,
+  ...extra,
+});
+const logsAnswer = (logs: unknown[]) => ({ ok: true, project: "acme-saas", envName: "preview", after: 0, limit: 200, logs, nextCursor: 0 });
+
+describe("Monitor Logs tab (story 11.8)", () => {
+  it("mirrors the Logs filters from the URL, only on the Logs tab, and writes them back", () => {
+    const search = monitorSearchSchema.parse({ tab: "logs", level: "error", run: "r1", node: "n1", workflow: "wf-billing", ws: "ws_1", brick: "b", q: "x" });
+    const onLogs = viewFromSearch("monitor", search, DEFAULT_VIEW);
+    expect(onLogs.monitorLogs).toEqual({ level: "error", runId: "r1", nodeId: "n1", workflowId: "wf-billing", workspaceId: "ws_1", brickId: "b", q: "x" });
+    // the Runs tab's workflow is not the Logs tab's
+    expect(onLogs.monitorRunsWorkflow).toBe("");
+    expect(viewFromSearch("monitor", { run: "r1", level: "error" }, DEFAULT_VIEW).monitorLogs).toEqual(DEFAULT_LOGS_FILTERS);
+  });
+
+  it("lists the lines with the level as a word, the scrubbed message, and chips; Details opens the fields and the stack", async () => {
+    answer(
+      "/api/projects/acme-saas/environments/preview/logs",
+      logsAnswer([
+        line("l_err", "error", {
+          message: "Wallet debit failed using token [REDACTED]",
+          runId: "run_1",
+          workflowId: "wf-billing",
+          nodeId: "charge",
+          brickId: "credit-wallet",
+          workspaceId: "ws_alpha",
+          fields: { gatewaySecret: "[REDACTED]", amount: 250 },
+          errorStack: SECRET_FREE_STACK,
+        }),
+        line("l_warn", "warn"),
+        line("l_info", "info"),
+        line("l_debug", "debug"),
+      ]),
+    );
+    signIn("owner", { monitorTab: "logs" });
+    await renderPage();
+    await waitFor(() => expect(screen.getByTestId("monitor-logs").getAttribute("data-state")).toBe("ready"));
+    expect(logQueries[0]).toEqual({ path: "/api/projects/acme-saas/environments/preview/logs", query: { limit: "200" } });
+    expect(["l_err", "l_warn", "l_info", "l_debug"].map((id) => screen.getByTestId(`log-level-badge-${id}`).textContent)).toEqual([
+      "Error",
+      "Warning",
+      "Info",
+      "Debug",
+    ]);
+    expect(
+      ["l_err", "l_warn", "l_info", "l_debug"].map((id) =>
+        screen.getByTestId(`log-level-badge-${id}`).querySelector("[data-status]")?.getAttribute("data-status"),
+      ),
+    ).toEqual(["danger", "warn", "info", "neutral"]);
+    expect(screen.getByTestId("log-message-l_err").textContent).toBe("Wallet debit failed using token [REDACTED]");
+    expect(screen.getByTestId("log-chip-run-l_err").textContent).toBe("run run_1");
+    expect(screen.getByTestId("log-chip-node-l_err").getAttribute("aria-label")).toBe("Replay the run on step charge");
+    // a line without fields or a stack has no Details
+    expect(screen.queryByTestId("log-expand-button-l_warn")).toBeNull();
+
+    const expand = screen.getByTestId("log-expand-button-l_err");
+    expect(expand.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(expand);
+    expect(expand.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("log-fields-json-l_err").textContent).toContain('"gatewaySecret": "[REDACTED]"');
+    expect(screen.getByTestId("log-error-stack-l_err").textContent).toContain("insufficient balance ([REDACTED])");
+  });
+
+  it("asks for the lines the URL's filters pick, and a filter change replaces the URL", async () => {
+    answer(
+      "/api/projects/acme-saas/environments/production/logs",
+      logsAnswer([line("l_1", "error", { runId: "run_1", brickId: "credit-wallet", workspaceId: "ws_alpha" })]),
+    );
+    signIn("owner", { environment: "production", monitorTab: "logs", monitorLogs: { ...DEFAULT_LOGS_FILTERS, runId: "run_1", level: "error" } });
+    await renderPage();
+    await waitFor(() => expect(screen.getByTestId("monitor-logs").getAttribute("data-state")).toBe("ready"));
+    expect(logQueries[0]).toEqual({ path: "/api/projects/acme-saas/environments/production/logs", query: { level: "error", runId: "run_1", limit: "200" } });
+    expect((screen.getByTestId("logs-filter-run") as HTMLInputElement).value).toBe("run_1");
+    expect(screen.getByTestId("logs-level-pill-error").getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(screen.getByTestId("log-chip-brick-l_1"));
+    expect(navigations.at(-1)).toBe("/p/acme-saas/monitor?tab=logs&level=error&brick=credit-wallet&run=run_1&env=production");
+    await waitFor(() => expect(logQueries.at(-1)?.query).toEqual({ level: "error", brickId: "credit-wallet", runId: "run_1", limit: "200" }));
+    fireEvent.click(screen.getByTestId("logs-level-pill-all"));
+    expect(navigations.at(-1)).toBe("/p/acme-saas/monitor?tab=logs&brick=credit-wallet&run=run_1&env=production");
+    fireEvent.change(screen.getByTestId("logs-filter-workspace"), { target: { value: "ws_beta" } });
+    expect(useStudioStore.getState().view.monitorLogs.workspaceId).toBe("ws_beta");
+    fireEvent.click(screen.getByTestId("logs-clear-filters-button"));
+    expect(navigations.at(-1)).toBe("/p/acme-saas/monitor?tab=logs&env=production");
+  });
+
+  it("opens a line's run on its replay from the run chip", async () => {
+    answer(
+      "/api/projects/acme-saas/environments/preview/logs",
+      logsAnswer([line("l_1", "error", { runId: "run_1", workflowId: "wf-billing", nodeId: "charge" })]),
+    );
+    signIn("owner", { monitorTab: "logs" });
+    await renderPage();
+    await waitFor(() => expect(screen.getByTestId("monitor-logs").getAttribute("data-state")).toBe("ready"));
+    fireEvent.click(screen.getByTestId("log-chip-run-l_1"));
+    expect(useStudioStore.getState().activeNav).toBe("workflows");
+    expect(useStudioStore.getState().view.replayRun).toBe("run_1");
+    expect(navigations.at(-1)).toContain("run=run_1");
+  });
+
+  it("says why the lines didn't load, with Retry; teaches when there are none; says no line matches a filter", async () => {
+    answer("/api/projects/acme-saas/environments/preview/logs", { error: { code: "INTERNAL", message: "x" } }, 500);
+    signIn("owner", { monitorTab: "logs" });
+    await renderPage();
+    await waitFor(() => expect(screen.getByTestId("monitor-logs").getAttribute("data-state")).toBe("error"));
+    expect(within(screen.getByTestId("monitor-logs")).getByRole("button", { name: "Try again" })).toBeDefined();
+
+    answer("/api/projects/acme-saas/environments/preview/logs", logsAnswer([]));
+    fireEvent.click(within(screen.getByTestId("monitor-logs")).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByTestId("monitor-logs").getAttribute("data-state")).toBe("empty"));
+    expect(screen.getByTestId("monitor-logs").textContent).toContain("No logs yet.");
+
+    useStudioStore.getState().setView({ monitorLogs: { ...DEFAULT_LOGS_FILTERS, q: "nothing" } }, { replace: true });
+    await waitFor(() => expect(screen.getByTestId("monitor-logs").textContent).toContain("No lines match."));
+  });
+
+  it("says logs are kept for Preview and Production on the sandbox, and asks for none", async () => {
+    signIn("owner", { environment: "sandbox", monitorTab: "logs" });
+    await renderPage();
+    expect(screen.getByTestId("monitor-tab-panel-logs").textContent).toContain("Logs are kept for Preview and Production.");
+    expect(logQueries).toEqual([]);
+  });
+
+  it("marks the project's logs stale on a log frame (that environment's when the frame names it), not another project's", () => {
+    const client = new QueryClient();
+    const preview = ["p", "acme-saas", "logs", "preview", "", "", "", "", "", "", ""];
+    const production = ["p", "acme-saas", "logs", "production", "", "", "", "", "", "", ""];
+    const other = ["p", "beta-app", "logs", "preview", "", "", "", "", "", "", ""];
+    for (const key of [preview, production, other]) client.setQueryData(key, []);
+    invalidateLogsOnFrame(client, "acme-saas", { project: "beta-app", envName: "preview" });
+    expect(client.getQueryState(preview)?.isInvalidated).toBe(false);
+    invalidateLogsOnFrame(client, "acme-saas", { project: "acme-saas", envName: "preview" });
+    expect(client.getQueryState(preview)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(production)?.isInvalidated).toBe(false);
+    expect(client.getQueryState(other)?.isInvalidated).toBe(false);
+    invalidateLogsOnFrame(client, "acme-saas", { project: "acme-saas" });
+    expect(client.getQueryState(production)?.isInvalidated).toBe(true);
   });
 });

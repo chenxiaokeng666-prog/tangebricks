@@ -2566,6 +2566,7 @@ export async function fetchEnvironmentLogs(
     limit?: number;
     orgId?: string;
   } = {},
+  signal?: AbortSignal,
 ): Promise<EnvironmentLogsResponse> {
   const search = new URLSearchParams();
   if (params.level && params.level !== "all") search.set("level", params.level);
@@ -2599,14 +2600,10 @@ export async function fetchEnvironmentLogs(
   const qs = search.toString();
   const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/logs${qs ? `?${qs}` : ""}`, {
     credentials: "include",
+    ...(signal ? { signal } : {}),
   });
-  if (!res.ok) {
-    const errBody = (await res.json().catch(() => null)) as {
-      error?: { message?: string; code?: string };
-    } | null;
-    throw new Error(errBody?.error?.message ?? `Failed to load structured logs (${res.status})`);
-  }
-  return (await res.json()) as EnvironmentLogsResponse;
+  // Story 11.8: a refusal keeps its code (AD-10: the Logs tab says why in words).
+  return readJsonOrThrow<EnvironmentLogsResponse>(res, "Failed to load the logs");
 }
 
 // ============================================================================

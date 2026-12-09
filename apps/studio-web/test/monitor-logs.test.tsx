@@ -1,4 +1,11 @@
 // @vitest-environment jsdom
+// Story 11.8: Monitor's Logs tab over real stored lines (ported from the Workflows logs drawer's test, story 6.3, which
+// the tab replaced). Lines are written through the telemetry package's real scrubber and served by studio-api's own logs
+// read, so the [REDACTED] the rows show is the server's. Levels show as words in distinct status tags; secrets never
+// reach the rows, the fields or the stack; the level filter narrows the rows and is in the URL; Clear filters brings
+// them back; the step chip replays the run on that step; a log frame on the socket brings a new line in.
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -12,14 +19,36 @@ import {
 } from "@tangebricks/telemetry";
 import { sqliteD1 } from "../../../test/support/sqlite-d1.ts";
 import { readProjectLogs } from "../../studio-api/src/telemetry-reads.ts";
-import { StructuredLogsPanel } from "../src/components/StructuredLogsPanel.tsx";
-import { registerStudioNavigator } from "../src/navigation.ts";
+import { invalidateLogsOnFrame } from "../src/data/logs.ts";
+import { DEFAULT_VIEW, registerStudioNavigator } from "../src/navigation.ts";
+import { LogsTab } from "../src/pages/monitor/logs-tab.tsx";
 import { useStudioStore } from "../src/store.ts";
 
 /** The project every seeded row is stamped with, as Studio's ingest stamps them (story 1.4). */
 const PROJECT = "proj-logs-ui";
 
-describe("Story 6.3 — Studio Web Structured Logs & Errors Panel & Jump-to-Replay", () => {
+function renderTab() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const context = {
+    project: PROJECT,
+    env: "preview" as const,
+    window: "24h" as const,
+    carried: {},
+    workflows: [{ id: "wf_payment", name: "Payment Flow" }],
+  };
+  const rootRoute = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={client}>
+        <LogsTab context={context} />
+      </QueryClientProvider>
+    ),
+  });
+  const router = createRouter({ routeTree: rootRoute, history: createMemoryHistory({ initialEntries: [`/p/${PROJECT}/monitor?tab=logs`] }) });
+  render(<RouterProvider router={router as never} />);
+  return client;
+}
+
+describe("Monitor's Logs tab over real stored lines (story 11.8; story 6.3's drawer test, ported)", () => {
   const originalFetch = globalThis.fetch;
   const TELEMETRY_SECRET = "test_logs_panel_hmac_secret_0123456789";
   const CANARY_SECRET = "sk_live_canary_secret_987654";
@@ -197,8 +226,8 @@ describe("Story 6.3 — Studio Web Structured Logs & Errors Panel & Jump-to-Repl
       activeOrgId: "org_1",
       activeProjectId: "proj-logs-ui",
       currentRevision: 2,
-      activeNav: "workflows",
-      activeWorkflowId: "wf_payment",
+      activeNav: "monitor",
+      view: { ...DEFAULT_VIEW, monitorTab: "logs" },
       rightDockOpen: false,
       selection: null,
       projectState: {
@@ -292,10 +321,9 @@ describe("Story 6.3 — Studio Web Structured Logs & Errors Panel & Jump-to-Repl
     world.db.close();
   });
 
-  it("renders structured logs with distinct level badges, redacts secrets, filters by level/workspace/brick/node/search, and jumps to CP4 Run Replay selecting the failed node", async () => {
-    render(<StructuredLogsPanel project="proj-logs-ui" />);
+  it("renders the levels as words, redacts secrets, filters by level and clears, and replays the run on the line's step", async () => {
+    const client = renderTab();
 
-    // Wait for all 4 seeded logs to render
     await waitFor(() => {
       expect(screen.getByTestId("log-row-log_error_01")).toBeTruthy();
       expect(screen.getByTestId("log-row-log_warn_01")).toBeTruthy();
@@ -303,24 +331,12 @@ describe("Story 6.3 — Studio Web Structured Logs & Errors Panel & Jump-to-Repl
       expect(screen.getByTestId("log-row-log_debug_01")).toBeTruthy();
     });
 
-    // Verify level badges have icon + text and distinct computed styles
-    const errBadge = screen.getByTestId("log-level-badge-log_error_01");
-    const warnBadge = screen.getByTestId("log-level-badge-log_warn_01");
-    const infoBadge = screen.getByTestId("log-level-badge-log_info_01");
-    const debugBadge = screen.getByTestId("log-level-badge-log_debug_01");
+    // The level as a word, each in a distinct status tag.
+    const badges = ["log_error_01", "log_warn_01", "log_info_01", "log_debug_01"].map((id) => screen.getByTestId(`log-level-badge-${id}`));
+    expect(badges.map((b) => b.textContent)).toEqual(["Error", "Warning", "Info", "Debug"]);
+    expect(new Set(badges.map((b) => b.querySelector("[data-status]")?.getAttribute("data-status"))).size).toBe(4);
 
-    expect(errBadge.textContent).toContain("ERROR");
-    expect(warnBadge.textContent).toContain("WARN");
-    expect(infoBadge.textContent).toContain("INFO");
-    expect(debugBadge.textContent).toContain("DEBUG");
-
-    const errColor = window.getComputedStyle(errBadge).color;
-    const warnColor = window.getComputedStyle(warnBadge).color;
-    const infoColor = window.getComputedStyle(infoBadge).color;
-    const debugColor = window.getComputedStyle(debugBadge).color;
-    expect(new Set([errColor, warnColor, infoColor, debugColor]).size).toBe(4);
-
-    // Verify secret redaction in message and expandable JSON details
+    // Secrets are redacted in the message and in the expanded fields and stack.
     const errMessage = screen.getByTestId("log-message-log_error_01");
     expect(errMessage.textContent).toContain(REDACTED_PLACEHOLDER);
     expect(errMessage.textContent).not.toContain(CANARY_SECRET);
@@ -334,70 +350,56 @@ describe("Story 6.3 — Studio Web Structured Logs & Errors Panel & Jump-to-Repl
     expect(stackPre.textContent).toContain(REDACTED_PLACEHOLDER);
     expect(stackPre.textContent).not.toContain(CANARY_SECRET);
 
-    // Filter by level = error via pill
+    // The level filter narrows the rows; it is in the store and in the URL the store asked the router for.
     fireEvent.click(screen.getByTestId("logs-level-pill-error"));
     await waitFor(() => {
       expect(screen.getByTestId("log-row-log_error_01")).toBeTruthy();
       expect(screen.queryByTestId("log-row-log_info_01")).toBeNull();
       expect(screen.queryByTestId("log-row-log_warn_01")).toBeNull();
     });
+    expect(useStudioStore.getState().view.monitorLogs.level).toBe("error");
+    expect(new URL(navigations[navigations.length - 1] ?? "/", "http://localhost").searchParams.get("level")).toBe("error");
 
-    // Story 7.8: the level filter is in the store and in the URL the store asked the router for.
-    expect(useStudioStore.getState().view.logFilters.level).toBe("error");
-    expect(new URL(navigations[navigations.length - 1] ?? "/", "http://localhost").searchParams.get("logLevel")).toBe("error");
+    // Clear filters brings every row back.
+    fireEvent.click(screen.getByTestId("logs-clear-filters-button"));
+    await waitFor(() => {
+      expect(screen.getByTestId("log-row-log_info_01")).toBeTruthy();
+      expect(screen.getByTestId("log-row-log_warn_01")).toBeTruthy();
+    });
 
-    // Click the node correlation chip (`node:node_charge_wallet`) to jump to CP4 Run Replay
+    // A log frame on the socket marks the lines stale: a line stored since shows (no polling).
+    await insertStructuredLog(
+      world.d1,
+      {
+        logId: "log_live_ws_01",
+        ts: "2026-10-31T10:01:00.000Z",
+        level: "error",
+        message: "Live streamed error from BlueprintDO WebSocket",
+        runId: "run_charge_fail_01",
+        workflowId: "wf_payment",
+        revision: 2,
+        nodeId: "node_charge_wallet",
+        brickId: "credit-wallet",
+        workspaceId: "ws_alpha",
+        fields: { live: true },
+        envName: "preview",
+      },
+      { secretValues: [CANARY_SECRET] },
+      { projectId: PROJECT },
+    );
+    invalidateLogsOnFrame(client, PROJECT, { project: PROJECT, envName: "preview" });
+    await waitFor(() => {
+      expect(screen.getByTestId("log-message-log_live_ws_01").textContent).toContain("Live streamed error from BlueprintDO WebSocket");
+    });
+
+    // The step chip replays the run on that step.
     fireEvent.click(screen.getByTestId("log-chip-node-log_error_01"));
-
     await waitFor(() => {
       const state = useStudioStore.getState();
       expect(state.activeReplayRun).not.toBeNull();
       expect(state.activeReplayRun?.run.runId).toBe("run_charge_fail_01");
-      expect(state.selection).toEqual({
-        kind: "node",
-        id: "node_charge_wallet",
-        workflowId: "wf_payment",
-      });
+      expect(state.selection).toEqual({ kind: "node", id: "node_charge_wallet", workflowId: "wf_payment" });
       expect(state.rightDockOpen).toBe(true);
-    });
-
-    // Clear filters and verify Live Tail appends incoming WebSocket log frames
-    fireEvent.click(screen.getByTestId("logs-clear-filters-button"));
-    await waitFor(() => {
-      expect(screen.getByTestId("log-row-log_info_01")).toBeTruthy();
-    });
-
-    window.dispatchEvent(
-      new CustomEvent("px-studio-log-frame", {
-        detail: {
-          type: "log",
-          project: "proj-logs-ui",
-          envName: "preview",
-          entry: {
-            seq: 99,
-            logId: "log_live_ws_01",
-            ts: "2026-10-31T10:01:00.000Z",
-            level: "error",
-            message: "Live streamed error from BlueprintDO WebSocket",
-            runId: "run_charge_fail_01",
-            workflowId: "wf_payment",
-            revision: 2,
-            nodeId: "node_charge_wallet",
-            brickId: "credit-wallet",
-            workspaceId: "ws_alpha",
-            requestId: null,
-            fields: { live: true },
-            fieldsJson: '{"live":true}',
-            errorStack: null,
-            envName: "preview",
-          },
-        },
-      }),
-    );
-
-    await waitFor(() => {
-      expect(screen.getByTestId("log-row-log_live_ws_01")).toBeTruthy();
-      expect(screen.getByTestId("log-message-log_live_ws_01").textContent).toContain("Live streamed error from BlueprintDO WebSocket");
     });
   });
 });

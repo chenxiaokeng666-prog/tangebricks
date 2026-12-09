@@ -19,6 +19,7 @@ import {
   signInSearchSchema,
   viewFromSearch,
   workflowsSearchSchema,
+  monitorSearchSchema,
 } from "../src/navigation.ts";
 import type { StudioNavigationState } from "../src/navigation.ts";
 import { useStudioStore } from "../src/store.ts";
@@ -69,22 +70,18 @@ describe("search schemas", () => {
     });
     expect(dataSearchSchema.parse({ tab: "fields", env: "production" })).toMatchObject({ tab: "fields", env: "production" });
     expect(dataSearchSchema.parse({ tab: "ledger", browse: "orders" })).toMatchObject({ tab: "ledger", browse: "orders" });
-    expect(workflowsSearchSchema.parse({ drawer: "sideways", logLevel: "loud", liveTail: "1", step: "node-1" })).toMatchObject({
-      drawer: undefined,
-      logLevel: undefined,
-      liveTail: undefined,
-      step: "node-1",
-    });
-    expect(workflowsSearchSchema.parse({ drawer: "logs", logLevel: "error", liveTail: "0" })).toMatchObject({
-      drawer: "logs",
-      logLevel: "error",
-      liveTail: "0",
-    });
+    expect(workflowsSearchSchema.parse({ drawer: "sideways", step: "node-1" })).toMatchObject({ drawer: undefined, step: "node-1" });
+    // Story 11.8: the logs drawer and its `log*` facets are Monitor's Logs tab's now.
+    // (`drawer=logs` passes validation only to be redirected to Monitor's Logs tab; the view has no logs drawer.)
+    expect(viewFromSearch("workflows", workflowsSearchSchema.parse({ drawer: "logs", logLevel: "error" }), DEFAULT_VIEW).drawerTab).toBe("runs");
+    expect(workflowsSearchSchema.parse({ logLevel: "error", liveTail: "0" })).not.toHaveProperty("logLevel");
+    expect(monitorSearchSchema.parse({ tab: "logs", level: "loud", run: "run_7" })).toMatchObject({ tab: "logs", level: undefined, run: "run_7" });
+    expect(monitorSearchSchema.parse({ tab: "logs", level: "error" })).toMatchObject({ level: "error" });
     expect(pageSearchSchema.parse({ proposal: "prop_1", tab: "browser" })).toEqual({ proposal: "prop_1", newProject: undefined });
   });
 
   it("keeps free text exactly as typed (no trimming that would fight the input)", () => {
-    expect(workflowsSearchSchema.parse({ logQ: "charge " }).logQ).toBe("charge ");
+    expect(monitorSearchSchema.parse({ tab: "logs", q: "charge " }).q).toBe("charge ");
   });
 
   it("only returns to a path inside Studio after sign-in", () => {
@@ -137,19 +134,18 @@ describe("the URL of the store's state", () => {
       ...DEFAULT_VIEW,
       dataTab: "records" as const,
       browserWorkspace: "ws_1",
-      logFilters: { ...DEFAULT_VIEW.logFilters, level: "error" as const, brickId: "credit-wallet", liveTail: false },
-      drawerTab: "logs" as const,
+      monitorLogs: { ...DEFAULT_VIEW.monitorLogs, level: "error" as const, brickId: "credit-wallet" },
     };
     expect(hrefForState(navState({ activeNav: "data", selection: { kind: "entity", id: "invoices" }, view: { ...view, environment: "production" } }))).toBe(
       "/p/acme-saas/data/invoices?env=production&ws=ws_1",
     );
     expect(hrefForState(navState({ activeNav: "overview", view }))).toBe("/p/acme-saas/overview");
-    expect(hrefForState(navState({ activeNav: "workflows", view, runHistoryDrawerOpen: true }))).toBe(
-      "/p/acme-saas/workflows?drawer=logs&logLevel=error&logBrick=credit-wallet&liveTail=0",
+    // Story 11.8: the Logs tab's filters, only on the Logs tab.
+    expect(hrefForState(navState({ activeNav: "monitor", view: { ...view, monitorTab: "logs" } }))).toBe(
+      "/p/acme-saas/monitor?tab=logs&level=error&brick=credit-wallet",
     );
-    expect(hrefForState(navState({ activeNav: "workflows", view, runHistoryDrawerOpen: false }))).toBe(
-      "/p/acme-saas/workflows?logLevel=error&logBrick=credit-wallet&liveTail=0",
-    );
+    expect(hrefForState(navState({ activeNav: "monitor", view }))).toBe("/p/acme-saas/monitor");
+    expect(hrefForState(navState({ activeNav: "workflows", view, runHistoryDrawerOpen: false }))).toBe("/p/acme-saas/workflows");
   });
 
   it("keeps a proposal review on the current page", () => {
@@ -163,10 +159,20 @@ describe("the URL of the store's state", () => {
   });
 
   it("round-trips: a page's search mirrored into the view gives back the same URL", () => {
-    const search = workflowsSearchSchema.parse({ drawer: "logs", logLevel: "warn", logQ: "timeout", logEnv: "production" });
-    const view = viewFromSearch("workflows", search, DEFAULT_VIEW);
-    expect(hrefForState(navState({ activeNav: "workflows", view, runHistoryDrawerOpen: true }))).toBe(
-      "/p/acme-saas/workflows?drawer=logs&logEnv=production&logLevel=warn&logQ=timeout",
+    const search = monitorSearchSchema.parse({
+      tab: "logs",
+      level: "warn",
+      workflow: "wf-billing",
+      run: "run_7",
+      node: "charge",
+      ws: "ws_1",
+      brick: "b",
+      q: "timeout",
+      env: "production",
+    });
+    const view = viewFromSearch("monitor", search, DEFAULT_VIEW);
+    expect(hrefForState(navState({ activeNav: "monitor", view }))).toBe(
+      "/p/acme-saas/monitor?tab=logs&level=warn&ws=ws_1&brick=b&workflow=wf-billing&run=run_7&node=charge&q=timeout&env=production",
     );
   });
 });
@@ -186,12 +192,9 @@ describe("story 9.8: the runs drawer and the replayed run", () => {
     expect(hrefForState(navState({ ...replaying, view: runsView, runHistoryDrawerOpen: true }))).toBe(
       "/p/acme-saas/workflows/wf-billing?step=charge&drawer=runs&run=run_7&runStatus=failed&runTrigger=webhook&runSince=24h",
     );
-    // Closed, or showing the logs: no dead filter params; the replay stays.
+    // Closed: no dead filter params; the replay stays.
     expect(hrefForState(navState({ ...replaying, view: runsView, runHistoryDrawerOpen: false }))).toBe(
       "/p/acme-saas/workflows/wf-billing?step=charge&run=run_7",
-    );
-    expect(hrefForState(navState({ ...replaying, view: { ...runsView, drawerTab: "logs" }, runHistoryDrawerOpen: true }))).toBe(
-      "/p/acme-saas/workflows/wf-billing?step=charge&drawer=logs&run=run_7",
     );
     // Another page never carries them.
     expect(hrefForState(navState({ activeNav: "history", view: runsView, runHistoryDrawerOpen: true }))).toBe("/p/acme-saas/history");
@@ -209,13 +212,13 @@ describe("story 9.8: the runs drawer and the replayed run", () => {
       runSince: undefined,
       runTrigger: undefined,
     });
-    expect(viewFromSearch("workflows", workflowsSearchSchema.parse({ drawer: "logs", runStatus: "failed" }), DEFAULT_VIEW).runsStatus).toBe("");
+    expect(viewFromSearch("workflows", workflowsSearchSchema.parse({ runStatus: "failed" }), DEFAULT_VIEW).runsStatus).toBe("");
   });
 
   it("corrects a link whose filters have no runs drawer, with a replace", () => {
     const thrown = (() => {
       try {
-        correctWorkflowsSearch({ location: { pathname: "/p/acme-saas/workflows/wf-billing", search: { drawer: "logs", runStatus: "failed", run: "run_7" } } });
+        correctWorkflowsSearch({ location: { pathname: "/p/acme-saas/workflows/wf-billing", search: { runStatus: "failed", run: "run_7" } } });
       } catch (redirect) {
         return redirect as { options?: { href?: string; replace?: boolean }; href?: string; replace?: boolean };
       }
@@ -223,10 +226,42 @@ describe("story 9.8: the runs drawer and the replayed run", () => {
     })();
     expect(thrown).not.toBeNull();
     const target = thrown?.options ?? thrown;
-    expect(target?.href).toBe("/p/acme-saas/workflows/wf-billing?drawer=logs&run=run_7");
+    expect(target?.href).toBe("/p/acme-saas/workflows/wf-billing?run=run_7");
     expect(target?.replace).toBe(true);
     // A canonical link passes.
     expect(() => correctWorkflowsSearch({ location: { pathname: "/p/acme-saas/workflows", search: { drawer: "runs", runStatus: "failed" } } })).not.toThrow();
+  });
+
+  it("story 11.8: sends an old logs drawer link to Monitor's Logs tab with its filters, with a replace", () => {
+    const target = (search: Record<string, unknown>, pathname = "/p/acme-saas/workflows/wf-billing") => {
+      try {
+        correctWorkflowsSearch({ location: { pathname, search } });
+      } catch (redirect) {
+        const r = redirect as { options?: { href?: string; replace?: boolean }; href?: string; replace?: boolean };
+        return r.options ?? r;
+      }
+      return null;
+    };
+    expect(
+      target({
+        drawer: "logs",
+        logEnv: "production",
+        logLevel: "error",
+        logWs: "ws_1",
+        logBrick: "b",
+        logWf: "wf",
+        logRunId: "r1",
+        logNodeId: "n1",
+        logQ: "x",
+        liveTail: "0",
+        step: "s",
+        proposal: "p1",
+      }),
+    ).toMatchObject({
+      href: "/p/acme-saas/monitor?tab=logs&level=error&ws=ws_1&brick=b&workflow=wf&run=r1&node=n1&q=x&env=production&proposal=p1",
+      replace: true,
+    });
+    expect(target({ drawer: "logs", logLevel: "all" }, "/p/acme-saas/workflows")?.href).toBe("/p/acme-saas/monitor?tab=logs");
   });
 });
 
@@ -245,7 +280,7 @@ describe("old links", () => {
     expect(legacyRedirectHref({}, { ...ctx, activeProjectId: "beta-app" })).toBe("/p/beta-app/overview");
   });
 
-  it("sends ?drawer=logs to the workflows page's logs drawer and carries the other params", () => {
+  it("sends ?drawer=logs on through the workflows page (which opens Monitor's Logs tab) and carries the other params", () => {
     expect(legacyRedirectHref({ drawer: "logs" }, ctx)).toBe("/p/acme-saas/workflows?drawer=logs");
     expect(legacyRedirectHref({ nav: "workflows", drawer: "logs", logLevel: "error", proposal: "prop_1" }, ctx)).toBe(
       "/p/acme-saas/workflows?drawer=logs&logLevel=error&proposal=prop_1",
@@ -356,7 +391,7 @@ describe("the store navigates through the bridge", () => {
       nav: "workflows",
       project: "acme-saas",
       selection: { kind: "node", id: "node-pick", workflowId: "wf-billing" },
-      search: { drawer: "logs", logLevel: "error" },
+      search: { drawer: "runs" },
     });
     expect(navigations).toEqual([]);
     const state = useStudioStore.getState();
@@ -364,8 +399,7 @@ describe("the store navigates through the bridge", () => {
     expect(state.selection).toEqual({ kind: "node", id: "node-pick", workflowId: "wf-billing" });
     expect(state.activeWorkflowId).toBe("wf-billing");
     expect(state.runHistoryDrawerOpen).toBe(true);
-    expect(state.view.drawerTab).toBe("logs");
-    expect(state.view.logFilters.level).toBe("error");
+    expect(state.view.drawerTab).toBe("runs");
   });
 
   it("clears the page's own selection when the route has none, and keeps another page's", () => {
@@ -411,7 +445,9 @@ describe("the store navigates through the bridge", () => {
 
   it("starts a project switch with the default view and no review of the old project", () => {
     const store = useStudioStore.getState();
-    store.applyRoute({ nav: "workflows", project: "acme-saas", selection: null, search: { logLevel: "error", drawer: "logs" } });
+    store.applyRoute({ nav: "monitor", project: "acme-saas", selection: null, search: { tab: "logs", level: "error" } });
+    expect(useStudioStore.getState().view.monitorLogs.level).toBe("error");
+    store.applyRoute({ nav: "workflows", project: "acme-saas", selection: null, search: { drawer: "runs" } });
     useStudioStore.setState({ activeProposalId: "prop_a", selectedProposalOpIds: ["op-1"], proposalsProject: "acme-saas" });
     useStudioStore.getState().selectProject("beta-app");
     const after = useStudioStore.getState();
@@ -424,7 +460,7 @@ describe("the store navigates through the bridge", () => {
     useStudioStore.setState({ activeProposalId: "prop_b" });
     useStudioStore.getState().applyRoute({ nav: "overview", project: "acme-saas", selection: null, search: {} });
     expect(useStudioStore.getState().activeProposalId).toBeNull();
-    expect(useStudioStore.getState().view.logFilters.level).toBe("all");
+    expect(useStudioStore.getState().view.monitorLogs.level).toBe("");
   });
 
   it("story 9.4: a project switch drops the last project's revision, history and blueprint", () => {

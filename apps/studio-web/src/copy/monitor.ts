@@ -71,9 +71,39 @@ export const MONITOR_COPY = {
   sandboxTitle: "Monitor covers Preview and Production.",
   sandboxBody: "The sandbox is a short free trial on Studio's account and keeps no health data. Show Preview to see how it's doing.",
   showPreview: "Show Preview",
-  /** The Logs tab, until story 11.8 fills it: where the logs show today. */
-  logsSoon: "Your app's logs will show here. Until then, the Workflows page's logs drawer shows them.",
-  openLogs: "Open logs on Workflows",
+  /** The sandbox on the Logs tab: logs are kept for Preview and Production. */
+  logsSandbox: "Logs are kept for Preview and Production. Show Preview to see its logs.",
+  /** Story 11.8: the Logs tab. */
+  logs: {
+    label: (env: string) => `${env} logs`,
+    redaction: "Secrets show as [REDACTED]: Studio removes them before a line is stored.",
+    levelLabel: "Level",
+    levels: { all: "All", error: "Error", warn: "Warning", info: "Info", debug: "Debug" },
+    filters: { workflow: "Workflow", run: "Run", node: "Step", workspace: "Workspace", brick: "Brick", q: "Search" },
+    anyWorkflow: "All workflows",
+    clearFilters: "Clear filters",
+    showDetails: "Details",
+    hideDetails: "Hide details",
+    fields: "Fields",
+    errorStack: "Error stack",
+    chips: {
+      run: (runId: string) => `run ${runId}`,
+      runAction: (runId: string) => `Replay run ${runId}`,
+      node: (nodeId: string) => `step ${nodeId}`,
+      nodeReplay: (nodeId: string) => `Replay the run on step ${nodeId}`,
+      nodeFilter: (nodeId: string) => `Show only step ${nodeId}'s lines`,
+      brick: (brickId: string) => `brick ${brickId}`,
+      brickAction: (brickId: string) => `Show only brick ${brickId}'s lines`,
+      workspace: (workspaceId: string) => `workspace ${workspaceId}`,
+      workspaceAction: (workspaceId: string) => `Show only workspace ${workspaceId}'s lines`,
+    },
+    emptyTitle: "No logs yet.",
+    emptyBody: "Lines show here once your app logs something in this environment: a request, a workflow step, an error. Open Workflows to test one.",
+    emptyFilteredTitle: "No lines match.",
+    emptyFilteredBody: "Try another level, workflow, run, step or search.",
+    newest: (count: number) => `Showing the newest ${count} lines.`,
+    count: (count: number) => `${count} ${count === 1 ? "line" : "lines"}`,
+  },
   /** The sandbox on the Runs and Failing tabs: the runs API covers Preview and Production. */
   runsSandbox: "Runs are listed for Preview and Production. Show Preview to see the project's runs.",
   /** The runs API keeps no environment on a run yet: Runs and Failing list the project's runs. */

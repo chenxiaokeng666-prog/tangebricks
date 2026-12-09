@@ -42,7 +42,6 @@ import { clearOverlaps, moveNeighbour, readingOrder, swappedLayout } from "../pa
 import { Tag } from "../ui/tag.tsx";
 import type { NodeLiveTelemetryState } from "../store.ts";
 import { TurnOnSheet } from "../pages/_shared/turn-on-sheet.tsx";
-import { StructuredLogsPanel } from "./StructuredLogsPanel.tsx";
 import {
   DEFAULT_CATALOG,
   computeStudioValidationIssues,
@@ -468,16 +467,9 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
   const clearWorkflowTelemetry = useStudioStore((s) => s.clearWorkflowTelemetry);
   const activeReplayRun = useStudioStore((s) => s.activeReplayRun);
   const lastTestRun = useStudioStore((s) => s.lastTestRunByWorkflow[workflow.id] ?? null);
-  const runHistoryDrawerOpen = useStudioStore((s) => s.runHistoryDrawerOpen);
-  const setWorkflowDrawer = useStudioStore((s) => s.setWorkflowDrawer);
   const pinnedStepOutputs = useStudioStore((s) => s.pinnedStepOutputs);
   const pinnedOutputsByWorkflow = useStudioStore((s) => s.pinnedOutputsByWorkflow);
   const loadWorkflowPins = useStudioStore((s) => s.loadWorkflowPins);
-
-  // The open drawer and its tab are the workflows page's `?drawer=` (story 7.8), mirrored in the store. Story 9.8: the
-  // runs drawer is the page's (pages/workflows/runs-drawer.tsx); this one shows only the logs (the Monitor stand-in).
-  const drawerSubTab = useStudioStore((s) => s.view.drawerTab);
-  const logsDrawerOpen = runHistoryDrawerOpen && drawerSubTab === "logs";
 
   useEffect(() => {
     void loadWorkflowPins(workflow.id);
@@ -2041,7 +2033,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
 
   return (
     <div className="space-y-2 flex-1 min-w-0">
-      {/* Canvas Toolbar: Node Search (Ctrl+F), the logs and Clear Run Overlay. Story 9.9: auto-layout, copy, paste, compare
+      {/* Canvas Toolbar: Node Search (Ctrl+F) and Clear Run Overlay (story 11.8 moved the logs to Monitor's Logs tab). Story 9.9: auto-layout, copy, paste, compare
           and pinned data are in the header's More; Delete Selected is the Delete key. Story 9.10: Fit and zoom are the dock's.
           Story 9.12 kept the strips below (no new-page part does all they do yet) and put their styles on tokens. */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-md bg-surface-raised border border-border">
@@ -2059,17 +2051,6 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
             data-testid="workflow-node-search"
             className="w-48 px-2.5 py-1 rounded bg-surface-control border border-border-strong text-xs text-text-primary placeholder:text-text-muted focus:outline-hidden focus:ring-2 focus:ring-accent"
           />
-          <button
-            type="button"
-            data-testid="open-structured-logs-button"
-            aria-expanded={logsDrawerOpen}
-            onClick={() => setWorkflowDrawer(logsDrawerOpen ? null : "logs")}
-            className={`px-2.5 py-1 rounded border text-xs font-semibold transition ${
-              logsDrawerOpen ? "bg-accent/20 text-accent border-accent" : "bg-surface-control hover:bg-slate-700 border-border-strong text-text-secondary"
-            }`}
-          >
-            ▤ Logs &amp; Errors
-          </button>
           {Object.keys(wfTelemetry).length > 0 && !activeReplayRun && (
             <button
               type="button"
@@ -2376,13 +2357,6 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
         finalFocus={turnOnFinalFocus}
         onClose={closeTurnOn}
       />
-
-      {/* Structured Logs Bottom Drawer (CP6 Story 6.3): the Monitor stand-in until epic-studio-ship-pages. */}
-      {logsDrawerOpen && (
-        <section aria-label="Logs and errors" data-testid="logs-drawer" className="p-3.5 rounded-md bg-surface-raised border border-border space-y-3 text-xs">
-          <StructuredLogsPanel project={projectState?.project} />
-        </section>
-      )}
     </div>
   );
 }
