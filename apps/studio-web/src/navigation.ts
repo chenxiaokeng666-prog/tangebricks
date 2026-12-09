@@ -7,36 +7,30 @@ import type { StudioNavTab, StudioOrg, StudioProjectSummary, StudioSelection } f
 // write it with `applyRoute`, and the store's navigation actions ask for a new URL through the one bridge below, which
 // the router registers. Neither the store nor a component reads or writes `window.location` or `window.history`.
 
-export type LogLevelFilter = "all" | "error" | "warn" | "info" | "debug";
+/** A stored log line's levels, the Logs tab's level filter (story 11.8). */
+export const LOG_LEVELS = ["error", "warn", "info", "debug"] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
 
-/** The structured logs drawer's facets (the workflows page's `log*` search params). */
-export interface StructuredLogsFilterState {
-  env: "preview" | "production";
-  level: LogLevelFilter;
+/**
+ * Monitor's Logs tab (story 11.8): its filters, every line when "" (`level`, `ws`, `brick`, `workflow`, `run`, `node`,
+ * `q`; the environment is the page's `env`). Written only on the Logs tab.
+ */
+export interface MonitorLogsFilters {
+  level: "" | LogLevel;
   workspaceId: string;
   brickId: string;
   workflowId: string;
   runId: string;
   nodeId: string;
   q: string;
-  liveTail: boolean;
 }
 
-const DEFAULT_LOG_FILTERS: StructuredLogsFilterState = {
-  env: "preview",
-  level: "all",
-  workspaceId: "",
-  brickId: "",
-  workflowId: "",
-  runId: "",
-  nodeId: "",
-  q: "",
-  liveTail: true,
-};
+export const DEFAULT_LOGS_FILTERS: MonitorLogsFilters = { level: "", workspaceId: "", brickId: "", workflowId: "", runId: "", nodeId: "", q: "" };
 
 /** The Data page's tabs for a table: Records, Fields, API (story 10.7). */
 export type DataSubTab = "records" | "fields" | "api";
-type RunsDrawerTab = "runs" | "logs";
+/** The Workflows page's drawer: the runs (story 9.8; the logs drawer moved to Monitor's Logs tab in story 11.8). */
+type RunsDrawerTab = "runs";
 
 /** The runs drawer's filters (story 9.8): a run's status, how it started, and how far back. */
 export const RUN_STATUS_FILTERS = ["failed", "succeeded", "running", "queued"] as const;
@@ -78,8 +72,6 @@ export interface StudioView {
   browserWorkspace: string;
   /** Workflows page: which drawer tab shows when the run drawer is open (`drawer`). */
   drawerTab: RunsDrawerTab;
-  /** Workflows page: the structured logs facets (`logEnv`, `logLevel`, ...). */
-  logFilters: StructuredLogsFilterState;
   /** Workflows page (story 9.8): the run replayed on the canvas (`run`), or "" for none. */
   replayRun: string;
   /**
@@ -134,6 +126,8 @@ export interface StudioView {
   monitorRunsWorkflow: string;
   monitorRunsTrigger: "" | RunTriggerFilter;
   monitorRunsSince: "" | RunSinceFilter;
+  /** Monitor's Logs tab (story 11.8): its filters. */
+  monitorLogs: MonitorLogsFilters;
 }
 
 export const DEFAULT_VIEW: StudioView = {
@@ -141,7 +135,6 @@ export const DEFAULT_VIEW: StudioView = {
   dataTab: "records",
   browserWorkspace: "",
   drawerTab: "runs",
-  logFilters: DEFAULT_LOG_FILTERS,
   replayRun: "",
   runsStatus: "",
   runsTrigger: "",
@@ -168,6 +161,7 @@ export const DEFAULT_VIEW: StudioView = {
   monitorRunsWorkflow: "",
   monitorRunsTrigger: "",
   monitorRunsSince: "",
+  monitorLogs: DEFAULT_LOGS_FILTERS,
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -217,6 +211,13 @@ export const monitorSearchSchema = z.object({
   workflow: text,
   trigger: choice(RUN_TRIGGER_FILTERS),
   since: choice(RUN_SINCE_FILTERS),
+  // Story 11.8: the Logs tab's filters (only with the Logs tab; `workflow` is the Runs tab's too).
+  level: choice(LOG_LEVELS),
+  ws: text,
+  brick: text,
+  run: text,
+  node: text,
+  q: text,
 });
 
 /** Story 8.8: the Overview has no view of its own to keep (the backend health panel left it for Monitor). */
@@ -247,16 +248,9 @@ export const dataSearchSchema = z.object({
 export const workflowsSearchSchema = z.object({
   ...commonSearch,
   step: text,
+  // "logs" only so an old logs drawer link reaches correctWorkflowsSearch, which sends it to Monitor's Logs tab (story
+  // 11.8): the router validates the search before `beforeLoad` runs, and would drop it first. The view never reads it.
   drawer: choice(["runs", "logs"]),
-  logEnv: choice(["preview", "production"], "preview"),
-  logLevel: choice(["all", "error", "warn", "info", "debug"], "all"),
-  logWs: text,
-  logBrick: text,
-  logWf: text,
-  logRunId: text,
-  logNodeId: text,
-  logQ: text,
-  liveTail: choice(["0"]),
   // Story 9.8: the replayed run, and the runs drawer's filters (only with `drawer=runs`).
   run: text,
   runStatus: choice(RUN_STATUS_FILTERS),
@@ -478,10 +472,16 @@ export function correctBricksSearch({ location }: { location: { pathname: string
  */
 export function correctMonitorSearch({ location }: { location: { pathname: string; search: unknown } }): void {
   const raw = (location.search ?? {}) as Record<string, unknown>;
-  const onRuns = raw.tab === undefined || raw.tab === "runs" || !(MONITOR_TABS as readonly unknown[]).includes(raw.tab);
-  if (!onRuns && ["status", "workflow", "trigger", "since"].some((key) => raw[key] !== undefined)) {
+  const tab = raw.tab === "logs" || raw.tab === "failing" ? raw.tab : "runs";
+  // Story 11.8: each tab's filters only on that tab; `workflow` is both the Runs and the Logs tab's.
+  const dead = [
+    ...(tab !== "runs" ? ["status", "trigger", "since"] : []),
+    ...(tab !== "logs" ? ["level", "ws", "brick", "run", "node", "q"] : []),
+    ...(tab === "failing" ? ["workflow"] : []),
+  ];
+  if (dead.some((key) => raw[key] !== undefined)) {
     const rest: Record<string, unknown> = { ...raw };
-    for (const key of ["status", "workflow", "trigger", "since"]) delete rest[key];
+    for (const key of dead) delete rest[key];
     const view = monitorSearchSchema.parse(rest);
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(view)) if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
@@ -493,11 +493,40 @@ export function correctMonitorSearch({ location }: { location: { pathname: strin
 }
 
 /**
+ * Story 11.8: where an old logs drawer link (`/p/<project>/workflows[/<id>]?drawer=logs&logLevel=...`) opens: Monitor's
+ * Logs tab with the same filters (`logEnv` the environment, `logLevel` the level unless all, `logWs`, `logBrick`,
+ * `logWf`, `logRunId`, `logNodeId`, `logQ`), and the suggested change under review. `liveTail` and the canvas's own
+ * params (`step`, `run`) have no place there.
+ */
+function monitorLogsHrefFromLegacy(pathname: string, raw: Record<string, unknown>): string {
+  const str = (key: string) => (typeof raw[key] === "string" && raw[key] !== "" ? (raw[key] as string) : null);
+  const project = canonicalPath(pathname).split("/")[2] ?? "";
+  const query = new URLSearchParams({ tab: "logs" });
+  const put = (key: string, value: string | null) => {
+    if (value) query.set(key, value);
+  };
+  const level = str("logLevel");
+  put("level", level && (LOG_LEVELS as readonly string[]).includes(level) ? level : null);
+  put("ws", str("logWs"));
+  put("brick", str("logBrick"));
+  put("workflow", str("logWf"));
+  put("run", str("logRunId"));
+  put("node", str("logNodeId"));
+  put("q", str("logQ"));
+  const env = str("logEnv") ?? str("env");
+  put("env", env === "production" || env === "sandbox" ? env : null);
+  put("proposal", str("proposal"));
+  return `/p/${project}/monitor?${query.toString()}`;
+}
+
+/**
  * The Workflows route's `beforeLoad` (story 9.8): the runs drawer's filters only while the runs drawer is open (no dead
  * params), then the search is corrected as every route's is, with a replace.
  */
 export function correctWorkflowsSearch({ location }: { location: { pathname: string; search: unknown } }): void {
   const raw = (location.search ?? {}) as Record<string, unknown>;
+  // Story 11.8: the logs drawer moved to Monitor's Logs tab; an old link opens it there, with its filters.
+  if (raw.drawer === "logs") throw redirect({ href: monitorLogsHrefFromLegacy(location.pathname, raw), replace: true });
   if (raw.drawer !== "runs" && (raw.runStatus !== undefined || raw.runTrigger !== undefined || raw.runSince !== undefined)) {
     const rest: Record<string, unknown> = { ...raw };
     delete rest.runStatus;
@@ -564,19 +593,7 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
     view.dataTab = search.tab === "fields" || search.tab === "api" ? search.tab : "records";
     view.browserWorkspace = search.ws ?? "";
   } else if (nav === "workflows") {
-    if (search.drawer === "runs" || search.drawer === "logs") view.drawerTab = search.drawer;
-    const level = search.logLevel;
-    view.logFilters = {
-      env: search.logEnv === "production" ? "production" : "preview",
-      level: level === "error" || level === "warn" || level === "info" || level === "debug" ? level : "all",
-      workspaceId: search.logWs ?? "",
-      brickId: search.logBrick ?? "",
-      workflowId: search.logWf ?? "",
-      runId: search.logRunId ?? "",
-      nodeId: search.logNodeId ?? "",
-      q: search.logQ ?? "",
-      liveTail: search.liveTail !== "0",
-    };
+    if (search.drawer === "runs") view.drawerTab = search.drawer;
     view.replayRun = search.run ?? "";
     // Story 9.8: the drawer's filters belong to the open runs drawer; with it closed they are not part of the view.
     const runsOpen = search.drawer === "runs";
@@ -603,6 +620,20 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
     view.monitorRunsTrigger = pick(RUN_TRIGGER_FILTERS, search.trigger);
     view.monitorRunsSince = pick(RUN_SINCE_FILTERS, search.since);
     view.monitorRunsWorkflow = onRuns ? (search.workflow ?? "") : "";
+    // Story 11.8: the Logs tab's filters belong to the Logs tab.
+    const onLogs = view.monitorTab === "logs";
+    const level = search.level;
+    view.monitorLogs = onLogs
+      ? {
+          level: level !== undefined && (LOG_LEVELS as readonly string[]).includes(level) ? (level as LogLevel) : "",
+          workspaceId: search.ws ?? "",
+          brickId: search.brick ?? "",
+          workflowId: search.workflow ?? "",
+          runId: search.run ?? "",
+          nodeId: search.node ?? "",
+          q: search.q ?? "",
+        }
+      : DEFAULT_LOGS_FILTERS;
   } else if (nav === "inbox") {
     view.inboxItem = item ?? "";
     view.inboxShow = search.show === "done" ? "done" : "pending";
@@ -696,16 +727,6 @@ export function hrefForState(state: StudioNavigationState): string | null {
       put("runStatus", runsOpen ? state.view.runsStatus : null);
       put("runTrigger", runsOpen ? state.view.runsTrigger : null);
       put("runSince", runsOpen ? state.view.runsSince : null);
-      const logs = state.view.logFilters;
-      put("logEnv", logs.env === "production" ? "production" : null);
-      put("logLevel", logs.level !== "all" ? logs.level : null);
-      put("logWs", logs.workspaceId);
-      put("logBrick", logs.brickId);
-      put("logWf", logs.workflowId);
-      put("logRunId", logs.runId);
-      put("logNodeId", logs.nodeId);
-      put("logQ", logs.q);
-      put("liveTail", logs.liveTail ? null : "0");
     } else if (nav === "history") {
       if (selection?.kind === "revision") path = `${base}/history/${enc(selection.id)}`;
       put("tab", state.view.historyTab !== "timeline" ? state.view.historyTab : null);
@@ -723,6 +744,15 @@ export function hrefForState(state: StudioNavigationState): string | null {
       put("workflow", onRuns ? state.view.monitorRunsWorkflow : null);
       put("trigger", onRuns ? state.view.monitorRunsTrigger : null);
       put("since", onRuns ? state.view.monitorRunsSince : null);
+      // Story 11.8: the Logs tab's filters, only on the Logs tab.
+      const logs = state.view.monitorTab === "logs" ? state.view.monitorLogs : null;
+      put("level", logs?.level ?? null);
+      put("ws", logs?.workspaceId ?? null);
+      put("brick", logs?.brickId ?? null);
+      if (logs) put("workflow", logs.workflowId);
+      put("run", logs?.runId ?? null);
+      put("node", logs?.nodeId ?? null);
+      put("q", logs?.q ?? null);
     } else if (nav === "inbox") {
       if (state.view.inboxItem) path = `${base}/inbox/${enc(state.view.inboxItem)}`;
       put("show", state.view.inboxShow === "done" ? "done" : null);
@@ -752,7 +782,8 @@ export interface LegacyRedirectContext {
 
 /**
  * The page an old link (or a bare `/`) opens: `?nav=` names the page (an unknown one opens the Overview), `?project=`
- * the project (else the active one, else the first), `?drawer=logs` with no `nav` the workflows page's logs drawer.
+ * the project (else the active one, else the first), `?drawer=logs` with no `nav` the workflows page, whose route sends
+ * it on to Monitor's Logs tab with its filters (story 11.8: the logs drawer is gone).
  * The other params are carried over; the target page keeps those it knows. Null when there is nothing to open: no
  * project, and for `nav=connected` no org.
  */
@@ -761,6 +792,7 @@ export function legacyRedirectHref(search: Record<string, unknown>, ctx: LegacyR
   const navParam = str("nav");
   const drawer = str("drawer");
   let nav: StudioNavTab = navParam && (LEGACY_NAVS as readonly string[]).includes(navParam) ? (navParam as StudioNavTab) : "overview";
+  // Story 11.8: the logs drawer is Monitor's Logs tab now (the Workflows route sends it on, with its filters).
   if (!navParam && drawer === "logs") nav = "workflows";
   const project =
     str("project") ??

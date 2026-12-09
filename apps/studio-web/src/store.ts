@@ -70,7 +70,17 @@ import type {
 import { COMPARE_COPY, REPLAY_COPY } from "./copy/workflows.ts";
 import { activeRoleOf, can } from "./data/permissions.ts";
 import { isDryOutput } from "./dry-output.ts";
-import { DEFAULT_VIEW, isPageSelection, navigateStudio, sameSelection, sameView, studioHistoryBack, studioHistoryIndex, viewFromSearch } from "./navigation.ts";
+import {
+  DEFAULT_LOGS_FILTERS,
+  DEFAULT_VIEW,
+  isPageSelection,
+  navigateStudio,
+  sameSelection,
+  sameView,
+  studioHistoryBack,
+  studioHistoryIndex,
+  viewFromSearch,
+} from "./navigation.ts";
 import type { StudioNavigateOptions, StudioRoute, StudioView } from "./navigation.ts";
 import { connection, onPendingSavesChange, pendingSaveCount, syncStatusOf } from "./sync-status.ts";
 
@@ -346,8 +356,8 @@ export interface StudioState {
     useCurrentDraftRev?: boolean,
   ) => Promise<{ ok: true; response: WorkflowRunApiResponse } | { ok: false; error: string; code?: string }>;
 
-  /** Story 9.8: opens the Workflows page's runs drawer or its logs drawer (the Monitor stand-in), or closes it (push). */
-  setWorkflowDrawer: (tab: "runs" | "logs" | null) => void;
+  /** Story 9.8: opens the Workflows page's runs drawer, or closes it (push). */
+  setWorkflowDrawer: (tab: "runs" | null) => void;
   /**
    * Replays a run on the canvas (story 9.8: its URL is `/workflows/<workflow>?run=<id>&step=<step>`). A push, or a
    * replace for `move` (arrow keys in the runs drawer). Wallet ledger and log entries reach a replay through it too.
@@ -360,7 +370,7 @@ export interface StudioState {
   ) => Promise<{ ok: true; detail: ActiveRunReplayState } | { ok: false; error: string; code?: string }>;
   /** Leaves the replay (a push, so Back returns to it). */
   exitRunReplay: () => void;
-  /** Story 9.8: leaves the replay for the Monitor stand-in (the logs drawer) filtered to the run (a push). */
+  /** Story 11.8: leaves the replay for Monitor's Logs tab, filtered to the run (a push). */
   openRunInMonitor: (run: { runId: string; workflowId: string }) => void;
 
   runTestStep: (
@@ -847,7 +857,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const view = viewFromSearch(route.nav, route.search, currentView, route.item);
     if (!sameView(view, state.view)) patch.view = view;
     if (route.nav === "workflows") {
-      const drawerOpen = route.search.drawer === "runs" || route.search.drawer === "logs";
+      const drawerOpen = route.search.drawer === "runs";
       if (drawerOpen !== state.runHistoryDrawerOpen) patch.runHistoryDrawerOpen = drawerOpen;
     }
     // Story 9.8: the replayed run is the Workflows page's `run=`; without it (or on another page) there is no replay.
@@ -1420,17 +1430,19 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     navigate();
   },
 
+  // Story 11.8: Monitor's Logs tab, filtered to the run, in the run's environment (a push; Back returns to the replay).
   openRunInMonitor: (run) => {
     set((state) => ({
+      activeNav: "monitor",
       activeReplayRun: null,
       replayLoading: null,
       replayProblem: null,
-      runHistoryDrawerOpen: true,
       view: {
         ...state.view,
+        environment: runsEnvironment(state.view),
         replayRun: "",
-        drawerTab: "logs",
-        logFilters: { ...DEFAULT_VIEW.logFilters, env: runsEnvironment(state.view), workflowId: run.workflowId, runId: run.runId },
+        monitorTab: "logs",
+        monitorLogs: { ...DEFAULT_LOGS_FILTERS, workflowId: run.workflowId, runId: run.runId },
       },
     }));
     navigate();

@@ -6,6 +6,7 @@ import { approvalsKey, invalidateApprovals } from "./data/approvals.ts";
 import { invalidateProposals, proposalsKey } from "./data/proposals.ts";
 import { ENVIRONMENTS_UPDATED_EVENT, invalidateEnvironmentsOnFrame } from "./data/environments.ts";
 import { applySandboxDeployFrame, invalidateDeployStateOnUpdate, invalidateSandboxOnFrame } from "./data/sandbox.ts";
+import { invalidateLogsOnFrame } from "./data/logs.ts";
 import { forgetSeenRuns, invalidateRunsOnFrame } from "./data/runs.ts";
 import { invalidateTimelineOnFrame } from "./data/timeline.ts";
 import type { StructuredLogEntryPayload } from "./api.ts";
@@ -255,7 +256,8 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
             // Story 9.8 (AD-7): a run that starts or ends changes the runs drawer's list.
             invalidateRunsOnFrame(queryClientRef.current, activeProjectId, frame);
           } else if (frame.type === "log" && frame.entry) {
-            window.dispatchEvent(new CustomEvent("px-studio-log-frame", { detail: frame }));
+            // Story 11.8 (AD-7): a new line marks Monitor's logs stale; no polling.
+            invalidateLogsOnFrame(queryClientRef.current, activeProjectId, frame);
           }
         } catch {
           // Ignore malformed frames

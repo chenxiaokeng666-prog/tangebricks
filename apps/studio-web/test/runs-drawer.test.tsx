@@ -234,16 +234,14 @@ describe("the replayed run is URL state", () => {
     expect(useStudioStore.getState().activeReplayRun).toBeNull();
   });
 
-  it("Open in Monitor leaves the replay for the logs drawer, filtered to the run (a push)", async () => {
+  it("Open in Monitor leaves the replay for Monitor's Logs tab, filtered to the run (a push; story 11.8)", async () => {
     globalThis.fetch = vi.fn().mockImplementation(async () => json(detail(run())));
     await useStudioStore.getState().startRunReplay("run_fail");
     useStudioStore.getState().openRunInMonitor({ runId: "run_fail", workflowId: "wf-billing" });
     const state = useStudioStore.getState();
     expect(state.activeReplayRun).toBeNull();
-    expect(navigations.at(-1)).toEqual({
-      href: "/p/acme-saas/workflows/wf-billing?step=charge&drawer=logs&logWf=wf-billing&logRunId=run_fail",
-      replace: false,
-    });
+    expect(state.activeNav).toBe("monitor");
+    expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/monitor?tab=logs&workflow=wf-billing&run=run_fail", replace: false });
   });
 
   it("the drawer lists the workflow's runs; picking one replays it (a push)", async () => {
