@@ -364,6 +364,11 @@
       "runTimestamp": "2026-12-01T08:15:58.719Z",
       "status": "recorded"
     },
+    "evidence/deployed/studio-workflows-j2-result.json": {
+      "sha256": "9d5ff64e3795e23e38242f6bd2ed6de506a6ae9e8fa3569aedd7a4419402c9d7",
+      "runTimestamp": "2026-12-09T18:45:50.882Z",
+      "status": "recorded"
+    },
     "evidence/deployed/studio-workflows-tracer-result.json": {
       "sha256": "9ed645483e0ea34466104cd7d68844ed8851fd467d60731d94820f6bf43d5599",
       "runTimestamp": "2026-12-07T14:36:41.903Z",
