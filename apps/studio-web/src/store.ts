@@ -371,7 +371,8 @@ export interface StudioState {
   /** Leaves the replay (a push, so Back returns to it). */
   exitRunReplay: () => void;
   /** Story 11.8: leaves the replay for Monitor's Logs tab, filtered to the run (a push). */
-  openRunInMonitor: (run: { runId: string; workflowId: string }) => void;
+  /** Monitor's Logs tab filtered to the run (and to its workflow when known; story 11.9: a ledger entry knows none). */
+  openRunInMonitor: (run: { runId: string; workflowId?: string }) => void;
 
   runTestStep: (
     workflowId: string,
@@ -1442,7 +1443,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         environment: runsEnvironment(state.view),
         replayRun: "",
         monitorTab: "logs",
-        monitorLogs: { ...DEFAULT_LOGS_FILTERS, workflowId: run.workflowId, runId: run.runId },
+        monitorLogs: { ...DEFAULT_LOGS_FILTERS, workflowId: run.workflowId ?? "", runId: run.runId },
       },
     }));
     navigate();

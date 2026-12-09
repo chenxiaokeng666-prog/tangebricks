@@ -363,6 +363,11 @@ describe("Story 6.2 — Studio Web Read-Only Credit Wallet & Usage Ledger Viewer
     expect(link.getAttribute("href")).toBe("/p/acme-saas/workflows?run=run_inv_01");
     expect(screen.getByRole("link", { name: "Open the replay of run run_inv_01 at step node-pick" })).toBe(link);
     expect(screen.queryByTestId("wallet-ledger-run-led_a_1")).toBeNull();
+    // Story 11.9: and its logs in Monitor: the Logs tab filtered to the run (Runs has no run filter).
+    const logs = screen.getByRole("link", { name: "Open the logs of run run_inv_01 in Monitor" });
+    expect(logs).toBe(screen.getByTestId("wallet-ledger-run-logs-led_a_2"));
+    expect(logs.getAttribute("href")).toBe("/p/acme-saas/monitor?tab=logs&run=run_inv_01");
+    expect(screen.queryByTestId("wallet-ledger-run-logs-led_a_1")).toBeNull();
 
     fireEvent.click(link);
 
@@ -437,6 +442,17 @@ describe("Story 6.2 — Studio Web Read-Only Credit Wallet & Usage Ledger Viewer
     for (const name of [/^add\b/i, /^edit\b/i, /^delete\b/i, /^save\b/i]) expect(within(view).queryByRole("button", { name })).toBeNull();
     // The run link replays the run from Production.
     expect(screen.getByTestId("wallet-ledger-run-led_a_2").getAttribute("href")).toBe("/p/acme-saas/workflows?run=run_inv_01&env=production");
+    // Story 11.9: its logs link opens Monitor in Production.
+    expect(screen.getByTestId("wallet-ledger-run-logs-led_a_2").getAttribute("href")).toBe("/p/acme-saas/monitor?tab=logs&run=run_inv_01&env=production");
+    // A click opens Monitor's Logs tab filtered to the run, in Production.
+    fireEvent.click(screen.getByTestId("wallet-ledger-run-logs-led_a_2"));
+    await waitFor(() => {
+      const st = useStudioStore.getState();
+      expect(st.activeNav).toBe("monitor");
+      expect(st.view.environment).toBe("production");
+      expect(st.view.monitorTab).toBe("logs");
+      expect(st.view.monitorLogs).toMatchObject({ runId: "run_inv_01", workflowId: "" });
+    }, WAIT);
   });
 
   it("story 10.11: a ledger read that fails shows one alert with a sentence, the code under Details, and Try again", async () => {

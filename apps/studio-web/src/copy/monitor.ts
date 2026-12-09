@@ -146,3 +146,11 @@ export const MONITOR_COPY = {
       "Failing workflows come from a deployed environment's health, so they show here once this environment is deployed. The failed runs below are the project's, from Preview and Production.",
   },
 } as const;
+
+/** Story 11.9: Overview's failing workflows, each linking to its failed runs in Monitor. */
+export const MONITOR_LINKS_COPY = {
+  failingTitle: (workflow: string, count: number) => `${workflow} failed ${count === 1 ? "once" : `${count} times`} in the last 24 hours.`,
+  failingBody: "Its failed runs and their errors are in Monitor.",
+  failingLink: (workflow: string) => `Show failed runs of ${workflow} in Monitor`,
+  failingLinkText: "Show failed runs",
+} as const;
