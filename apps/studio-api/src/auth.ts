@@ -1409,10 +1409,10 @@ async function writeOrgInvite(
   const id = `inv_${crypto.randomUUID()}`;
   const inserted = await db
     .prepare(
-      `INSERT OR IGNORE INTO studio_org_invites (id, org_id, email, role, invited_by, status, created_at, expires_at)
-       SELECT ?, ?, ?, ?, ?, 'pending', ?, ? WHERE ${callerStillAllowedSql(roles)}`,
+      `INSERT OR IGNORE INTO studio_org_invites (id, org_id, email, role, invited_by, status, created_at, expires_at, issued_at)
+       SELECT ?, ?, ?, ?, ?, 'pending', ?, ?, ? WHERE ${callerStillAllowedSql(roles)}`,
     )
-    .bind(id, write.orgId, write.email, write.role, write.callerUserId, write.nowIso, expiresAt, write.orgId, write.callerUserId, ...roles)
+    .bind(id, write.orgId, write.email, write.role, write.callerUserId, write.nowIso, expiresAt, write.nowIso, write.orgId, write.callerUserId, ...roles)
     .run();
   if (inserted.meta.changes > 0) return { id, createdAt: write.nowIso, expiresAt };
   // A pending invite appeared meanwhile, or the caller lost the right: one more refresh decides.
@@ -1472,9 +1472,9 @@ async function acceptOrgInvite(
 ): Promise<{ orgId: string; role: StudioOrgRole; joined: boolean; emailVerified: boolean; accountAfterInvite: boolean | null } | InviteAnswerMiss> {
   const [invite, user] = await Promise.all([
     db
-      .prepare("SELECT role, created_at FROM studio_org_invites WHERE id = ? AND email = ? AND status = 'pending' LIMIT 1")
+      .prepare("SELECT role, COALESCE(issued_at, created_at) AS issued_at FROM studio_org_invites WHERE id = ? AND email = ? AND status = 'pending' LIMIT 1")
       .bind(answer.inviteId, answer.email)
-      .first<{ role: StudioOrgRole; created_at: string }>(),
+      .first<{ role: StudioOrgRole; issued_at: string }>(),
     db
       .prepare('SELECT "emailVerified" AS verified, "createdAt" AS created FROM "user" WHERE "id" = ? LIMIT 1')
       .bind(answer.userId)
@@ -1482,10 +1482,11 @@ async function acceptOrgInvite(
   ]);
   const emailVerified = user?.verified === 1 || user?.verified === true || user?.verified === "1" || user?.verified === "true";
   const createdMs = userCreatedMs(user?.created);
-  const inviteMs = invite ? Date.parse(invite.created_at) : NaN;
+  // Against when the invite was first issued: a re-send or a raised role must not make a newer account "older".
+  const inviteMs = invite ? Date.parse(invite.issued_at) : NaN;
   const accountAfterInvite = createdMs === null || Number.isNaN(inviteMs) ? null : createdMs > inviteMs;
-  // Gate on the role being accepted: the batch below accepts only that role, and a refresh only moves created_at later,
-  // so an account older than the invite as read here stays older.
+  // Gate on the role being accepted: the batch below accepts only that role, and a refresh never moves issued_at, so an
+  // account older than the invite as read here stays older.
   if ((answer.expectedRole === "owner" || answer.expectedRole === "admin") && !emailVerified && accountAfterInvite !== false) {
     if (!invite || invite.role !== answer.expectedRole) return explainInviteAnswerMiss(db, answer.inviteId, answer.email, answer.nowIso, answer.expectedRole);
     return {
@@ -1549,10 +1550,6 @@ function personalOrgCleanupStatements(db: D1Like, userId: string, extra = "", ex
       .bind(orgId, orgId, userId, orgId, orgId, orgId, orgId, orgId, orgId, orgId, ...extraBinds),
     db.prepare("DELETE FROM studio_org_members WHERE org_id = ? AND NOT EXISTS (SELECT 1 FROM studio_orgs WHERE id = ?)").bind(orgId, orgId),
   ];
-}
-
-async function cleanupUnusedPersonalOrg(db: D1Like, userId: string): Promise<void> {
-  await db.batch(personalOrgCleanupStatements(db, userId));
 }
 
 /** A user row's createdAt as epoch ms, whatever form it was stored in (ISO text, SQLite datetime, or a number). */
@@ -1825,11 +1822,12 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
       return c.json({ error: { code: "ORG_SLUG_EXISTS", message: `Organization slug "${slug}" already exists` } }, 409);
     }
 
-    await cleanupUnusedPersonalOrg(db, resolved.caller.userId);
-
+    // The new org and the cleanup of an empty personal org are one batch: if the insert fails (a slug race), nothing
+    // is removed.
     await db.batch([
       db.prepare("INSERT INTO studio_orgs (id, slug, name, created_at) VALUES (?, ?, ?, ?)").bind(orgId, slug, parsed.data.name, nowIso),
       db.prepare("INSERT INTO studio_org_members (org_id, user_id, role, created_at) VALUES (?, ?, 'owner', ?)").bind(orgId, resolved.caller.userId, nowIso),
+      ...personalOrgCleanupStatements(db, resolved.caller.userId),
     ]);
 
     await recordStudioAuditLog(db, {

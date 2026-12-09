@@ -1091,11 +1091,22 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
   // pending invite per org and email.
   await db.batch([
     db.prepare(
-      "CREATE TABLE IF NOT EXISTS studio_org_invites (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, email TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'builder', 'viewer')), invited_by TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined', 'cancelled')), created_at TEXT NOT NULL, expires_at TEXT NOT NULL, responded_at TEXT, responded_by TEXT)",
+      "CREATE TABLE IF NOT EXISTS studio_org_invites (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, email TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'builder', 'viewer')), invited_by TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined', 'cancelled')), created_at TEXT NOT NULL, expires_at TEXT NOT NULL, responded_at TEXT, responded_by TEXT, issued_at TEXT)",
     ),
     db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS studio_org_invites_pending_idx ON studio_org_invites(org_id, email) WHERE status = 'pending'"),
     db.prepare("CREATE INDEX IF NOT EXISTS studio_org_invites_email_idx ON studio_org_invites(email, status)"),
   ]);
+  // Story 11.16 review: when the invite was first issued (a refresh never moves it; created_at and expires_at do). The
+  // account-age check for an owner or admin accept compares against it. Earlier builds of this story made the table
+  // without the column, so it is added here too; a row without it falls back to created_at.
+  await db
+    .prepare("ALTER TABLE studio_org_invites ADD COLUMN issued_at TEXT")
+    .run()
+    .catch((error: unknown) => {
+      if (!/duplicate column name/i.test(error instanceof Error ? `${error.message} ${String((error as { cause?: unknown }).cause ?? "")}` : String(error))) {
+        console.error("studio_org_invites.issued_at column not added:", error instanceof Error ? error.message : error);
+      }
+    });
   // Story 0.21: the shared rate limiter's counters for the custom login and signup (hashed keys only, no workspace).
   // A failure is logged, not thrown: the limiter then fails closed with 503 RATE_LIMIT_UNAVAILABLE on auth routes.
   await applyMigration(db, PX_RATE_LIMITS_DDL).catch((error: unknown) => {

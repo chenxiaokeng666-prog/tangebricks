@@ -4,3 +4,8 @@
 -- runtime schema step (ensureStudioD1Schema in apps/studio-api/src/blueprint-do.ts) with CREATE ... IF NOT EXISTS, so a
 -- database the Worker reached first and one that `wrangler d1 migrations apply` reaches first end up the same. The file
 -- keeps the number so the sequence stays intact.
+--
+-- Columns: id, org_id, email, role, invited_by, status (pending, accepted, declined, cancelled), created_at and
+-- expires_at (both reset when an owner or admin re-sends or changes the invite), responded_at, responded_by, and
+-- issued_at: when the invite was first issued, never moved by a re-send. An owner or admin invite accepted without a
+-- verified email needs an account older than issued_at. A guarded ALTER adds issued_at to tables made before it.

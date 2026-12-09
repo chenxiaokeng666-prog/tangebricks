@@ -900,6 +900,52 @@ describe("Story 11.16: invites", () => {
     expect(detailsFor(later.userId)).toMatchObject({ emailVerified: true, accountCreatedAfterInvite: true });
   });
 
+  it("creating an org removes an empty personal org in the same write, and keeps one that holds anything", async () => {
+    const empty = await signUp("creator-empty");
+    const holding = await signUp("creator-holding");
+    expect((await invite(holding, `org_personal_${holding.userId}`, `kept-${crypto.randomUUID().slice(0, 6)}@example.com`, "viewer")).status).toBe(202);
+    for (const person of [empty, holding]) {
+      const made = await call("/api/orgs", { token: person.token, body: { name: "Made", slug: `made-${crypto.randomUUID().slice(0, 8)}` } });
+      expect(made.status, made.text).toBe(201);
+    }
+    expect(await personalOrg(empty.userId)).toBeNull();
+    expect(await personalOrg(holding.userId)).toBe(`org_personal_${holding.userId}`);
+  });
+
+  // Review fix (LOW): the account-age check compares against when the invite was first issued, so re-sending it or
+  // raising its role does not make an account made in between "older than the invite".
+  it("an account made after the first invite cannot take an owner or admin seat after a re-send or a raised role", async () => {
+    const w = await world();
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
+    const raisedEmail = `raised-${crypto.randomUUID().slice(0, 6)}@example.com`;
+    const resentEmail = `resent-${crypto.randomUUID().slice(0, 6)}@example.com`;
+    const older = await signUp("older-first");
+    await pause();
+    const raised = await invite(w.ownerA, w.orgA, raisedEmail, "viewer");
+    const resent = await invite(w.ownerA, w.orgA, resentEmail, "admin");
+    const forOlder = await invite(w.ownerA, w.orgA, older.email, "viewer");
+    await pause();
+    const squatRaised = await signUpAs(raisedEmail, "squat-raised");
+    const squatResent = await signUpAs(resentEmail, "squat-resent");
+    await pause();
+    // The admin re-sends: one raises the role, one is the same invite again; the older account's invite is raised too.
+    expect((await invite(w.ownerA, w.orgA, raisedEmail, "admin")).body.invite.id).toBe(raised.body.invite.id);
+    expect((await invite(w.ownerA, w.orgA, resentEmail, "admin")).body.invite.id).toBe(resent.body.invite.id);
+    expect((await invite(w.ownerA, w.orgA, older.email, "owner")).body.invite.id).toBe(forOlder.body.invite.id);
+
+    for (const [person, id] of [
+      [squatRaised, raised.body.invite.id],
+      [squatResent, resent.body.invite.id],
+    ] as const) {
+      const refused = await answer(person, id as string, "accept", "admin");
+      expect(refused.status, refused.text).toBe(403);
+      expect(refused.body.error.code).toBe("INVITE_NEEDS_VERIFIED_EMAIL");
+      expect(await role(w.orgA, person.userId)).toBeNull();
+    }
+    expect((await answer(older, forOlder.body.invite.id as string, "accept", "owner")).status).toBe(200);
+    expect(await role(w.orgA, older.userId)).toBe("owner");
+  });
+
   // Review fix (LOW): an invite refreshed to another role while the person looks at it is not accepted blind.
   it("an accept for a role the invite no longer has answers INVITE_CHANGED and adds nobody", async () => {
     const w = await world();
