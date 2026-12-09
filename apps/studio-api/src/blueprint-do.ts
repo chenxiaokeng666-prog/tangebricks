@@ -1,6 +1,7 @@
 import type { DurableObject as CfDurableObject } from "cloudflare:workers";
 import { STUDIO_PREVIEW_WORKSPACE } from "./preview-workspace.ts";
 import { approvalInboxTitle, deliverInboxFrame, emitInboxEvent, inboxFrameOf } from "./inbox-events.ts";
+import { agentConnectedFrameOf, deliverAgentFrame } from "./agent-events.ts";
 import type { InboxSocketTarget } from "./inbox-events.ts";
 import { catalog } from "@tangebricks/assembler/catalog";
 
@@ -3462,6 +3463,18 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> implements Inbo
           console.error("approval expiry alarm not armed:", error instanceof Error ? error.message : error);
         });
       }
+      return Response.json({ ok: true, project, broadcastedCount }, { status: 200 });
+    }
+
+    if (request.method === "POST" && url.pathname === "/agent-broadcast") {
+      // Story 11.24: an agent-connected frame from studio-api's emitAgentConnected. The frame is rebuilt from its allowed
+      // fields only (token id, agent name, the org for the Agents list key) and sent to this project's sockets only.
+      const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      const frame = agentConnectedFrameOf(project, body);
+      if (!frame) {
+        return Response.json({ error: { code: "INVALID_AGENT_EVENT", message: "Expected orgId, id and name" } }, { status: 400 });
+      }
+      const broadcastedCount = deliverAgentFrame(this.inboxSockets(project), frame);
       return Response.json({ ok: true, project, broadcastedCount }, { status: 200 });
     }
 
