@@ -1,10 +1,10 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page, WebSocketRoute } from "@playwright/test";
-import { MAJORS, ROLL_FORWARD_TARGET, stubAcknowledgingApproval, stubMajorUpgradeStudio } from "./upgrade-ack-stubs.ts";
+import { MAJORS, stubAcknowledgingApproval, stubMajorUpgradeStudio } from "./upgrade-ack-stubs.ts";
 import { MINOR, stubUpgradeReview } from "./upgrade-review-stubs.ts";
 import { IMPORTED_RECORD, stubImportApi } from "./import-api-stubs.ts";
-import { ROLLBACK_TARGET, SHOWN_LOSS_WINDOW, stubDataRestoreApproval, stubRollbackDataStudio } from "./rollback-data-stubs.ts";
+import { SHOWN_LOSS_WINDOW, stubDataRestoreApproval, stubRollbackDataStudio } from "./rollback-data-stubs.ts";
 import { e2eOwnerApi } from "./project-token.ts";
 import { closeMenu, openEnvironmentMenu, pickProject } from "./shell-helpers.ts";
 
@@ -366,8 +366,9 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await modal.getByTestId("close-deploy-plan-modal").click();
 
     // the rollback's acknowledgement panel
-    await page.getByTestId("sidebar-item-connections").click();
-    await page.getByTestId(`rollback-button-${ROLL_FORWARD_TARGET}`).click();
+    // Story 11.10: Roll back lives on the Deploys page; Preview's card rolls back to the deploy before the live one.
+    await page.goto("/p/acme-saas/deploys?env=preview");
+    await page.getByTestId("deploys-env-rollback-preview").click();
     await expect(page.getByTestId("rollback-upgrade-ack")).toBeVisible();
     await assertZeroCriticalOrSeriousAxeViolations(page, "Rollback: major upgrade acknowledgement");
   });
@@ -387,8 +388,9 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await expect(page.getByRole("group", { name: "Approving also restores the data to a snapshot" })).toBeVisible();
     await assertZeroCriticalOrSeriousAxeViolations(page, "Pending approval of an agent's data restore");
 
-    await page.getByTestId("sidebar-item-connections").click();
-    await page.getByTestId(`rollback-button-${ROLLBACK_TARGET}`).click();
+    // Story 11.10: Roll back lives on the Deploys page; Preview's card rolls back to the deploy before the live one.
+    await page.goto("/p/acme-saas/deploys?env=preview");
+    await page.getByTestId("deploys-env-rollback-preview").click();
     const modal = page.getByTestId("rollback-confirmation-modal");
     await expect(modal.getByTestId("rollback-data-loss-window")).toContainText(SHOWN_LOSS_WINDOW);
     await assertZeroCriticalOrSeriousAxeViolations(page, "Rollback: code only by default, data restore offered");

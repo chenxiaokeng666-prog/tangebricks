@@ -991,33 +991,54 @@ async function computePkceS256Challenge(verifier: string): Promise<string> {
   return toBase64Url(new Uint8Array(digest));
 }
 
-function getIntegrationOAuthConfig(appSlug: string): {
+/**
+ * An app's OAuth endpoints, from the shipped catalog: an integration's `auth` (type oauth2) or a node pack's
+ * `auth.oauth2`. Null when the catalog gives no https authorize and token URL for it: Studio then offers no sign-in, and
+ * never sends a user to a made-up URL.
+ */
+export function getIntegrationOAuthConfig(appSlug: string): {
   authorizationUrl: string;
   tokenUrl: string;
   defaultScopes: string[];
-} {
-  const pack = (shippedCatalog.nodePacks ?? {})[appSlug] as
+} | null {
+  const integration = ((shippedCatalog as { integrations?: Record<string, unknown> }).integrations ?? {})[appSlug] as
     | {
         manifest?: {
-          kind?: string;
           auth?: {
             type?: string;
-            oauth2?: {
-              authorizationUrl?: string;
-              tokenUrl?: string;
-              scopes?: string[];
-            };
+            authorizeUrl?: string;
+            tokenUrl?: string;
+            scopes?: string[];
+            oauth2?: { authorizeUrl?: string; tokenUrl?: string; scopes?: string[] };
           };
         };
       }
     | undefined;
-  const oauth2 = pack?.manifest?.auth?.oauth2;
-  return {
-    authorizationUrl: oauth2?.authorizationUrl ?? `https://oauth.${appSlug}.example.com/authorize`,
-    tokenUrl: oauth2?.tokenUrl ?? `https://oauth.${appSlug}.example.com/token`,
-    defaultScopes: oauth2?.scopes ?? [],
+  const pack = (shippedCatalog.nodePacks ?? {})[appSlug] as
+    { manifest?: { auth?: { oauth2?: { authorizationUrl?: string; tokenUrl?: string; scopes?: string[] } } } } | undefined;
+  const fromIntegration = integration?.manifest?.auth?.type === "oauth2" ? integration.manifest.auth : undefined;
+  const fromPack = pack?.manifest?.auth?.oauth2;
+  const authorizationUrl = fromIntegration?.authorizeUrl ?? fromIntegration?.oauth2?.authorizeUrl ?? fromPack?.authorizationUrl;
+  const tokenUrl = fromIntegration?.tokenUrl ?? fromIntegration?.oauth2?.tokenUrl ?? fromPack?.tokenUrl;
+  const isHttps = (value: string | undefined): value is string => {
+    try {
+      return Boolean(value) && new URL(value!).protocol === "https:";
+    } catch {
+      return false;
+    }
   };
+  if (!isHttps(authorizationUrl) || !isHttps(tokenUrl)) return null;
+  return { authorizationUrl, tokenUrl, defaultScopes: fromIntegration?.scopes ?? fromIntegration?.oauth2?.scopes ?? fromPack?.scopes ?? [] };
 }
+
+/** Studio's own OAuth callback URL for an app, on the origin the request came to. */
+function studioOAuthCallbackUrl(requestUrl: string, appSlug: string): string {
+  return `${new URL(requestUrl).origin}/api/connections/oauth/${encodeURIComponent(appSlug)}/callback`;
+}
+
+const OAUTH_APP_NOT_CONFIGURED = (appSlug: string) => ({
+  error: { code: "OAUTH_APP_NOT_CONFIGURED", message: `Studio has no OAuth sign-in for "${appSlug}"` },
+});
 
 const studioProjectAssembleCounts = new Map<string, number>();
 /** The in-memory hosted sandbox platform: tests and local harnesses only (PX_SANDBOX_PLATFORM=memory), see below. */
@@ -4604,7 +4625,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
 
     const metaRows = await db
       .prepare(
-        `SELECT id, org_id, project_id, ref, app, auth_type, label, env_scope, scopes_json, status, expires_at, last_checked_at, key_hint, created_by, updated_at
+        `SELECT id, org_id, project_id, ref, app, auth_type, label, env_scope, scopes_json, status, expires_at, last_checked_at, key_hint, created_by, updated_at, authorized_at
          FROM studio_connections_metadata
          WHERE project_id = ?
          ORDER BY ref ASC`,
@@ -4626,6 +4647,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         key_hint: string;
         created_by: string;
         updated_at: string;
+        authorized_at: string | null;
       }>();
 
     const vaultRows = await db
@@ -4704,6 +4726,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         usedBy: usedByMap.get(meta.ref) ?? [],
         createdBy: meta.created_by,
         updatedAt: livePx?.updated_at ?? meta.updated_at,
+        authorizedAt: meta.authorized_at ?? null,
       });
     }
 
@@ -5318,6 +5341,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     }
 
     const oauthCfg = getIntegrationOAuthConfig(appSlug);
+    if (!oauthCfg) return c.json(OAUTH_APP_NOT_CONFIGURED(appSlug), 400);
     const requestedScopesRaw = c.req.query("scopes") ?? (Array.isArray(rawBody.scopes) ? (rawBody.scopes as string[]).join(",") : undefined);
     const scopes = requestedScopesRaw
       ? requestedScopesRaw
@@ -5340,18 +5364,12 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     if (!connectionWorkspace.ok) return connectionWorkspace.response;
     const workspaceId = connectionWorkspace.workspaceId;
 
-    const origin = (() => {
-      try {
-        return new URL(c.req.url).origin;
-      } catch {
-        return "http://localhost:8787";
-      }
-    })();
-    const redirectUri =
-      c.req.query("redirectUri") ??
-      (typeof rawBody.redirectUri === "string" && rawBody.redirectUri.trim()
-        ? rawBody.redirectUri.trim()
-        : `${origin}/api/connections/oauth/${encodeURIComponent(appSlug)}/callback`);
+    // The provider sends the code only to Studio's own callback: a caller-supplied redirect elsewhere is refused.
+    const redirectUri = studioOAuthCallbackUrl(c.req.url, appSlug);
+    const requestedRedirect = c.req.query("redirectUri") ?? (typeof rawBody.redirectUri === "string" ? rawBody.redirectUri.trim() : "");
+    if (requestedRedirect && requestedRedirect !== redirectUri) {
+      return c.json({ error: { code: "OAUTH_REDIRECT_URI_INVALID", message: "The OAuth redirect must be Studio's own callback URL" } }, 400);
+    }
 
     const state = `st_${generateRandomBase64Url(24)}`;
     const codeVerifier = generateRandomBase64Url(32);
@@ -5415,6 +5433,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         authorizationUrl: authUrl.toString(),
         redirectUri,
         scopes,
+        // The server's time when this sign-in began: a connection counts as signed in again only once its
+        // authorizedAt is later than this.
+        serverTime: nowIso,
       },
       200,
     );
@@ -5523,10 +5544,17 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     }
 
     const oauthCfg = getIntegrationOAuthConfig(appSlug);
+    if (!oauthCfg) return c.json(OAUTH_APP_NOT_CONFIGURED(appSlug), 400);
     const oauthFetcher = c.env.__OAUTH_FETCHER ?? globalThis.fetch;
 
+    // The local fixture code (no provider call) is honoured only where PX_ENVIRONMENT is "test" or "development".
+    const isLocalFixtureCode = codeParam.startsWith("studio_local_code_");
+    if (isLocalFixtureCode && !c.env.__OAUTH_FETCHER && !isTestOrDevelopmentEnvironment(c.env.PX_ENVIRONMENT)) {
+      return c.json({ error: { code: "OAUTH_LOCAL_CODE_REFUSED", message: "This sign-in code is accepted only in a test or development Studio" } }, 400);
+    }
+
     let tokenPayload: Record<string, unknown>;
-    if (!c.env.__OAUTH_FETCHER && codeParam.startsWith("studio_local_code_")) {
+    if (!c.env.__OAUTH_FETCHER && isLocalFixtureCode) {
       tokenPayload = {
         access_token: `oauth_tok_${appSlug}_${codeParam.slice("studio_local_code_".length)}`,
         refresh_token: `oauth_ref_${appSlug}_${codeParam.slice("studio_local_code_".length)}`,
@@ -5639,8 +5667,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       .prepare(
         `INSERT INTO studio_connections_metadata (
            id, org_id, project_id, ref, app, auth_type, label, env_scope, scopes_json,
-           status, expires_at, last_checked_at, key_hint, created_by, updated_at
-         ) VALUES (?, ?, ?, ?, ?, 'oauth2', ?, ?, ?, 'connected', ?, ?, ?, ?, ?)
+           status, expires_at, last_checked_at, key_hint, created_by, updated_at, authorized_at
+         ) VALUES (?, ?, ?, ?, ?, 'oauth2', ?, ?, ?, 'connected', ?, ?, ?, ?, ?, ?)
          ON CONFLICT(project_id, ref) DO UPDATE SET
            app = excluded.app,
            auth_type = 'oauth2',
@@ -5651,7 +5679,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
            expires_at = excluded.expires_at,
            last_checked_at = excluded.last_checked_at,
            key_hint = excluded.key_hint,
-           updated_at = excluded.updated_at`,
+           updated_at = excluded.updated_at,
+           authorized_at = excluded.authorized_at`,
       )
       .bind(
         connId,
@@ -5666,6 +5695,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         nowIso,
         sealedMeta.keyHint,
         stateRow.created_by,
+        nowIso,
         nowIso,
       )
       .run();
@@ -5711,6 +5741,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           lastCheckedAt: nowIso,
           keyHint: sealedMeta.keyHint,
           updatedAt: nowIso,
+          authorizedAt: nowIso,
         },
       },
       200,
@@ -5821,7 +5852,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
 
     const metaRows = await db
       .prepare(
-        `SELECT id, org_id, project_id, ref, app, auth_type, label, env_scope, scopes_json, status, expires_at, last_checked_at, key_hint, created_by, updated_at
+        `SELECT id, org_id, project_id, ref, app, auth_type, label, env_scope, scopes_json, status, expires_at, last_checked_at, key_hint, created_by, updated_at, authorized_at
          FROM studio_connections_metadata
          WHERE project_id = ?
          ORDER BY ref ASC`,
@@ -5843,6 +5874,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         key_hint: string;
         created_by: string;
         updated_at: string;
+        authorized_at: string | null;
       }>();
 
     const seenRefs = new Set<string>();
@@ -5873,6 +5905,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         usedBy: usedByMap.get(meta.ref) ?? [],
         createdBy: meta.created_by,
         updatedAt: livePx?.updated_at ?? meta.updated_at,
+        // When a provider sign-in last completed (set only by the OAuth callback); null for a typed value.
+        authorizedAt: meta.authorized_at ?? null,
       });
     }
 
@@ -6457,10 +6491,11 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
 
     // For OAuth2 without inline credentials, generate a fresh PKCE state & authorizationUrl AND mark connected if requested in studio local reauth
     const oauthCfg = getIntegrationOAuthConfig(appSlug);
+    if (!oauthCfg) return c.json(OAUTH_APP_NOT_CONFIGURED(appSlug), 400);
     const state = `st_${generateRandomBase64Url(24)}`;
     const codeVerifier = generateRandomBase64Url(32);
     const codeChallenge = await computePkceS256Challenge(codeVerifier);
-    const redirectUri = `http://localhost:8787/api/connections/oauth/${encodeURIComponent(appSlug)}/callback`;
+    const redirectUri = studioOAuthCallbackUrl(c.req.url, appSlug);
 
     await db
       .prepare(
@@ -6521,6 +6556,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         codeChallengeMethod: "S256",
         authorizationUrl: authUrl.toString(),
         status: existing ? "connected" : "pending",
+        // As on start: the re-authorization is done once the connection's authorizedAt is later than this.
+        serverTime: new Date().toISOString(),
       },
       200,
     );

@@ -16,6 +16,7 @@ import {
   sandboxRevision,
 } from "./deploy-face.ts";
 import type { DeployEnvironment } from "./deploy-face.ts";
+import { DriftCheck } from "./drift-check.tsx";
 
 // Story 11.1 (EXPERIENCE.md Deploys; component-specs 9): the three environment cards. A card shows its environment (the
 // whole card) and carries Deploy and Roll back. Deploy opens the deploy plan sheet through the shell (story 11.3; the
@@ -122,6 +123,7 @@ export function EnvironmentCards({
               revisionTestId={`deploys-env-revision-${env}`}
               healthTestId={`deploys-env-health-${env}`}
             />
+            <DriftCheck env={env} record={record} />
           </li>
         );
       })}
