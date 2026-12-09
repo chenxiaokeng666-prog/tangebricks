@@ -44,7 +44,7 @@ The manifest declares no routes one by one; the brick serves everything under `/
 
 ## Conformance
 
-Behaviour test `bricks/omnichannel-outbound/test/dispatcher.test.ts`: executed and passed; 64 tests run, 0 skipped, 307 assertions. The checks are described in the [brick conformance kit](../brick-conformance-kit.md).
+Behaviour test `bricks/omnichannel-outbound/test/dispatcher.test.ts`: executed and passed; 66 tests run, 0 skipped, 314 assertions. The checks are described in the [brick conformance kit](../brick-conformance-kit.md).
 
 Skipped conformance checks: none.
 
