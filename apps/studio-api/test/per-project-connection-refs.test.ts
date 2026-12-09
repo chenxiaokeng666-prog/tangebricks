@@ -10,7 +10,8 @@ import type { StudioApiEnv } from "../src/index.ts";
 // or depends on, another project's row with the same ref.
 
 const studioEnv = env as unknown as StudioApiEnv;
-const envDb = (studioEnv.DB ?? studioEnv.STUDIO_DB) as D1Like;
+// px_connections lives in STUDIO_DB: Studio reads no other database (story 11.25).
+const envDb = studioEnv.STUDIO_DB as D1Like;
 const PX_CONN_KEY = studioEnv.PX_CONN_KEY ?? studioEnv.PX_VAULT_KEY ?? studioEnv.BETTER_AUTH_SECRET;
 
 interface Owner {

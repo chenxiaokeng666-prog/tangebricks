@@ -450,9 +450,9 @@ async function seedRealStudioBackend(env: StudioApiEnv): Promise<void> {
     body: JSON.stringify({ project: "acme-saas" }),
   });
 
-  // Story 1.17: a Studio run may name only one of the project's own preview workspaces. Here DB is the shared Studio
-  // database, which is not acme-saas's own data store and is never consulted, so the workspace the run specs use
-  // (ws_alpha) is made acme-saas's the other way: an earlier run of acme-saas names it. It is seeded after the
+  // Story 1.17: a Studio run may name only one of the project's own preview workspaces. acme-saas has no rows of its own
+  // in a data store yet, so the workspace the run specs use (ws_alpha) is made acme-saas's the other way: an earlier
+  // run of acme-saas names it. It is seeded after the
   // project is created: creating a project clears any state left under its slug, run history included.
   await upsertRunRecord(
     env.STUDIO_DB,
@@ -595,8 +595,9 @@ export default async function globalSetup() {
   // Story 8.15: hosted sandboxes run in the real SandboxDO class, as in a deployed Studio.
   const sandboxNamespace = createNodeSandboxDurableObjectNamespace();
   studioEnv = {
+    // Story 11.25: no DB binding. Hosted Studio has none, so e2e takes the same path: test runs write to the project's
+    // own test store, real preview runs to its preview sandbox.
     STUDIO_DB: studioDb,
-    DB: studioDb,
     BLUEPRINT_DO: doNamespace.namespace,
     SANDBOX_DO: sandboxNamespace.namespace,
     BETTER_AUTH_SECRET: "studio-e2e-real-backend-secret-0123456789abcdef",

@@ -6,7 +6,6 @@ import { readProjectLogs, signedDataBrowserRequest } from "./telemetry-reads.ts"
 import { z } from "zod";
 import {
   allowedOriginsFromEnv,
-  applyMigration,
   checkWebSocketOrigin,
   createHttpGuard,
   entityDdl,
@@ -108,7 +107,9 @@ import {
 } from "./auth.ts";
 import type { StudioAuditLogInput, StudioAuthSession, StudioAuthUser, StudioCaller, StudioMcpScope, StudioOrgRole, StudioOrgRoleInput } from "./auth.ts";
 import { BlueprintDO, STUDIO_API_MIGRATION_SQL, ensureStudioD1Schema, generateBatchSummary } from "./blueprint-do.ts";
-import { SandboxDO, selectSandboxPlatform } from "./sandbox-do.ts";
+import { DurableSandboxPlatform, SandboxDO, TEST_STORE_SANDBOX_ID, selectSandboxPlatform } from "./sandbox-do.ts";
+import type { ProjectDataStoreKind, SandboxDoNamespace, TestStoreStatus } from "./sandbox-do.ts";
+import { ProjectDataSchemaError, applyProjectDataSchema } from "./project-data-schema.ts";
 import { defaultSandboxIdFor } from "./project-purge.ts";
 import type { SandboxPlatform } from "../../../packages/deploy/src/sandbox-dispatcher.ts";
 import type {
@@ -455,8 +456,11 @@ async function projectWorkerSecretBindings(env: { PX_TELEMETRY_SECRET?: string }
  */
 async function resolveProjectPreviewWorkspace(params: {
   studioDb: D1Like;
-  /** The project's own preview data store (resolveProjectDataStore); null when it has none. Never the shared `env.DB`. */
-  projectDataDb: D1Like | null;
+  /**
+   * The project's own data stores (resolveProjectDataStore): its preview store, and for a test run its test store too
+   * (story 11.25). Null entries are stores it does not have. Never a shared database.
+   */
+  projectDataDbs: ReadonlyArray<D1Like | null>;
   project: string;
   requested: unknown;
 }): Promise<{ ok: true; workspaceId: string } | { ok: false; response: Response }> {
@@ -492,8 +496,8 @@ async function resolveProjectPreviewWorkspace(params: {
   if (ws === STUDIO_PREVIEW_WORKSPACE) return { ok: true, workspaceId: ws };
   // The cheap indexed px_runs check first; the per-table scan of the project's own store only when it fails.
   if (await projectOwnsWorkspace(params.studioDb, params.project, ws)) return { ok: true, workspaceId: ws };
-  if (params.projectDataDb && (await workspaceHasBrowsableData(params.projectDataDb, ws).catch(() => false))) {
-    return { ok: true, workspaceId: ws };
+  for (const store of params.projectDataDbs) {
+    if (store && (await workspaceHasBrowsableData(store, ws).catch(() => false))) return { ok: true, workspaceId: ws };
   }
   return refuse();
 }
@@ -505,7 +509,7 @@ async function resolveProjectPreviewWorkspace(params: {
  */
 async function resolveConnectionWorkspace(params: {
   studioDb: D1Like;
-  projectDataDb: D1Like | null;
+  projectDataDbs: ReadonlyArray<D1Like | null>;
   project: string;
   requested: unknown;
 }): Promise<{ ok: true; workspaceId: string } | { ok: false; response: Response }> {
@@ -1885,7 +1889,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         ...(caller.author.onBehalfOf ? { onBehalfOf: caller.author.onBehalfOf } : {}),
       };
 
-      const mcpDb = c.env.DB ?? c.env.STUDIO_DB;
+      const mcpDb = c.env.STUDIO_DB;
       await ensureStudioD1Schema(mcpDb);
       let toolResult: { text: string; isError: boolean };
       try {
@@ -4557,7 +4561,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       }
     }
 
-    const envDb = c.env.DB ?? db;
+    const envDb = db;
     await ensureConnectionsTable(envDb);
 
     const livePxRows = await envDb
@@ -4984,7 +4988,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     if (createOnly && Number(vaultWrite.meta?.changes ?? 0) === 0) return handleInUse();
 
     // Also seal into Case A px_connections (environment D1) and record non-secret metadata in studio_connections_metadata
-    const envDb = c.env.DB ?? db;
+    const envDb = db;
     const authType = parsedBody.data.kind === "webhook_secret" ? "webhook-secret" : "api-key";
     await upsertSealedConnection(
       envDb,
@@ -5163,7 +5167,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     }
 
     // Story 16: only this project's own secret can be deleted; a ref this project does not hold is 404, never a success.
-    const envDbForDelete = c.env.DB ?? db;
+    const envDbForDelete = db;
     await ensureConnectionsTable(envDbForDelete);
     const heldVault = await db
       .prepare("SELECT ref FROM studio_secret_vault WHERE project_id = ? AND ref = ? LIMIT 1")
@@ -5328,7 +5332,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     // Story 1.17: trimmed; `default` (the project-shared bucket) or one of the project's own preview workspaces.
     const connectionWorkspace = await resolveConnectionWorkspace({
       studioDb: db,
-      projectDataDb: (await resolveProjectDataStore(c.env, db, project, authz.orgId, "preview"))?.d1 ?? null,
+      projectDataDbs: [(await resolveProjectDataStore(c.env, db, project, authz.orgId, "preview"))?.d1 ?? null],
       project,
       requested: c.req.query("workspaceId") ?? rawBody.workspaceId,
     });
@@ -5602,7 +5606,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const nowIso = new Date(nowMs).toISOString();
     const expiresAtIso = new Date(nowMs + expiresInSec * 1000).toISOString();
     const connKeySecret = c.env.PX_CONN_KEY ?? c.env.PX_VAULT_KEY ?? c.env.BETTER_AUTH_SECRET;
-    const envDb = c.env.DB ?? db;
+    const envDb = db;
 
     const sealedMeta = await upsertSealedConnection(
       envDb,
@@ -5787,7 +5791,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       }
     }
 
-    const envDb = c.env.DB ?? db;
+    const envDb = db;
     await ensureConnectionsTable(envDb);
     const livePxRows = await envDb
       .prepare(
@@ -6028,7 +6032,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     // Story 1.17: the stored workspace is trimmed and must be `default` or one of the project's own preview workspaces.
     const connectionWorkspace = await resolveConnectionWorkspace({
       studioDb: db,
-      projectDataDb: (await resolveProjectDataStore(c.env, db, project, authz.orgId, "preview"))?.d1 ?? null,
+      projectDataDbs: [(await resolveProjectDataStore(c.env, db, project, authz.orgId, "preview"))?.d1 ?? null],
       project,
       requested: data.workspaceId,
     });
@@ -6065,7 +6069,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
 
     const nowIso = new Date().toISOString();
     const connKeySecret = c.env.PX_CONN_KEY ?? c.env.PX_VAULT_KEY ?? c.env.BETTER_AUTH_SECRET;
-    const envDb = c.env.DB ?? db;
+    const envDb = db;
     const label = data.label ?? `${data.app} (${data.authType})`;
 
     const sealedMeta = await upsertSealedConnection(
@@ -6241,7 +6245,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       return c.json({ error: authz.error }, authz.status);
     }
 
-    const envDb = c.env.DB ?? db;
+    const envDb = db;
     await ensureConnectionsTable(envDb);
     const pxRow = await envDb
       .prepare("SELECT ref, app, auth_type, ciphertext_b64, iv_b64, status, expires_at FROM px_connections WHERE ref = ? AND project_id = ? LIMIT 1")
@@ -6347,7 +6351,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       rawBody = {};
     }
 
-    const envDb = c.env.DB ?? db;
+    const envDb = db;
     await ensureConnectionsTable(envDb);
     const existing = await envDb
       .prepare("SELECT ref, app, auth_type, label, scopes_json, workspace_id, env_name FROM px_connections WHERE ref = ? AND project_id = ? LIMIT 1")
@@ -6554,7 +6558,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       return c.json({ error: authz.error }, authz.status);
     }
 
-    const envDb = c.env.DB ?? db;
+    const envDb = db;
     await ensureConnectionsTable(envDb);
     // Story 16: only this project's own connection can be deleted; a ref that is not this project's is 404.
     const ownLive = await envDb.prepare("SELECT ref FROM px_connections WHERE ref = ? AND project_id = ? LIMIT 1").bind(ref, project).first<{ ref: string }>();
@@ -7211,7 +7215,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     }
 
     const connKeySecret = c.env.PX_CONN_KEY ?? c.env.PX_VAULT_KEY ?? c.env.BETTER_AUTH_SECRET;
-    const envDbForRehearse = c.env.DB ?? db;
+    const envDbForRehearse = db;
     await ensureConnectionsTable(envDbForRehearse);
     const pxConnRows = await envDbForRehearse
       .prepare("SELECT ref, ciphertext_b64, iv_b64 FROM px_connections WHERE project_id = ?")
@@ -7230,15 +7234,16 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       }
     }
 
-    // Story 17: brick executors write the app's tables; never into STUDIO_DB.
-    const rehearseDataDb = await resolveRunDataDb(c.env, db, project, authz.orgId, targetEnv === "production" ? "production" : "preview");
+    // Story 17: brick executors write the app's tables; never into STUDIO_DB. Story 11.25: Test Step is always a test,
+    // so it writes to the project's test store, never to the preview sandbox.
+    const rehearseDataDb = await resolveRunDataDb(c.env, db, project, authz.orgId, "test");
     if (!rehearseDataDb) {
-      return projectDataStoreNotConfigured(project, targetEnv === "production" ? "production" : "preview");
+      return projectDataStoreNotConfigured(project, "test");
     }
     // Story 1.17: the workspace is one of the project's own preview workspaces, checked before anything is signed.
     const rehearsalWorkspace = await resolveProjectPreviewWorkspace({
       studioDb: db,
-      projectDataDb: (await resolveProjectDataStore(c.env, db, project, authz.orgId, "preview"))?.d1 ?? null,
+      projectDataDbs: [rehearseDataDb.d1, (await resolveProjectDataStore(c.env, db, project, authz.orgId, "preview"))?.d1 ?? null],
       project,
       requested: rawBody.workspaceId,
     });
@@ -7246,7 +7251,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     // Without Studio's root secret nothing can be signed: 503, as the other signing routes answer.
     if (!(await studioProjectSecret(c.env, project, "control-plane"))) return signingSecretNotConfigured();
     const rehearsalEnv: Record<string, unknown> = {
-      DB: rehearseDataDb,
+      DB: rehearseDataDb.d1,
       PX_ENV: targetEnv,
       ...(connKeySecret ? { PX_CONN_KEY: connKeySecret } : {}),
       ...(c.env.__OAUTH_FETCHER ? { __OAUTH_FETCHER: c.env.__OAUTH_FETCHER } : {}),
@@ -7350,6 +7355,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       db,
       telemetryProjectId: project,
       env: rehearsalEnv,
+      // Story 11.25: stored connections are Studio's (STUDIO_DB), not rows of the project's data store.
+      connectionDb: db,
       ...(connections ? { connections } : {}),
       pxEnv: targetEnv,
       telemetrySecret,
@@ -7559,7 +7566,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     }
 
     const connKeySecret = c.env.PX_CONN_KEY ?? c.env.PX_VAULT_KEY ?? c.env.BETTER_AUTH_SECRET;
-    const envDbForRun = c.env.DB ?? db;
+    const envDbForRun = db;
     await ensureConnectionsTable(envDbForRun);
     const pxConnRows = await envDbForRun
       .prepare("SELECT ref, ciphertext_b64, iv_b64 FROM px_connections WHERE project_id = ?")
@@ -7578,15 +7585,20 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       }
     }
 
-    // Story 17: brick executors write the app's tables; never into STUDIO_DB.
-    const runDataDb = await resolveRunDataDb(c.env, db, project, authz.orgId, targetEnv);
+    // Story 17: brick executors write the app's tables; never into STUDIO_DB. Story 11.25: a test run always writes to the
+    // project's own test store (created on the first one), never to the preview sandbox; a real run to the preview's.
+    const dataKind = testMode ? "test" : targetEnv;
+    const runDataDb = await resolveRunDataDb(c.env, db, project, authz.orgId, dataKind);
     if (!runDataDb) {
-      return projectDataStoreNotConfigured(project, targetEnv);
+      return projectDataStoreNotConfigured(project, dataKind);
     }
-    // Story 1.17: the workspace is one of the project's own preview workspaces, checked before anything is signed.
+    // Story 1.17: the workspace is one of the project's own preview workspaces, checked before anything is signed. For a
+    // test run the test store is the project's own too (story 11.25).
+    const previewStoreForRun =
+      runDataDb.kind === "preview" ? runDataDb.d1 : ((await resolveProjectDataStore(c.env, db, project, authz.orgId, "preview"))?.d1 ?? null);
     const runWorkspace = await resolveProjectPreviewWorkspace({
       studioDb: db,
-      projectDataDb: (await resolveProjectDataStore(c.env, db, project, authz.orgId, "preview"))?.d1 ?? null,
+      projectDataDbs: runDataDb.kind === "test" ? [runDataDb.d1, previewStoreForRun] : [previewStoreForRun],
       project,
       requested: rawBody.workspaceId,
     });
@@ -7594,7 +7606,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     // Without Studio's root secret nothing can be signed: 503, as the other signing routes answer.
     if (!(await studioProjectSecret(c.env, project, "control-plane"))) return signingSecretNotConfigured();
     const runEnv: Record<string, unknown> = {
-      DB: runDataDb,
+      DB: runDataDb.d1,
       PX_ENV: targetEnv,
       ...(connKeySecret ? { PX_CONN_KEY: connKeySecret } : {}),
       ...(c.env.__OAUTH_FETCHER ? { __OAUTH_FETCHER: c.env.__OAUTH_FETCHER } : {}),
@@ -7691,6 +7703,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       db,
       telemetryProjectId: project,
       env: runEnv,
+      // Story 11.25: stored connections are Studio's (STUDIO_DB), not rows of the project's data store.
+      connectionDb: db,
       ...(connections ? { connections } : {}),
       pxEnv: targetEnv,
       telemetrySecret,
@@ -7755,6 +7769,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       {
         ...resultBody,
         env: targetEnv,
+        // Story 11.25: which of the project's data stores the run wrote to ("test": its test store, apart from the preview).
+        dataStore: runDataDb.kind,
       },
       200,
     );
@@ -8344,7 +8360,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       return projectDataStoreNotConfigured(project, targetEnv);
     }
     const runEnv: Record<string, unknown> = {
-      DB: rerunDataDb,
+      DB: rerunDataDb.d1,
       PX_ENV: targetEnv,
     };
     for (const [ref, plaintext] of unsealedByRef.entries()) {
@@ -8414,6 +8430,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       db,
       telemetryProjectId: project,
       env: runEnv,
+      connectionDb: db,
       pxEnv: targetEnv,
       telemetrySecret,
       telemetryWebhookUrl: webhookUrl,
@@ -12872,6 +12889,28 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     );
   });
 
+  // Story 11.25: whether the project's test store (where test runs write) is there, and until when it is kept. Read access
+  // to the project; never its rows. The first test run shows "Preparing a test space" while `exists` is false.
+  app.get("/api/projects/:project/test-data", async (c) => {
+    const resolved = await resolveStudioCaller(c.env, c.req.raw);
+    if (!resolved.ok) {
+      return c.json({ error: resolved.error }, 401);
+    }
+    const project = c.req.param("project");
+    if (!PROJECT_SLUG_PATTERN.test(project)) {
+      return c.json({ error: { code: "INVALID_PROJECT_SLUG", message: `Invalid project slug "${project}"` } }, 400);
+    }
+    const db = c.env.STUDIO_DB;
+    await ensureStudioD1Schema(db);
+    const authz = await authorizeProjectAccess(db, resolved.caller, project, "read", c.req.query("orgId") ?? c.req.header("x-org-id"));
+    if (!authz.ok) {
+      return c.json({ error: authz.error }, authz.status);
+    }
+    const testData = await projectTestStoreStatus(c.env, project);
+    if (!testData) return projectDataStoreNotConfigured(project, "test");
+    return c.json({ ok: true, project, testData }, 200);
+  });
+
   // Story 8.11: Try your app's sample request. The hosted sandbox runs inside this Worker (SandboxDispatchPlatform), and
   // its own address (`https://<id>.sandbox.projectx.dev`) does not resolve, so Studio reaches the sandbox app through
   // these routes. Read access to the project, as for every other sandbox read.
@@ -13337,6 +13376,18 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       }>();
 
     const sandboxId = bodyData?.sandboxId ?? existingActiveSandbox?.sandbox_id ?? defaultSandboxIdFor(project);
+    // Story 11.25: `test` names the project's test store (`<project>/test`); a preview sandbox never takes it.
+    if (sandboxId === TEST_STORE_SANDBOX_ID) {
+      return c.json(
+        {
+          error: {
+            code: "SANDBOX_ID_RESERVED",
+            message: `Sandbox id "${TEST_STORE_SANDBOX_ID}" is reserved for the project's test data; choose another sandbox id`,
+          },
+        },
+        400,
+      );
+    }
     // Story 16: a sandbox id held by another project is never reused (or overwritten) for this one.
     const sandboxOwner = await db
       .prepare("SELECT project_id FROM studio_sandboxes WHERE sandbox_id = ? LIMIT 1")
@@ -15405,6 +15456,36 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     schemaSql: string[];
   }
 
+  /** Story 11.25: assembled schemas by project and blueprint version, so a run or a read does not assemble again. */
+  const assembledSchemaCache = new Map<string, string[] | null>();
+
+  /** The blueprint's app migrations, in the build's order, each create made IF NOT EXISTS; null when it does not assemble. */
+  function assembledSchemaSqlFor(project: string, current: ProjectStatePayload): string[] | null {
+    const key = `${project}:${current.revision}:${current.semanticHash}`;
+    const cached = assembledSchemaCache.get(key);
+    if (cached !== undefined) return cached;
+    let schema: string[] | null = null;
+    try {
+      const assembled = assemble(toAssemblerBlueprint(current.state), catalogForState(catalog, current.state));
+      if (assembled.ok) {
+        schema = Object.entries(assembled.files)
+          .filter(([path]) => path.startsWith("migrations/") && path.endsWith(".sql"))
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([, sqlText]) =>
+            sqlText
+              .replace(/CREATE TABLE\s+(?!IF\s+NOT\s+EXISTS)/gi, "CREATE TABLE IF NOT EXISTS ")
+              .replace(/CREATE INDEX\s+(?!IF\s+NOT\s+EXISTS)/gi, "CREATE INDEX IF NOT EXISTS ")
+              .replace(/CREATE UNIQUE INDEX\s+(?!IF\s+NOT\s+EXISTS)/gi, "CREATE UNIQUE INDEX IF NOT EXISTS "),
+          );
+      }
+    } catch {
+      schema = null;
+    }
+    if (assembledSchemaCache.size >= 200) assembledSchemaCache.delete(assembledSchemaCache.keys().next().value!);
+    assembledSchemaCache.set(key, schema);
+    return schema;
+  }
+
   async function describeProjectEnvironmentData(env: StudioApiEnv, project: string): Promise<ProjectEnvironmentDataDescription> {
     const declaredEntities: string[] = [];
     const entityTables = new Set<string>();
@@ -15490,6 +15571,12 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
             }
           }
         }
+
+        // Story 11.25: the app's migrations as its build has them (the assembler's order, with the shell's own tables), so
+        // a test store and a deployed preview store of one blueprint end with the same schema. A blueprint that does not
+        // assemble keeps the list above.
+        const assembledSchema = assembledSchemaSqlFor(project, current);
+        if (assembledSchema) schemaSql.splice(0, schemaSql.length, ...assembledSchema);
       }
     } catch {
       // Ignore blueprint state lookup errors when project has no DO state yet
@@ -15503,25 +15590,59 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     };
   }
 
-  /** Runs the project's schema against the project's own data store. Never called with STUDIO_DB. */
+  /**
+   * Runs the project's schema against one of the project's own data stores, through the one schema-apply path (story
+   * 11.25: each entry once, a failure is DATA_SCHEMA_APPLY_FAILED). Never called with STUDIO_DB.
+   */
   async function applyProjectEnvironmentDataSchema(targetDataDb: D1Like, description: ProjectEnvironmentDataDescription): Promise<void> {
-    for (const sqlText of description.schemaSql) {
-      await applyMigration(targetDataDb, sqlText).catch(() => {});
-    }
+    await applyProjectDataSchema(targetDataDb, description.schemaSql);
   }
 
   /**
-   * The project's own data store for an environment: the active sandbox D1 for preview. Production, or a preview with
-   * no active sandbox, has no data store Studio can reach, so callers answer 503 NOT_CONFIGURED.
+   * Story 11.25: the project's test store (`<project>/test`, a test kind of the SandboxDO), created on the first test run
+   * and rebuilt when the schema changed. It always lives in the SANDBOX_DO binding (also when preview sandboxes run in
+   * memory): it has no Worker to fake. Without the binding it is a server configuration gap.
+   */
+  async function ensureProjectTestStore(
+    env: StudioApiEnv,
+    project: string,
+  ): Promise<{ sandboxId: string; d1: D1Like; rawD1: D1Like; created: boolean } | null> {
+    const namespace = env.SANDBOX_DO as unknown as SandboxDoNamespace | undefined;
+    if (!namespace) return null;
+    const description = await describeProjectEnvironmentData(env, project);
+    let store: Awaited<ReturnType<DurableSandboxPlatform["ensureTestStore"]>>;
+    try {
+      store = await new DurableSandboxPlatform(namespace, project).ensureTestStore(description.schemaSql);
+    } catch (error) {
+      if ((error as { code?: unknown }).code === "DATA_SCHEMA_APPLY_FAILED") throw new ProjectDataSchemaError((error as Error).message);
+      throw error;
+    }
+    return { sandboxId: TEST_STORE_SANDBOX_ID, d1: store.bindings.d1Binding, rawD1: store.bindings.rawD1, created: store.created };
+  }
+
+  /** Story 11.25: whether the project's test store is there (null when the server has no SANDBOX_DO binding). */
+  async function projectTestStoreStatus(env: StudioApiEnv, project: string): Promise<TestStoreStatus | null> {
+    const namespace = env.SANDBOX_DO as unknown as SandboxDoNamespace | undefined;
+    return namespace ? new DurableSandboxPlatform(namespace, project).testStoreStatus() : null;
+  }
+
+  /**
+   * The project's own data store of one kind (story 11.25): `test` is the project's test store, where test runs write
+   * (created on demand); `preview` is the active sandbox's database. Production, or a preview with no active sandbox, has
+   * no data store Studio can reach, so callers answer 503 (projectDataStoreNotConfigured).
    */
   async function resolveProjectDataStore(
     env: StudioApiEnv,
     db: D1Like,
     project: string,
     orgId: string,
-    envName: DeployEnvName,
-  ): Promise<{ sandboxId: string; d1: D1Like; rawD1: D1Like } | null> {
-    if (envName !== "preview") return null;
+    kind: ProjectDataStoreKind | DeployEnvName,
+  ): Promise<{ kind: ProjectDataStoreKind; sandboxId: string; d1: D1Like; rawD1: D1Like } | null> {
+    if (kind === "test") {
+      const store = await ensureProjectTestStore(env, project);
+      return store ? { kind: "test", sandboxId: store.sandboxId, d1: store.d1, rawD1: store.rawD1 } : null;
+    }
+    if (kind !== "preview") return null;
     const activeSbx = await db
       .prepare("SELECT sandbox_id FROM studio_sandboxes WHERE project_id = ? AND org_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1")
       .bind(project, orgId)
@@ -15532,6 +15653,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const sbxDb = await studioSandboxPlatformFor(env, project).getDatabaseBindings(activeSbx.sandbox_id);
     if (!sbxDb) return null;
     return {
+      kind: "preview",
       sandboxId: activeSbx.sandbox_id,
       d1: sbxDb.d1Binding,
       rawD1: sbxDb.rawD1,
@@ -15539,26 +15661,47 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
   }
 
   /**
-   * The database a workflow run's brick executors write to: the bound app DB when the host provides one, otherwise the
-   * project's own data store (with its schema applied). Never STUDIO_DB; null means answer 503 NOT_CONFIGURED.
+   * The database a workflow run's brick executors write to: always the project's own data store of that kind, with its
+   * schema applied (the test store applies its own when it is created). Never STUDIO_DB and never a shared database
+   * (story 11.25: the `env.DB` shortcut is gone); null means answer 503 (projectDataStoreNotConfigured).
    */
-  async function resolveRunDataDb(env: StudioApiEnv, db: D1Like, project: string, orgId: string, envName: DeployEnvName): Promise<D1Like | null> {
-    if (env.DB) return env.DB as D1Like;
-    const store = await resolveProjectDataStore(env, db, project, orgId, envName);
+  async function resolveRunDataDb(
+    env: StudioApiEnv,
+    db: D1Like,
+    project: string,
+    orgId: string,
+    kind: ProjectDataStoreKind | DeployEnvName,
+  ): Promise<{ kind: ProjectDataStoreKind; d1: D1Like } | null> {
+    const store = await resolveProjectDataStore(env, db, project, orgId, kind);
     if (!store) return null;
-    await applyProjectEnvironmentDataSchema(store.rawD1, await describeProjectEnvironmentData(env, project));
-    return store.d1;
+    if (store.kind === "preview") await applyProjectEnvironmentDataSchema(store.rawD1, await describeProjectEnvironmentData(env, project));
+    return { kind: store.kind, d1: store.d1 };
   }
 
-  function projectDataStoreNotConfigured(project: string, envName: DeployEnvName): Response {
+  /**
+   * No data store for that kind. A preview with no sandbox is the user's next step (deploy a preview), so it has its own
+   * code (story 11.25); NOT_CONFIGURED is kept for gaps in the server's own configuration.
+   */
+  function projectDataStoreNotConfigured(project: string, kind: ProjectDataStoreKind | DeployEnvName): Response {
+    if (kind === "preview") {
+      return Response.json(
+        {
+          error: {
+            code: "PREVIEW_NOT_DEPLOYED",
+            message: `Project "${project}" has no preview yet; deploy a preview to run against preview data.`,
+          },
+        },
+        { status: 503 },
+      );
+    }
     return Response.json(
       {
         error: {
           code: "NOT_CONFIGURED",
           message:
-            envName === "preview"
-              ? `Project "${project}" has no active sandbox data store for preview; deploy a sandbox preview first.`
-              : `Project "${project}" has no data store Studio can reach for ${envName}.`,
+            kind === "test"
+              ? "This server has no SANDBOX_DO binding, so test runs have no test store."
+              : `Project "${project}" has no data store Studio can reach for ${kind}.`,
         },
       },
       { status: 503 },
@@ -16122,7 +16265,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
 
     // Story 16 guards stay: raw DDL is refused and rows may only go into this project's own blueprint entity tables.
     // Story 17: the rows are written to the project's own data store (the active sandbox D1 for preview), never
-    // to STUDIO_DB; with no data store the seed answers 503 NOT_CONFIGURED and writes nothing.
+    // to STUDIO_DB; with no data store the seed answers 503 (PREVIEW_NOT_DEPLOYED, or NOT_CONFIGURED for production) and
+    // writes nothing.
     if (Array.isArray(body.ddl) && body.ddl.length > 0) {
       return c.json(
         {

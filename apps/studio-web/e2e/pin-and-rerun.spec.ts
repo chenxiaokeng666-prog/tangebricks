@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { e2eProjectToken } from "./project-token.ts";
+import { e2eDeployPreviewSandbox, e2eProjectToken } from "./project-token.ts";
 import { pickProject } from "./shell-helpers.ts";
 
 test.describe("Pin Step Output & Re-Run From Node (Real Workerd Backend)", () => {
@@ -66,6 +66,8 @@ test.describe("Pin Step Output & Re-Run From Node (Real Workerd Backend)", () =>
     });
     expect(opsRes.ok()).toBe(true);
 
+    // Story 11.25: a real run writes to the project's preview data store, so the project's preview sandbox is deployed first.
+    await e2eDeployPreviewSandbox(project);
     // 2. Execute run 1 with a = 500 -> step_trigger succeeds, step_divide fails with division by zero
     const failRunRes = await request.post(`/api/projects/${project}/workflows/wf_pin_e2e/runs`, {
       headers: authHeaders,

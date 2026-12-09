@@ -1,10 +1,11 @@
 import type { D1Like } from "@tangebricks/sdk";
 import type { StudioApiEnv } from "./blueprint-do.ts";
-import { sandboxDurableObjectName } from "./sandbox-do.ts";
+import { TEST_STORE_SANDBOX_ID, sandboxDurableObjectName } from "./sandbox-do.ts";
 import type { SandboxDoNamespace, SandboxDoRpc } from "./sandbox-do.ts";
 
 // A project slug is global (`projects.project_id` is the primary key), and everything Studio keeps per project is keyed
-// by it: the Blueprint DO (named by the slug), each sandbox DO (`<slug>/<sandboxId>`) and the per-project STUDIO_DB rows.
+// by it: the Blueprint DO (named by the slug), each sandbox DO (`<slug>/<sandboxId>`), the test store (`<slug>/test`,
+// story 11.25) and the per-project STUDIO_DB rows.
 // When a project goes (today: with its org), all of that goes with it, so a later project with the same slug, in any
 // org, starts empty.
 //
@@ -96,7 +97,7 @@ async function assertPurgeable(db: D1Like, project: string, claimedByOrgId: stri
 
 /**
  * Deletes everything Studio keeps for `project`: its Blueprint DO storage (and alarm), its sandboxes (platform and
- * sandbox DOs) and its rows in the per-project STUDIO_DB tables (and in DB, the env database, when it is a separate one).
+ * sandbox DOs), its test store and its rows in the per-project STUDIO_DB tables.
  * Refuses (ProjectStillExistsError) while the slug belongs to a project, unless it is the fresh claim of
  * `claimedByOrgId`. Safe to retry.
  */
@@ -121,6 +122,15 @@ export async function purgeProjectState(env: StudioApiEnv, project: string, opti
     if (!owner) sandboxes.set(defaultId, "px-sandboxes");
   }
   const sandboxNamespace = env.SANDBOX_DO as unknown as SandboxDoNamespace | undefined;
+  // Story 11.25: the project's test store lives only in a sandbox DO (no studio_sandboxes row, no in-memory twin).
+  if (sandboxNamespace) {
+    const stub = sandboxNamespace.get(sandboxNamespace.idFromName(sandboxDurableObjectName(project, TEST_STORE_SANDBOX_ID))) as SandboxDoRpc;
+    const result = await stub.call({ op: "purge", project, claimedByOrgId: claimedByOrgId ?? null }, Date.now());
+    if (!result.ok) {
+      if (result.error.code === "PROJECT_STILL_EXISTS") throw new ProjectStillExistsError(project);
+      throw new Error(`The test store of project ${project} was not purged: ${result.error.message}`);
+    }
+  }
   for (const [sandboxId, dispatchNamespace] of sandboxes) {
     if (options.sandboxPlatformFor) {
       // The in-memory platform has no guard of its own: the slug is checked again right before.
@@ -154,18 +164,6 @@ export async function purgeProjectState(env: StudioApiEnv, project: string, opti
   // STUDIO_DB rows: each delete holds its own guard, so a project created meanwhile keeps its rows.
   for (const { table, column } of PROJECT_STATE_TABLES) {
     await deleteGuardedRows(db, table, column, project, claimedByOrgId);
-  }
-  // DB (the env database) has no projects table to guard on, so the slug is checked again just before.
-  const envDb = env.DB;
-  if (envDb && envDb !== db) {
-    await assertPurgeable(db, project, claimedByOrgId);
-    for (const { table, column } of PROJECT_STATE_TABLES) {
-      try {
-        await envDb.prepare(`DELETE FROM ${table} WHERE ${column} = ?`).bind(project).run();
-      } catch (error) {
-        if (!isMissingTableOrColumn(error)) throw error;
-      }
-    }
   }
 }
 

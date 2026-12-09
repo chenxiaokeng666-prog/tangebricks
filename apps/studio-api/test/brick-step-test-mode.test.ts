@@ -9,6 +9,7 @@ import type { StudioApiEnv } from "../src/index.ts";
 import { ensureTestProjectToken } from "./project-token.ts";
 import { postOpsWithReview, signInTestHuman } from "./human-session.ts";
 import { seedPreviewWorkspace } from "./preview-workspace-seed.ts";
+import { activateTestSandbox } from "./sandbox-data-store.ts";
 
 // Story 9.2 (R7): testing a brick step shows what it would do, says nothing was sent and sends nothing; real runs are
 // unchanged. Studio's default wiring (no injected executors): every brick action is the NOT_CONFIGURED executor (0.9).
@@ -23,6 +24,7 @@ const TEST_ENV: StudioApiEnv = {
 };
 
 let PROJECT = "brick-test-mode";
+let orgId = "";
 const WORKSPACE = "ws_brick_test";
 const SEND = "omnichannel-outbound.send_message";
 const MESSAGE = { recipient: "priya@example.com", subject: "Low balance", body: "Your balance is below 50 credits." };
@@ -73,7 +75,9 @@ describe("story 9.2: a brick step is tested without sending anything", () => {
     await ensureStudioD1Schema(studioDb);
     await studioDb.batch([studioDb.prepare("DELETE FROM px_step_events"), studioDb.prepare("DELETE FROM px_runs")]);
     PROJECT = `brick-test-mode-${crypto.randomUUID().slice(0, 8)}`;
-    headers = (await ensureTestProjectToken(TEST_ENV, PROJECT)).headers;
+    const projectToken = await ensureTestProjectToken(TEST_ENV, PROJECT);
+    headers = projectToken.headers;
+    orgId = projectToken.orgId;
     const setup = await postOpsWithReview(TEST_ENV, PROJECT, headers, {
       author: { type: "human", id: "priya" },
       ops: [
@@ -208,7 +212,9 @@ describe("story 9.2: a brick step is tested without sending anything", () => {
     const testAudit = await auditRows(test.runId);
     expect(testAudit[0]).toMatchObject({ status: "succeeded", details: { mode: "test", notSent: ["send"] } });
 
-    // The same workflow, run for real: unchanged, Send message fails NOT_CONFIGURED and nothing says "not sent".
+    // The same workflow, run for real: unchanged, Send message fails NOT_CONFIGURED and nothing says "not sent". A real run
+    // writes to the project's preview (story 11.25: a test run never needs one).
+    await activateTestSandbox(studioDb, { project: PROJECT, orgId });
     const realRes = await post("/runs", { workspaceId: WORKSPACE, triggerPayload: payload });
     expect(realRes.status).toBe(200);
     const real = (await realRes.json()) as {

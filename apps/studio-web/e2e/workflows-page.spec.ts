@@ -19,7 +19,7 @@ import type { Page } from "@playwright/test";
 import { COMPARE_COPY } from "../src/copy/workflows.ts";
 import { addStep, bringIntoView, chooseMore, chooseTrigger, openMore } from "./canvas-helpers.ts";
 import { chooseSetting, fillSetting, insertPill, pills, saveStep, selectStep, setting } from "./inspector-helpers.ts";
-import { e2eProjectToken } from "./project-token.ts";
+import { e2eDeployPreviewSandbox, e2eProjectToken } from "./project-token.ts";
 import { currentProject, newProject, pickProject, pickWorkflow } from "./shell-helpers.ts";
 import { measureTells } from "./tells.ts";
 
@@ -450,6 +450,8 @@ test.describe("Workflows page (story 9.1)", () => {
       },
     });
     expect(ops.ok()).toBe(true);
+    // Story 11.25: a real run writes to the project's preview data store, so the project's preview sandbox is deployed first.
+    await e2eDeployPreviewSandbox(project);
     const runId = "run_e2e_runs_fail";
     const run = await request.post(`/api/projects/${project}/workflows/wf_runs_e2e/runs`, {
       headers,
@@ -575,6 +577,8 @@ test.describe("Workflows page (story 9.1)", () => {
       },
     });
     expect(ops.ok()).toBe(true);
+    // Story 11.25: a real run writes to the project's preview data store, so the project's preview sandbox is deployed first.
+    await e2eDeployPreviewSandbox(project);
     const runId = "run_e2e_more_fail";
     const run = await request.post(`/api/projects/${project}/workflows/wf_more/runs`, {
       headers,

@@ -640,6 +640,8 @@ export interface WorkflowRunApiResponse {
   runStatus?: "succeeded" | "failed";
   /** Story 9.2: "test" for a test run (brick actions checked and described, not sent), "run" for a real run. */
   mode?: "run" | "test";
+  /** Story 11.25: the project data store the run wrote to: "test" is its own test data, apart from the preview. */
+  dataStore?: "test" | "preview";
   /** Story 9.2: the steps of a test run whose action was not run (each step's output says `sent: false`). */
   notSent?: string[];
   /** Story 9.2: test-run steps not run because they depend on a step that was not sent. */
@@ -1226,6 +1228,16 @@ export async function fetchProjectSandbox(project: string, orgId?: string): Prom
   const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/sandbox${qs}`, { credentials: "include" });
   const data = await readJsonOrThrow<Partial<ProjectSandboxPayload>>(res, "Failed to load the project's sandbox");
   return { project: data.project ?? project, orgId: data.orgId ?? orgId ?? "", sandbox: data.sandbox ?? null, lastDeploy: data.lastDeploy ?? null };
+}
+
+/** Story 11.25: the project's test data (where test runs write): whether it is there yet, and until when it is kept. */
+export type TestDataStatus = { exists: false } | { exists: true; createdAt: string; lastUsedAt: string; expiresAt: string };
+
+export async function fetchTestData(project: string, orgId?: string): Promise<TestDataStatus> {
+  const qs = orgId ? `?orgId=${encodeURIComponent(orgId)}` : "";
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/test-data${qs}`, { credentials: "include" });
+  const data = await readJsonOrThrow<{ testData?: TestDataStatus }>(res, "Failed to load the project's test data");
+  return data.testData ?? { exists: false };
 }
 
 /**
@@ -2211,13 +2223,15 @@ export interface DataBrowserAuditEntryPayload {
 
 /**
  * Story 17: the environment has no data store Studio can reach (no active preview sandbox, or production). The API
- * answers 503 NOT_CONFIGURED; the data browser and ledger views show a dedicated state for it.
+ * answers 503 PREVIEW_NOT_DEPLOYED (story 11.25) for a preview with no sandbox and NOT_CONFIGURED otherwise; the data
+ * browser and ledger views show a dedicated state for either.
  */
 export class DataStoreNotConfiguredError extends Error {
-  readonly code = "NOT_CONFIGURED" as const;
-  constructor(message: string) {
+  readonly code: "NOT_CONFIGURED" | "PREVIEW_NOT_DEPLOYED";
+  constructor(message: string, code: "NOT_CONFIGURED" | "PREVIEW_NOT_DEPLOYED" = "NOT_CONFIGURED") {
     super(message);
     this.name = "DataStoreNotConfiguredError";
+    this.code = code;
   }
 }
 
@@ -2230,8 +2244,8 @@ async function throwDataBrowserReadError(res: Response, fallback: string): Promi
     error?: { message?: string; code?: string };
   } | null;
   const message = errBody?.error?.message ?? `${fallback} (${res.status})`;
-  if (errBody?.error?.code === "NOT_CONFIGURED") {
-    throw new DataStoreNotConfiguredError(message);
+  if (errBody?.error?.code === "NOT_CONFIGURED" || errBody?.error?.code === "PREVIEW_NOT_DEPLOYED") {
+    throw new DataStoreNotConfiguredError(message, errBody.error.code);
   }
   // Story 10.8 (AD-10): the wire code rides along, so the Records tab maps it to copy.
   throw new StudioApiError(res.status, errBody?.error?.code ?? "REQUEST_FAILED", message);

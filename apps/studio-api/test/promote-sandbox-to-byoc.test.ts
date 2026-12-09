@@ -239,11 +239,11 @@ describe("Story 9.3 — Zero-credential sandbox preview (<= 2 min) & one-click M
       expect(promoteBody).not.toHaveProperty(removed);
     }
 
-    // With the sandbox gone, preview has no data store Studio can reach: NOT_CONFIGURED, never a STUDIO_DB fallback
+    // With the sandbox gone, preview has no data store Studio can reach: PREVIEW_NOT_DEPLOYED, never a STUDIO_DB fallback
     const byocRowsRes = await req(`/api/projects/${project}/environments/preview/data/tables/usage_ledgers/rows?workspaceId=ws_demo`);
     expect(byocRowsRes.status).toBe(503);
     const byocRowsErr = (await byocRowsRes.json()) as { error: { code: string } };
-    expect(byocRowsErr.error.code).toBe("NOT_CONFIGURED");
+    expect(byocRowsErr.error.code).toBe("PREVIEW_NOT_DEPLOYED");
 
     // Verify ephemeral HostedSandboxTarget resources were destroyed
     expect(promoteBody.sandboxDestroyed).toBe(true);
@@ -324,7 +324,7 @@ describe("Story 9.3 — Zero-credential sandbox preview (<= 2 min) & one-click M
     const byocRowsRes = await req(`/api/projects/${project}/environments/preview/data/tables/usage_ledgers/rows?workspaceId=ws_ephemeral`);
     expect(byocRowsRes.status).toBe(503);
     const byocRowsErr = (await byocRowsRes.json()) as { error: { code: string } };
-    expect(byocRowsErr.error.code).toBe("NOT_CONFIGURED");
+    expect(byocRowsErr.error.code).toBe("PREVIEW_NOT_DEPLOYED");
     expect(JSON.stringify(byocRowsErr)).not.toContain("ephemeral_only_row");
   });
 });

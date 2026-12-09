@@ -176,6 +176,8 @@ export interface RunGraphOptions {
   workspaceId: string;
   env?: Readonly<Record<string, unknown>>;
   connections?: Readonly<Record<string, Record<string, unknown>>>;
+  /** Story 11.25: where stored connections are read when not `env.DB` (set by the host only). */
+  connectionDb?: D1Like;
   runStep?: RunStep;
   telemetry?: TelemetryRunOptions;
   /** Pinned node outputs keyed by nodeId (`usePinnedOutputs` / "Use pinned data"). */
@@ -748,7 +750,7 @@ export async function runGraph(
             if (value === undefined || value === null) throw new Error(`binding "${name}" is declared by ${node.type} but was not provided`);
             return value as T;
           };
-          const connectionDb = (isD1Like(options.env?.DB) ? (options.env.DB as D1Like) : undefined) ?? telemetryDb;
+          const connectionDb = options.connectionDb ?? (isD1Like(options.env?.DB) ? (options.env.DB as D1Like) : undefined) ?? telemetryDb;
           const connKey =
             typeof options.env?.PX_CONN_KEY === "string"
               ? options.env.PX_CONN_KEY

@@ -178,6 +178,12 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   SANDBOX_EXPIRED: { sentence: "The sandbox's 7 days are over.", fix: "Deploy again for a new sandbox, or move to your Cloudflare account." },
   SANDBOX_ID_IN_USE: { sentence: "That sandbox is already in use.", fix: "Try again; Studio picks a new one." },
   SANDBOX_ID_REQUIRED: BAD_REQUEST,
+  SANDBOX_ID_RESERVED: { sentence: "That sandbox name is kept for the project's test data.", fix: "Leave the name empty and Studio picks one." },
+  // Story 11.25: a preview run, the data browser or a seed in a project that has no preview yet (the user's next step,
+  // not a gap in the server's setup, which stays NOT_CONFIGURED).
+  PREVIEW_NOT_DEPLOYED: { sentence: "This project has no preview yet.", fix: "Deploy a preview from Deploys, then try again." },
+  DATA_SCHEMA_APPLY_FAILED: { sentence: "The app's data tables couldn't be created.", fix: "Check the entities and bricks the details name, then try again." },
+  TEST_STORE_READ_ONLY_KIND: { sentence: "Test data can't be used for that.", fix: "Run a test instead." },
   SANDBOX_LIVE_PAYMENTS_BLOCKED: { sentence: "The sandbox can't take real payments.", fix: "Use test keys, or move to your Cloudflare account." },
   SANDBOX_QUOTA_EXCEEDED: SANDBOX_LIMIT,
   SANDBOX_STORAGE_CAP_EXCEEDED: SANDBOX_LIMIT,

@@ -10,6 +10,13 @@ export const SANDBOX_D1_MAX_ROWS = 10_000;
 export const SANDBOX_D1_ROW_CAP = SANDBOX_D1_MAX_ROWS;
 export const SANDBOX_D1_MAX_BYTES = 25 * 1024 * 1024; // 25 MB
 export const SANDBOX_D1_BYTES_CAP = SANDBOX_D1_MAX_BYTES;
+/**
+ * Story 11.25: a project's test store (the `test` kind of the sandbox Durable Object, where test runs write) has a
+ * tighter cap than a preview sandbox, and is deleted after this long without a test run.
+ */
+export const TEST_STORE_MAX_ROWS = 5_000;
+export const TEST_STORE_MAX_BYTES = 5 * 1024 * 1024; // 5 MB
+export const TEST_STORE_IDLE_MS = 72 * 60 * 60 * 1000; // 72 h
 export const SANDBOX_TTL_DAYS = 7;
 export const SANDBOX_TTL_MS = SANDBOX_TTL_DAYS * 24 * 60 * 60 * 1000; // 7 days
 export const SANDBOX_OUTBOUND_RPM_LIMIT = 60;
@@ -234,6 +241,8 @@ export function inspectOutboundPaymentAndSsrf(
 export interface SandboxStorageCapOptions {
   maxRows?: number;
   maxBytes?: number;
+  /** The refusal's message (the default names a preview sandbox's limits and the move to the user's own account). */
+  capMessage?: string;
   initialRows?: number;
   initialBytes?: number;
 }
@@ -317,7 +326,7 @@ export function wrapSandboxD1WithStorageCap(underlyingDb: D1Like, options: Sandb
       throw new SandboxGuardrailError(
         "SANDBOX_STORAGE_CAP_EXCEEDED",
         403,
-        "Sandbox D1 storage cap (10,000 rows / 25 MB) reached. Move to your Cloudflare account to continue.",
+        options.capMessage ?? "Sandbox D1 storage cap (10,000 rows / 25 MB) reached. Move to your Cloudflare account to continue.",
       );
     }
   }
@@ -968,6 +977,7 @@ export class SandboxDispatchPlatform implements SandboxPlatform {
   private outboundRpmLimit: number;
   private maxRows: number;
   private maxBytes: number;
+  private capMessage: string | undefined;
   private studioEventsSink?: (sandboxId: string, request: Request) => Response | Promise<Response>;
 
   constructor(options?: {
@@ -977,6 +987,8 @@ export class SandboxDispatchPlatform implements SandboxPlatform {
     outboundRpmLimit?: number;
     maxD1Rows?: number;
     maxD1Bytes?: number;
+    /** The storage-cap refusal's message for this platform's databases (story 11.25: the test store names its own). */
+    storageCapMessage?: string;
     studioEventsSink?: (sandboxId: string, request: Request) => Response | Promise<Response>;
   }) {
     this.nowFn = options?.now ?? (() => Date.now());
@@ -985,6 +997,7 @@ export class SandboxDispatchPlatform implements SandboxPlatform {
     this.outboundRpmLimit = options?.outboundRpmLimit ?? SANDBOX_OUTBOUND_RPM_LIMIT;
     this.maxRows = options?.maxD1Rows ?? SANDBOX_D1_MAX_ROWS;
     this.maxBytes = options?.maxD1Bytes ?? SANDBOX_D1_MAX_BYTES;
+    this.capMessage = options?.storageCapMessage;
     this.studioEventsSink = options?.studioEventsSink;
   }
 
@@ -1117,10 +1130,7 @@ export class SandboxDispatchPlatform implements SandboxPlatform {
     const graphColumns = ((await rawD1.prepare(`PRAGMA table_info(${GRAPH_TABLE})`).all<{ name: string }>()).results ?? []).map((c) => c.name);
     const pendingGraphMigrations = graphColumns.includes("workspace_id") ? [] : graphColumns.length > 0 ? GRAPH_MIGRATIONS.slice(1) : GRAPH_MIGRATIONS;
     for (const migration of pendingGraphMigrations) await applyMigration(rawD1, migration.sql);
-    const guarded = wrapSandboxD1WithStorageCap(rawD1, {
-      maxRows: this.maxRows,
-      maxBytes: this.maxBytes,
-    });
+    const guarded = wrapSandboxD1WithStorageCap(rawD1, this.capOptions());
     const record: SandboxDatabaseRecord = {
       uuid: `d1_${dbName}`,
       name: dbName,
@@ -1307,6 +1317,10 @@ export class SandboxDispatchPlatform implements SandboxPlatform {
    * Puts back a sandbox's state saved by exportSandboxState. Its database comes from the platform's createD1 (which
    * must reach the same storage as before); nothing is migrated again.
    */
+  private capOptions(): SandboxStorageCapOptions {
+    return { maxRows: this.maxRows, maxBytes: this.maxBytes, ...(this.capMessage !== undefined ? { capMessage: this.capMessage } : {}) };
+  }
+
   importSandboxState(state: SandboxPlatformState): void {
     this.versionCounter = Math.max(this.versionCounter, state.versionCounter);
     for (const [key, count] of state.dailyRequestCounts) this.dailyRequestCounts.set(key, count);
@@ -1315,7 +1329,7 @@ export class SandboxDispatchPlatform implements SandboxPlatform {
       this.databases.set(state.database.name, {
         ...state.database,
         rawD1,
-        d1Binding: wrapSandboxD1WithStorageCap(rawD1, { maxRows: this.maxRows, maxBytes: this.maxBytes }),
+        d1Binding: wrapSandboxD1WithStorageCap(rawD1, this.capOptions()),
       });
     }
     if (state.worker) {

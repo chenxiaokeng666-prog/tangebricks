@@ -13,6 +13,7 @@ import { recordStudioAuditLog } from "../src/auth.ts";
 import { app as studioApp } from "../src/index.ts";
 import type { ActivityFeedPayload, ProjectStatePayload, StudioApiEnv } from "../src/index.ts";
 import { ensureTestAuthForPath } from "./project-token.ts";
+import { activateTestSandbox } from "./sandbox-data-store.ts";
 
 const studioEnv = env as unknown as StudioApiEnv;
 const mcpDb = (env as unknown as { DB: D1Like }).DB;
@@ -498,7 +499,10 @@ describe("Story 7.2 — Draft Branch / Proposal Mode, Per-Op Review & Unified Ac
     });
     expect([200, 201, 403]).toContain(connRes.status);
 
-    // 6. Run workflow in preview
+    // 6. Run workflow in preview.
+    // A real run writes to the project's preview data store (story 11.25: there is no shared database to fall back on).
+    const projectRow = await studioEnv.STUDIO_DB.prepare("SELECT org_id FROM projects WHERE project_id = ?").bind(project).first<{ org_id: string }>();
+    await activateTestSandbox(studioEnv.STUDIO_DB, { project, orgId: projectRow!.org_id });
     const runRes = await studioReq(`/api/projects/${project}/workflows/wf-act/run`, {
       method: "POST",
       headers: { "content-type": "application/json" },

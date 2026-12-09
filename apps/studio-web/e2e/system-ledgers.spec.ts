@@ -5,7 +5,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { APIRequestContext, Page, Route } from "@playwright/test";
-import { e2eAgentOpsWithReview, e2eProjectToken } from "./project-token.ts";
+import { e2eAgentOpsWithReview, e2eDeployPreviewSandbox, e2eProjectToken } from "./project-token.ts";
 import { pickProject } from "./shell-helpers.ts";
 import { measureTells } from "./tells.ts";
 
@@ -57,6 +57,8 @@ async function seedProject(request: APIRequestContext) {
     ],
   });
   expect(res.status, JSON.stringify(res.body)).toBe(200);
+  // Story 11.25: a real run writes to the project's preview data store, so the project's preview sandbox is deployed first.
+  await e2eDeployPreviewSandbox(PROJECT);
   const run = await request.post(`/api/projects/${PROJECT}/workflows/${WORKFLOW}/runs`, {
     headers: { authorization: `Bearer ${await e2eProjectToken(PROJECT)}`, "content-type": "application/json" },
     data: { runId: RUN, triggerType: "manual", triggerPayload: { a: 300, b: 10, workspaceId: "ws_ledger" } },

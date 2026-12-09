@@ -4,6 +4,9 @@ import type { D1Like, D1Result, D1Statement } from "@tangebricks/sdk";
 import {
   SANDBOX_TTL_MS,
   SandboxDispatchPlatform,
+  TEST_STORE_IDLE_MS,
+  TEST_STORE_MAX_BYTES,
+  TEST_STORE_MAX_ROWS,
   SandboxGuardrailError,
   assertSandboxIdIsBare,
   extractSandboxIdFromRequest,
@@ -19,6 +22,7 @@ import type {
   SandboxUsage,
   SandboxWorkerRecord,
 } from "../../../packages/deploy/src/sandbox-dispatcher.ts";
+import { applyProjectDataSchema, projectDataSchemaHash } from "./project-data-schema.ts";
 
 // Story 8.15: the hosted sandbox lives in a Durable Object, one per project sandbox, so every request of every Studio
 // isolate reaches the same sandbox. The DO runs the unchanged SandboxDispatchPlatform (guardrails included: daily quota,
@@ -62,6 +66,41 @@ const PAGE_SIZE = 4096;
 /** The DO name of a project's sandbox: one Durable Object per project sandbox (a project normally has exactly one). */
 export function sandboxDurableObjectName(project: string, sandboxId: string): string {
   return `${project}/${sandboxId}`;
+}
+
+/**
+ * Story 11.25: the kinds of a project's own data store. `preview` is the active preview sandbox's database; `test` is the
+ * project's test store, where test runs write: the same Durable Object class, named `<project>/test`, created on the
+ * first test run with no Worker, no seed and no studio_sandboxes row, deleted after TEST_STORE_IDLE_MS without a test run.
+ */
+export type ProjectDataStoreKind = "test" | "preview";
+
+/** The sandbox id of a project's test store (reserved: no preview sandbox may take it). Its DO name is `<project>/test`. */
+export const TEST_STORE_SANDBOX_ID = "test";
+
+/** What a test store's DO keeps about itself (beside its database), under TEST_STORE_META_KEY. */
+interface TestStoreMeta {
+  project: string;
+  schemaHash: string;
+  createdAt: number;
+  lastUsedAt: number;
+}
+
+/** A project's test store as Studio sees it (story 11.25): never its rows, only whether it is there and until when. */
+export type TestStoreStatus = { exists: false } | { exists: true; createdAt: string; lastUsedAt: string; expiresAt: string };
+
+const KIND_KEY = "kind";
+const TEST_STORE_META_KEY = "testStore";
+const TEST_STORE_CAP_MESSAGE = `Test data is full (${TEST_STORE_MAX_ROWS.toLocaleString("en-US")} rows / ${TEST_STORE_MAX_BYTES / (1024 * 1024)} MB). It is cleared after 3 days without a test run.`;
+
+function testStoreStatusOf(meta: TestStoreMeta | undefined): TestStoreStatus {
+  if (!meta) return { exists: false };
+  return {
+    exists: true,
+    createdAt: new Date(meta.createdAt).toISOString(),
+    lastUsedAt: new Date(meta.lastUsedAt).toISOString(),
+    expiresAt: new Date(meta.lastUsedAt + TEST_STORE_IDLE_MS).toISOString(),
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -173,6 +212,12 @@ export type SandboxDoOp =
   | { op: "getSandbox"; sandboxId: string }
   | { op: "getSandboxUsage"; sandboxId: string; atMs?: number }
   | { op: "ensureDatabase"; sandboxId: string }
+  /**
+   * Story 11.25: makes this DO the project's test store (created, or rebuilt when the schema changed), applies the
+   * schema, and pushes the idle deletion out to TEST_STORE_IDLE_MS from now.
+   */
+  | { op: "ensureTestStore"; sandboxId: string; project: string; schemaSql: string[] }
+  | { op: "testStoreStatus"; sandboxId: string }
   | { op: "applyMigration"; sandboxId: string; migration: { name: string; sql: string; sha256: string } }
   | { op: "putStoredGraph"; sandboxId: string; workspaceId: string; graphId: string; graphJson: string; graphHash?: string }
   | { op: "putScheduleRows"; sandboxId: string; schedules: Array<Record<string, unknown>> }
@@ -275,19 +320,24 @@ export class SandboxDO extends DurableObjectBase<unknown> implements SandboxDoRp
   /** The large texts as last written to storage, by blob name: one is written again only when it changed. */
   private written = new Map<string, string>();
 
+  /** Story 11.25: "test" once this DO is a project's test store (kept in storage, so it survives hibernation). */
+  private kind: ProjectDataStoreKind = "preview";
+
   constructor(ctx: DurableObjectState, env: unknown) {
     super(ctx, env);
     this.platform = this.freshPlatform();
     this.ready = ctx.blockConcurrencyWhile(() => this.load());
   }
 
-  private freshPlatform(): SandboxDispatchPlatform {
+  private freshPlatform(kind: ProjectDataStoreKind = "preview"): SandboxDispatchPlatform {
     // A new D1Like object per database, over the one SQL storage this DO has (memoised schema checks are per object).
     // The platform's own clock is the real one; every call passes its caller's time explicitly (review 8.15, finding 8),
     // so two interleaved calls never read each other's time.
     const storage = this.ctx.storage;
     return new SandboxDispatchPlatform({
       createD1: () => createSqlStorageD1(storage.sql as unknown as SqlStorageLike, (closure) => storage.transactionSync(closure)),
+      // Story 11.25: a test store has its own, tighter cap.
+      ...(kind === "test" ? { maxD1Rows: TEST_STORE_MAX_ROWS, maxD1Bytes: TEST_STORE_MAX_BYTES, storageCapMessage: TEST_STORE_CAP_MESSAGE } : {}),
     });
   }
 
@@ -314,6 +364,10 @@ export class SandboxDO extends DurableObjectBase<unknown> implements SandboxDoRp
   }
 
   private async load(): Promise<void> {
+    if ((await this.ctx.storage.get<string>(KIND_KEY)) === "test") {
+      this.kind = "test";
+      this.platform = this.freshPlatform("test");
+    }
     const json = await this.readChunked("state");
     if (json !== undefined) {
       const state = JSON.parse(json) as SandboxPlatformState;
@@ -365,7 +419,69 @@ export class SandboxDO extends DurableObjectBase<unknown> implements SandboxDoRp
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     this.written = new Map();
+    this.kind = "preview";
     this.platform = this.freshPlatform();
+  }
+
+  /** A test store never deploys, holds secrets or serves requests: it only holds a test run's rows (story 11.25). */
+  private refuseOnTestStore(what: string): void {
+    if (this.kind === "test") throw Object.assign(new Error(`A test store cannot ${what}`), { code: "TEST_STORE_READ_ONLY_KIND" });
+  }
+
+  /**
+   * Story 11.25: creates the project's test store (or rebuilds it when the blueprint's schema changed), applies the
+   * schema through the one schema-apply path, and pushes the idle deletion out. One step: no other call runs between.
+   */
+  private async ensureTestStore(
+    op: Extract<SandboxDoOp, { op: "ensureTestStore" }>,
+    nowMs: number,
+  ): Promise<{ created: boolean; rebuilt: boolean } & TestStoreStatus> {
+    if (op.sandboxId !== TEST_STORE_SANDBOX_ID) throw new Error(`A test store's sandbox id is "${TEST_STORE_SANDBOX_ID}"`);
+    const schemaHash = await projectDataSchemaHash(op.schemaSql);
+    const outcome = await this.ctx.blockConcurrencyWhile(async () => {
+      try {
+        if (this.kind !== "test" && (await this.ctx.storage.get<number>("state:count")) !== undefined) {
+          // Never turns a preview sandbox into a test store (the id is reserved, so this is a guard, not a path).
+          throw Object.assign(new Error("This Durable Object holds a preview sandbox"), { code: "TEST_STORE_READ_ONLY_KIND" });
+        }
+        let meta = await this.ctx.storage.get<TestStoreMeta>(TEST_STORE_META_KEY);
+        let created = false;
+        let rebuilt = false;
+        if (meta && meta.schemaHash !== schemaHash) {
+          await this.wipe();
+          meta = undefined;
+          rebuilt = true;
+        }
+        const realNow = Date.now();
+        if (!meta) {
+          await this.ctx.storage.put(KIND_KEY, "test");
+          this.kind = "test";
+          this.platform = this.freshPlatform("test");
+          const db = await this.platform.ensureDatabase(op.sandboxId, nowMs);
+          try {
+            await applyProjectDataSchema(db.rawD1, op.schemaSql);
+          } catch (error) {
+            // Nothing half-built is kept: the next test run starts again from an empty store.
+            await this.wipe();
+            throw error;
+          }
+          await this.persist(op.sandboxId);
+          meta = { project: op.project, schemaHash, createdAt: realNow, lastUsedAt: realNow };
+          created = !rebuilt;
+          console.log(JSON.stringify({ event: rebuilt ? "test_store.rebuilt" : "test_store.created", project: op.project, schemaHash }));
+        }
+        meta = { ...meta, lastUsedAt: realNow };
+        await this.ctx.storage.put(TEST_STORE_META_KEY, meta);
+        // Rescheduled on every test run, from the DO's own clock (a caller's clock never moves it).
+        await this.ctx.storage.setAlarm(realNow + TEST_STORE_IDLE_MS);
+        return { ok: true as const, value: { created, rebuilt, ...testStoreStatusOf(meta) } };
+      } catch (error) {
+        // The callback never throws (a throw there resets the object): the error is returned and thrown below.
+        return { ok: false as const, error };
+      }
+    });
+    if (!outcome.ok) throw outcome.error;
+    return outcome.value;
   }
 
   private database(sandboxId: string, target: SqlTarget): D1Like & Partial<GuardedSandboxD1> {
@@ -400,6 +516,10 @@ export class SandboxDO extends DurableObjectBase<unknown> implements SandboxDoRp
       }
       case "getSandboxUsage":
         return p.getSandboxUsage(op.sandboxId, op.atMs ?? nowMs);
+      case "ensureTestStore":
+        return this.ensureTestStore(op, nowMs);
+      case "testStoreStatus":
+        return testStoreStatusOf(this.kind === "test" ? await this.ctx.storage.get<TestStoreMeta>(TEST_STORE_META_KEY) : undefined);
       case "ensureDatabase": {
         const db = await p.ensureDatabase(op.sandboxId, nowMs);
         await this.persist(op.sandboxId);
@@ -424,6 +544,7 @@ export class SandboxDO extends DurableObjectBase<unknown> implements SandboxDoRp
         return result;
       }
       case "putWorker": {
+        this.refuseOnTestStore("deploy a Worker");
         const isNew = p.getWorker(op.input.dispatchNamespace, op.input.sandboxId) === null;
         const record = await p.putWorker(op.input, nowMs);
         await this.persist(op.input.sandboxId);
@@ -433,6 +554,7 @@ export class SandboxDO extends DurableObjectBase<unknown> implements SandboxDoRp
         return plainWorker(record);
       }
       case "putSecret": {
+        this.refuseOnTestStore("hold a secret");
         const record = p.putSecret(op.dispatchNamespace, op.sandboxId, op.secretName, op.secretValue, nowMs);
         await this.persist(op.sandboxId);
         return plainWorker(record);
@@ -507,6 +629,10 @@ export class SandboxDO extends DurableObjectBase<unknown> implements SandboxDoRp
   /** A request to the sandbox app, through the platform's guardrails (expiry, daily quota) and its app routes. */
   async dispatch(request: Request, nowMs: number, dispatchNamespace?: string): Promise<Response> {
     await this.ready;
+    if (this.kind === "test") {
+      // A test store serves no app: it never sends or takes a request (story 11.25).
+      return new SandboxGuardrailError("SANDBOX_NOT_FOUND", 404, "A test store serves no app.").toResponse();
+    }
     try {
       return await this.platform.dispatchRequest(request, { now: nowMs, ...(dispatchNamespace ? { dispatchNamespace } : {}) });
     } catch (error) {
@@ -525,6 +651,17 @@ export class SandboxDO extends DurableObjectBase<unknown> implements SandboxDoRp
    */
   async alarm(): Promise<void> {
     await this.ready;
+    if (this.kind === "test") {
+      // Story 11.25: a test store is deleted after TEST_STORE_IDLE_MS without a test run. An alarm that fires early (one
+      // set before the last run moved it) is set again instead.
+      const meta = await this.ctx.storage.get<TestStoreMeta>(TEST_STORE_META_KEY);
+      const due = meta ? meta.lastUsedAt + TEST_STORE_IDLE_MS : 0;
+      if (meta && Date.now() < due) {
+        await this.ctx.storage.setAlarm(due);
+        return;
+      }
+      console.log(JSON.stringify({ event: "test_store.expired", project: meta?.project ?? null, idleMs: TEST_STORE_IDLE_MS }));
+    }
     await this.wipe();
   }
 }
@@ -644,6 +781,28 @@ export class DurableSandboxPlatform implements SandboxPlatform {
 
   async ensureDatabase(sandboxId: string): Promise<SandboxDatabaseRecord> {
     return this.withDatabase(sandboxId, await this.call<PlainDatabase>(sandboxId, { op: "ensureDatabase", sandboxId }))!;
+  }
+
+  /**
+   * Story 11.25: the project's test store (`<project>/test`), created or rebuilt for `schemaSql` and kept for another
+   * idle period, with its database's bindings (read through getDatabaseBindings, as a preview store's are).
+   */
+  async ensureTestStore(schemaSql: string[]): Promise<{ created: boolean; rebuilt: boolean; status: TestStoreStatus; bindings: SandboxDatabaseBindings }> {
+    const sandboxId = TEST_STORE_SANDBOX_ID;
+    const { created, rebuilt, ...status } = await this.call<{ created: boolean; rebuilt: boolean } & TestStoreStatus>(sandboxId, {
+      op: "ensureTestStore",
+      sandboxId,
+      project: this.project,
+      schemaSql,
+    });
+    const bindings = await this.getDatabaseBindings(sandboxId);
+    if (!bindings) throw new Error(`The test store of project "${this.project}" has no database`);
+    return { created, rebuilt, status, bindings };
+  }
+
+  /** Story 11.25: whether the project's test store is there, and until when. */
+  async testStoreStatus(): Promise<TestStoreStatus> {
+    return this.call<TestStoreStatus>(TEST_STORE_SANDBOX_ID, { op: "testStoreStatus", sandboxId: TEST_STORE_SANDBOX_ID });
   }
 
   async applyMigration(sandboxId: string, migration: { name: string; sql: string; sha256: string }): Promise<void> {

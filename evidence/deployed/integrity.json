@@ -209,6 +209,11 @@
       "runTimestamp": "2026-12-01T05:24:29.974Z",
       "status": "recorded"
     },
+    "evidence/deployed/attempts/2026-12-09T13-26-21-528Z-studio-test-data-store-result.json": {
+      "sha256": "d7be6365382c27c862fb333677fc74f1dae77c0eebd3ca1f2e2d1d6217f1df23",
+      "runTimestamp": "2026-12-09T13:26:21.528Z",
+      "status": "recorded"
+    },
     "evidence/deployed/create-live-result.json": {
       "sha256": "bd28d8b8b63861acecd1d78368cbae1acf5c553c7645fa93a472e8375c51ec60",
       "runTimestamp": "2026-12-02T14:41:20.447Z",
