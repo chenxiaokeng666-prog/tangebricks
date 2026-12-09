@@ -1,5 +1,6 @@
 import { QueryClientContext } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
+import type { UseNavigateResult } from "@tanstack/react-router";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createOrgProject, deployProjectToSandbox, describeUpgradeIndicator, fetchEnvironmentUpgrades, promoteSandboxToByoc } from "../api.ts";
@@ -36,6 +37,9 @@ import { ENVIRONMENTS_UPDATED_EVENT, fetchEnvironments } from "../data/environme
 import { ConnectedProjectsView } from "./ConnectedProjectsView.tsx";
 import { ConnectionsView } from "./ConnectionsView.tsx";
 import { DeployPlanModal } from "./DeployPlanModal.tsx";
+import { DeployPlanSheet } from "../pages/deploys/plan-sheet.tsx";
+import type { SheetEnvironment } from "../pages/deploys/plan-sheet.tsx";
+import { navigateToTarget } from "../shell/navigate-target.ts";
 import { UpgradeReviewDialog } from "./UpgradeReview.tsx";
 import { HistoryAndLedgerView } from "./HistoryAndLedgerView.tsx";
 import { RightDock } from "./RightDock.tsx";
@@ -165,6 +169,9 @@ export function StudioShell({ children }: StudioShellProps = {}) {
   const [upgradeReviewOpen, setUpgradeReviewOpen] = useState(false);
   const [deployModalReviewOpen, setDeployModalReviewOpen] = useState(false);
   const [deployModalEnv, setDeployModalEnv] = useState<"preview" | "production">("preview");
+  // Story 11.3: the deploy plan sheet. `id` gives each opening a fresh sheet (its plan loads again, its deploy state starts
+  // empty); closing keeps the environment, so the sheet closes in place.
+  const [deploySheet, setDeploySheet] = useState<{ open: boolean; env: SheetEnvironment; id: number }>({ open: false, env: "preview", id: 0 });
   // Story 7.7: the environment chip; a dialog opened from its menu returns focus here.
   const envChipRef = useRef<HTMLButtonElement>(null);
   // A deploy plan the upgrade review's Continue opened gives focus back to the environment chip it started from.
@@ -405,15 +412,30 @@ export function StudioShell({ children }: StudioShellProps = {}) {
     }
   };
 
-  const openDeployPlan = (envName: "preview" | "production" = "preview") => {
+  // Story 11.3 (AD-13): every open site of the deploy plan sheet (the top bar, Overview's next action, the Deploys cards)
+  // comes here, and the role is asked again before it opens. The sandbox needs no Cloudflare account of the user's.
+  const openDeploySheet = (env: SheetEnvironment) => {
+    if (!can("deploy", activeRoleOf(useStudioStore.getState())).allowed) return;
+    setDeploySheet((prev) => ({ open: true, env, id: prev.id + 1 }));
+  };
+  const closeDeploySheet = () => {
+    setDeploySheet((prev) => ({ ...prev, open: false }));
+    // As the legacy plan did (story 8.8 review fix 1): whatever the sheet did, the deploy-state hooks load again.
+    window.dispatchEvent(new CustomEvent(ENVIRONMENTS_UPDATED_EVENT));
+  };
+
+  const openDeployPlan = (envName: SheetEnvironment = "preview") => {
     if (!deployGate.allowed) return;
     deployFromReviewRef.current = false;
+    if (envName === "sandbox") {
+      openDeploySheet("sandbox");
+      return;
+    }
     void (async () => {
       try {
         const envData = await fetchEnvironments(queryClient, displayProjectName, activeOrg?.id);
         if (envData.activeToken) {
-          setDeployModalEnv(envName);
-          setTopBarDeployModalOpen(true);
+          openDeploySheet(envName);
           return;
         }
       } catch {
@@ -422,6 +444,11 @@ export function StudioShell({ children }: StudioShellProps = {}) {
       setZeroCredModalOpen(true);
     })();
   };
+
+  // A sheet opened for one project never stays open on another.
+  useEffect(() => {
+    setDeploySheet((prev) => (prev.open ? { ...prev, open: false } : prev));
+  }, [displayProjectName]);
 
   const handleDeploy = () => openDeployPlan();
 
@@ -773,6 +800,32 @@ export function StudioShell({ children }: StudioShellProps = {}) {
           setTopBarDeployModalOpen(true);
         }}
       />
+
+      {/* Story 11.3: the deploy plan sheet, from the top bar, Overview and the Deploys cards (its plan is server state, so
+          it needs the app's query client; unit tests that render the shell alone have none). Mounted only while open, so a
+          closed sheet holds no queries (sign-out's cache wipe stays empty); each opening is a fresh sheet anyway. */}
+      {queryClient && deploySheet.open ? (
+        <DeployPlanSheet
+          key={deploySheet.id}
+          open={deploySheet.open && deployGate.allowed}
+          project={displayProjectName}
+          orgId={activeOrg?.id ?? null}
+          envName={deploySheet.env}
+          onClose={closeDeploySheet}
+          onOpenFullPlan={(env) => {
+            // Upgrade acknowledgements and the destructive confirm stay in the full plan until story 11.4.
+            closeDeploySheet();
+            if (!deployGate.allowed) return;
+            setDeployModalEnv(env);
+            setDeployModalReviewOpen(false);
+            setTopBarDeployModalOpen(true);
+          }}
+          onFix={(target) => {
+            closeDeploySheet();
+            if (router) navigateToTarget(router.navigate as unknown as UseNavigateResult<string>, target);
+          }}
+        />
+      ) : null}
 
       <DeployPlanModal
         open={topBarDeployModalOpen}

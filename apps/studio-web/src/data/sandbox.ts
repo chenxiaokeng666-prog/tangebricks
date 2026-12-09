@@ -1,6 +1,6 @@
 import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
-import { fetchProjectSandbox, fetchSandboxAppTables, startSandboxDeploy } from "../api.ts";
+import { StudioApiError, fetchProjectSandbox, fetchSandboxAppTables, startSandboxDeploy } from "../api.ts";
 import type { ProjectSandboxPayload, SandboxLastDeployPayload, SandboxLastDeployStepPayload } from "../api.ts";
 import { deploymentsKey } from "./deployments.ts";
 import { environmentsKey, isDeployOutcomeFrame } from "./environments.ts";
@@ -271,7 +271,15 @@ export function useTryYourApp(projectId: string, orgId?: string | null) {
   const client = useQueryClient();
   return useMutation({
     mutationKey: tryYourAppKey(projectId),
-    mutationFn: (_variables: TryYourAppVariables) => startSandboxDeploy(projectId, orgId ?? undefined),
+    // Story 11.3: a failure without a code (the request never reached Studio) becomes REQUEST_FAILED, so copy words it.
+    mutationFn: async (_variables: TryYourAppVariables) => {
+      try {
+        return await startSandboxDeploy(projectId, orgId ?? undefined);
+      } catch (error) {
+        if (error instanceof StudioApiError) throw error;
+        throw new StudioApiError(0, "REQUEST_FAILED", error instanceof Error ? error.message : "The sandbox deploy request didn't reach Studio");
+      }
+    },
     onSettled: () => {
       void client.invalidateQueries({ queryKey: sandboxKey(projectId) });
       void client.invalidateQueries({ queryKey: environmentsKey(projectId) });

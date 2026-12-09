@@ -799,7 +799,11 @@ test.describe("design gallery", () => {
     await page.goto("/_gallery");
     await expect(page.getByTestId("gallery-deploys")).toBeVisible();
     const cells = await page.locator("[data-deploys-gallery-cell]").evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
-    expect(cells).toEqual(["healthy", "degraded", "failing", "not-deployed", "sandbox", "busy"].map((state) => `gallery-deploys-environment-card-${state}`));
+    expect(cells).toEqual([
+      ...["healthy", "degraded", "failing", "not-deployed", "sandbox", "busy"].map((state) => `gallery-deploys-environment-card-${state}`),
+      "gallery-deploys-check-list-mixed",
+      "gallery-deploys-plan-counts-default",
+    ]);
 
     const selected = page.getByTestId("gallery-deploys-environment-card-healthy").locator("[data-slot=environment-card]");
     await expect(selected).toHaveAttribute("data-selected", "true");

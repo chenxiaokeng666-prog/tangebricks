@@ -1,7 +1,7 @@
 // Story 11.1's tracer: the Deploys page on the new shell. A new project deployed to Preview and Production (the fake
 // deploy client of the e2e backend) opens at /p/$project/deploys?env=production on the three environment cards with
 // their revisions and Production's deploy history from the deployments API; the sidebar marks Deploys current; Deploy
-// on a card opens the legacy deploy plan on that environment; choosing a card puts it in the URL; a viewer sees the lock
+// on a card opens the deploy plan sheet on that environment (story 11.3); choosing a card puts it in the URL; a viewer sees the lock
 // and the reason with no Deploy or Roll back. Axe and the tells check run on the page.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
@@ -69,7 +69,7 @@ test.describe("Deploys page (story 11.1)", () => {
   // Acme's deploy tokens are shared: this spec takes its turn (see acme-cloudflare-tokens.ts).
   test.afterEach(releaseAcmeCloudflareTokens);
 
-  test("opens Production by URL with the three cards, its deploy history, Deploy through the legacy plan, and a viewer's lock", async ({ page, browser }) => {
+  test("opens Production by URL with the three cards, its deploy history, Deploy through the plan sheet, and a viewer's lock", async ({ page, browser }) => {
     test.setTimeout(180_000);
     await signIn(page, "alice@example.com", "password12345");
     await newProject(page);
@@ -143,12 +143,11 @@ test.describe("Deploys page (story 11.1)", () => {
     await page.getByTestId("deploys-env-card-production").getByRole("button", { name: "Production", exact: true }).click();
     await expect.poll(() => new URL(page.url()).searchParams.get("env")).toBe("production");
 
-    // Deploy on the Production card opens the legacy deploy plan on Production.
+    // Deploy on the Production card opens the deploy plan sheet on Production (story 11.3).
     await page.getByTestId("deploys-env-deploy-production").click();
-    const plan = page.getByTestId("deploy-plan-modal");
-    await expect(plan).toBeVisible();
-    await expect(page.getByTestId("deploy-plan-env-tab-production")).toHaveClass(/bg-accent/);
-    await page.getByTestId("close-deploy-plan-modal").click();
+    const plan = page.getByTestId("deploy-plan-sheet");
+    await expect(plan).toHaveAttribute("data-env", "production");
+    await page.getByTestId("deploy-plan-cancel").click();
     await expect(plan).toHaveCount(0);
 
     // Production's health doesn't load: the cards and the history stay, its card says Health unknown, and a callout
