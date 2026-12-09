@@ -2,6 +2,7 @@ import { useMutation, useMutationState, useQuery, useQueryClient } from "@tansta
 import type { QueryClient } from "@tanstack/react-query";
 import { fetchProjectSandbox, fetchSandboxAppTables, startSandboxDeploy } from "../api.ts";
 import type { ProjectSandboxPayload, SandboxLastDeployPayload, SandboxLastDeployStepPayload } from "../api.ts";
+import { deploymentsKey } from "./deployments.ts";
 import { environmentsKey, isDeployOutcomeFrame } from "./environments.ts";
 import { environmentUpgradesKey } from "./upgrades.ts";
 
@@ -252,6 +253,8 @@ export function invalidateDeployStateOnUpdate(client: QueryClient | null | undef
   void client.invalidateQueries({ queryKey: sandboxKey(projectId) }, { cancelRefetch: false });
   // Story 10.5: a deploy, a promote or a rollback changes what each environment runs, and so its waiting upgrades.
   void client.invalidateQueries({ queryKey: environmentUpgradesKey(projectId) }, { cancelRefetch: false });
+  // Story 11.1: a deploy, a promote or a rollback adds a row to the deploy history.
+  void client.invalidateQueries({ queryKey: deploymentsKey(projectId) }, { cancelRefetch: false });
 }
 
 /** What a Try your app request remembers of the moment it was sent: the latest deploy then, and its measured total. */

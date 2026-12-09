@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
-import { StudioApiError, fetchProjectEnvironments } from "../api.ts";
+import { StudioApiError, fetchEnvironmentHealth, fetchProjectEnvironments } from "../api.ts";
+import type { EnvironmentHealthPayload } from "../api.ts";
+import { deploymentsKey } from "./deployments.ts";
 import { environmentUpgradesKey } from "./upgrades.ts";
 
 // Story 8.8 (AD-7): a project's deploy environments as server state: `GET /api/projects/:project/environments` (preview
@@ -25,12 +27,12 @@ export function environmentsKey(projectId: string) {
 }
 
 /** Loads the environments; a failure without a code becomes REQUEST_FAILED, so the copy module words it (AD-10). */
-async function loadEnvironments(projectId: string, orgId: string | undefined): Promise<EnvironmentsPayload> {
+async function loadEnvironments(projectId: string, orgId: string | undefined, signal?: AbortSignal): Promise<EnvironmentsPayload> {
   try {
-    const res = await fetchProjectEnvironments(projectId, orgId);
+    const res = await fetchProjectEnvironments(projectId, orgId, signal);
     return { ...res, environments: res.environments ?? [] };
   } catch (error) {
-    if (error instanceof StudioApiError) throw error;
+    if (error instanceof StudioApiError || signal?.aborted) throw error;
     throw new StudioApiError(0, "REQUEST_FAILED", error instanceof Error ? error.message : "Failed to load the environments");
   }
 }
@@ -39,7 +41,8 @@ async function loadEnvironments(projectId: string, orgId: string | undefined): P
 export function useEnvironments(projectId: string | null, orgId?: string | null) {
   return useQuery({
     queryKey: environmentsKey(projectId ?? ""),
-    queryFn: () => loadEnvironments(projectId ?? "", orgId ?? undefined),
+    // Story 11.1: the request is aborted when nothing reads it any more.
+    queryFn: ({ signal }) => loadEnvironments(projectId ?? "", orgId ?? undefined, signal),
     enabled: Boolean(projectId),
     // The shell's top bar has just loaded it (and loads it again on every revision): a page that mounts after it reads
     // that answer rather than asking again. Deploy frames and the environments-updated event still refresh it at once.
@@ -53,7 +56,46 @@ export function useEnvironments(projectId: string | null, orgId?: string | null)
  */
 export function fetchEnvironments(client: QueryClient | null | undefined, projectId: string, orgId?: string | null): Promise<EnvironmentsPayload> {
   if (!client) return loadEnvironments(projectId, orgId ?? undefined);
-  return client.fetchQuery({ queryKey: environmentsKey(projectId), queryFn: () => loadEnvironments(projectId, orgId ?? undefined), staleTime: 0 });
+  return client.fetchQuery({
+    queryKey: environmentsKey(projectId),
+    queryFn: ({ signal }) => loadEnvironments(projectId, orgId ?? undefined, signal),
+    staleTime: 0,
+  });
+}
+
+/** The environments with a health summary (the sandbox has none of its own). */
+export type HealthEnvironment = "preview" | "production";
+
+/** The window the Deploys cards judge health over. */
+const HEALTH_WINDOW = "24h" as const;
+
+/**
+ * `['p', projectId, 'environments', envName, 'health']`: under the environments key, so whatever refreshes the
+ * environments (a deploy frame, the environments-updated event) refreshes their health too.
+ */
+function environmentHealthKey(projectId: string, envName: HealthEnvironment) {
+  return ["p", projectId, "environments", envName, "health"] as const;
+}
+
+/**
+ * Story 11.1: one environment's health over the last 24 hours (`GET .../environments/:env/health`), when `enabled` (an
+ * environment that runs nothing has no health to ask for). A failure without a code becomes REQUEST_FAILED (AD-10).
+ */
+export function useEnvironmentHealth(projectId: string | null, envName: HealthEnvironment, options: { orgId?: string | null; enabled?: boolean } = {}) {
+  return useQuery<EnvironmentHealthPayload>({
+    queryKey: environmentHealthKey(projectId ?? "", envName),
+    queryFn: async ({ signal }) => {
+      try {
+        return await fetchEnvironmentHealth(projectId ?? "", envName, HEALTH_WINDOW, options.orgId ?? undefined, signal);
+      } catch (error) {
+        if (error instanceof StudioApiError || signal.aborted) throw error;
+        throw new StudioApiError(0, "REQUEST_FAILED", error instanceof Error ? error.message : "Failed to load the environment's health");
+      }
+    },
+    enabled: Boolean(projectId) && options.enabled !== false,
+    staleTime: ENVIRONMENTS_FRESH_MS,
+    retry: false,
+  });
 }
 
 /**
@@ -76,8 +118,11 @@ export function invalidateEnvironmentsOnFrame(client: QueryClient | null | undef
     void client.invalidateQueries({ queryKey: environmentsKey(projectId) });
     // Story 10.5: what an environment runs changed, so the upgrades waiting there did too.
     void client.invalidateQueries({ queryKey: environmentUpgradesKey(projectId) });
+    // Story 11.1: and the deploy history gained a row.
+    void client.invalidateQueries({ queryKey: deploymentsKey(projectId) });
   } else if (typed.type === "connected" && client.getQueryData(environmentsKey(projectId)) !== undefined) {
     void client.invalidateQueries({ queryKey: environmentsKey(projectId) }, { cancelRefetch: false });
     void client.invalidateQueries({ queryKey: environmentUpgradesKey(projectId) }, { cancelRefetch: false });
+    void client.invalidateQueries({ queryKey: deploymentsKey(projectId) }, { cancelRefetch: false });
   }
 }

@@ -20,12 +20,11 @@ import type { StudioNavTab } from "../types.ts";
 
 // Story 7.13 (EXPERIENCE.md Shell, component-specs 6): the sidebar's items, its groups, and where each item links.
 //
-// Every item of EXPERIENCE.md's Shell table is here, in its group. Eight have a page today (story 7.8's routes, and the
-// Inbox since story 8.1) and link to it. The other four have no page until a later epic, so each one links to the
-// nearest existing view (epic decision 2026-12-04) and is a stand-in: it is never shown as the current item, even on
-// the page it links to.
+// Every item of EXPERIENCE.md's Shell table is here, in its group. Nine have a page today (story 7.8's routes, the
+// Inbox since story 8.1, Deploys since story 11.1) and link to it. The other three have no page until a later story, so
+// each one links to the nearest existing view (epic decision 2026-12-04) and is a stand-in: it is never shown as the
+// current item, even on the page it links to.
 //
-//   Deploys        -> Connections, which holds the environment cards and the deploy history (epic 11)
 //   Monitor        -> Workflows with the logs drawer open (`?drawer=logs`) (epic 11)
 //   Agents         -> Overview, which holds the connect-an-agent snippet (epic 11)
 //   Settings       -> Connections (epic 11)
@@ -61,7 +60,7 @@ export const SIDEBAR_ITEMS: readonly SidebarItem[] = [
   { id: "workflows", label: "Workflows", icon: FlowArrowIcon, group: "build", page: "workflows" },
   { id: "inbox", label: "Inbox", icon: TrayIcon, group: "review", page: "inbox" },
   { id: "history", label: "History", icon: ClockCounterClockwiseIcon, group: "review", page: "history" },
-  { id: "deploys", label: "Deploys", icon: RocketLaunchIcon, group: "ship", page: null },
+  { id: "deploys", label: "Deploys", icon: RocketLaunchIcon, group: "ship", page: "deploys" },
   { id: "monitor", label: "Monitor", icon: PulseIcon, group: "ship", page: null },
   { id: "connections", label: "Connections", icon: PlugsIcon, group: "ship", page: "connections" },
   { id: "agents", label: "Agents", icon: RobotIcon, group: "ship", page: null },
@@ -110,6 +109,7 @@ export type SidebarTarget =
   | { to: "/p/$project/inbox"; params: { project: string }; search: PageSearch }
   | { to: "/p/$project/inbox/$itemId"; params: { project: string; itemId: string }; search: PageSearch }
   | { to: "/p/$project/connections"; params: { project: string }; search: PageSearch }
+  | { to: "/p/$project/deploys"; params: { project: string }; search: PageSearch }
   | { to: "/o/$org/connected"; params: { org: string }; search: PageSearch };
 
 /** The search an item always carries: the environment and the suggested change under review (not remembered). */
@@ -154,8 +154,9 @@ export function sidebarTarget(id: SidebarItemId, ctx: SidebarContext, remembered
       return { to: "/p/$project/history", params, search: carried };
     case "inbox":
       return { to: "/p/$project/inbox", params, search: carried };
-    case "connections":
     case "deploys":
+      return { to: "/p/$project/deploys", params, search: carried };
+    case "connections":
     case "settings":
       return { to: "/p/$project/connections", params, search: carried };
     case "connected-apps":
