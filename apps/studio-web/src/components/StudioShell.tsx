@@ -21,6 +21,7 @@ import { TopBar } from "../shell/top-bar.tsx";
 import { LockIcon, PlusIcon } from "@phosphor-icons/react";
 import { readinessCopy, subjectOfIssue } from "../copy/readiness.ts";
 import { useApprovalClock, useApprovals } from "../data/approvals.ts";
+import { openConnectCloudflare } from "../data/cloudflare-account.ts";
 import { useProposalList } from "../data/proposals.ts";
 import { focusInboxList } from "../notifications/arrivals.ts";
 import { InboxNotifications } from "../notifications/inbox-notifications.tsx";
@@ -945,7 +946,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
                   setZeroCredModalOpen(false);
                   setActiveNav("connections");
                   setTimeout(() => {
-                    window.dispatchEvent(new CustomEvent("studio:open-cf-wizard"));
+                    openConnectCloudflare();
                   }, 50);
                 }}
                 className="w-full p-4 rounded-lg bg-surface-base hover:bg-surface-control border border-border-strong text-left transition space-y-1"

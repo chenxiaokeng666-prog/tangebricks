@@ -151,6 +151,11 @@ export interface DeployTokenMetadata {
    * when a check passes, so a failed check (missing permissions, a Global API Key) is known only from here.
    */
   lastCheck: DeployTokenLastCheck | null;
+  /**
+   * Story 11.11: saved by the connect sheet while a permission was still missing. It deploys nothing and no list shows
+   * it until a Re-check passes (which binds the environments and clears it); closing the sheet deletes it.
+   */
+  pending?: true;
 }
 
 /** Story 11.3: one Re-check's result, kept so a reopened deploy plan still shows a failed check. */
@@ -181,6 +186,8 @@ export interface SealDeployTokenInput {
   scopes?: string[];
   createdBy: string;
   lastVerifiedAt?: string | null;
+  /** Story 11.11: save it pending (no permission check passed yet): see DeployTokenMetadata.pending. */
+  pending?: boolean;
 }
 
 export interface RevokeDeployTokenOptions {
@@ -228,6 +235,7 @@ interface DeployTokenRow {
   last_verified_at: string | null;
   revoked_at: string | null;
   last_check_json?: string | null;
+  pending_at?: string | null;
 }
 
 interface DeployTokenAuditRow {
@@ -376,6 +384,7 @@ function rowToMetadata(row: DeployTokenRow): DeployTokenMetadata {
     lastVerifiedAt: row.last_verified_at ?? null,
     revokedAt: row.revoked_at ?? null,
     lastCheck: parseLastCheck(row.last_check_json),
+    ...(row.pending_at ? { pending: true as const } : {}),
   };
 }
 
@@ -464,15 +473,16 @@ export async function sealDeployToken(db: D1Like, input: SealDeployTokenInput, e
   const accountName = input.accountName?.trim() || `Account ${accountId.slice(0, 6)}`;
   const tokenLast4 = computeTokenLast4(plaintext);
   const scopes = input.scopes ?? ["workers_scripts:write", "d1:write", "queues:write", "account:read"];
-  const lastVerifiedAt = input.lastVerifiedAt !== undefined ? input.lastVerifiedAt : nowIso;
+  const lastVerifiedAt = input.pending ? null : input.lastVerifiedAt !== undefined ? input.lastVerifiedAt : nowIso;
+  const pendingAt = input.pending ? nowIso : null;
 
   await db
     .prepare(
       `INSERT INTO deploy_tokens (
         token_ref, org_id, account_id, account_name, token_last4, scopes, status,
         ciphertext, iv, wrapped_dek, dek_iv, kek_version,
-        created_by, created_at, last_verified_at, revoked_at
-      ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+        created_by, created_at, last_verified_at, revoked_at, pending_at
+      ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
     )
     .bind(
       tokenRef,
@@ -489,6 +499,7 @@ export async function sealDeployToken(db: D1Like, input: SealDeployTokenInput, e
       input.createdBy,
       nowIso,
       lastVerifiedAt,
+      pendingAt,
     )
     .run();
 
@@ -506,7 +517,24 @@ export async function sealDeployToken(db: D1Like, input: SealDeployTokenInput, e
     lastVerifiedAt,
     revokedAt: null,
     lastCheck: null,
+    ...(pendingAt ? { pending: true as const } : {}),
   };
+}
+
+/** Story 11.11: a pending token's Re-check passed: it is a connected token from now on. */
+export async function clearDeployTokenPending(db: D1Like, tokenRef: string): Promise<void> {
+  await ensureStudioD1Schema(db);
+  await db.prepare("UPDATE deploy_tokens SET pending_at = NULL WHERE token_ref = ?").bind(tokenRef).run();
+}
+
+/** Story 11.11: the pending tokens a person left in the org (a connect sheet never finished), oldest first. */
+export async function listPendingDeployTokenRefs(db: D1Like, orgId: string, createdBy: string): Promise<string[]> {
+  await ensureStudioD1Schema(db);
+  const rows = await db
+    .prepare("SELECT token_ref FROM deploy_tokens WHERE org_id = ? AND created_by = ? AND status = 'active' AND pending_at IS NOT NULL ORDER BY created_at ASC")
+    .bind(orgId, createdBy)
+    .all<{ token_ref: string }>();
+  return (rows.results ?? []).map((r) => r.token_ref);
 }
 
 export async function decryptToken(db: D1Like, tokenRef: string, context: TokenResolutionContext, envOrKek?: StudioApiEnv | TokenKekConfig): Promise<string> {
@@ -708,7 +736,7 @@ export async function getDeployTokenMetadata(db: D1Like, tokenRef: string, orgId
       `SELECT
         token_ref, org_id, account_id, account_name, token_last4, scopes, status,
         ciphertext, iv, wrapped_dek, dek_iv, kek_version,
-        created_by, created_at, last_verified_at, revoked_at, last_check_json
+        created_by, created_at, last_verified_at, revoked_at, last_check_json, pending_at
       FROM deploy_tokens
       WHERE token_ref = ?
       LIMIT 1`,
@@ -728,9 +756,9 @@ export async function listOrgDeployTokens(db: D1Like, orgId: string): Promise<De
       `SELECT
         token_ref, org_id, account_id, account_name, token_last4, scopes, status,
         ciphertext, iv, wrapped_dek, dek_iv, kek_version,
-        created_by, created_at, last_verified_at, revoked_at, last_check_json
+        created_by, created_at, last_verified_at, revoked_at, last_check_json, pending_at
       FROM deploy_tokens
-      WHERE org_id = ?
+      WHERE org_id = ? AND pending_at IS NULL
       ORDER BY created_at DESC`,
     )
     .bind(orgId)

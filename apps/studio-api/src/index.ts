@@ -144,12 +144,14 @@ import {
   computeTokenLast4,
   createStudioTokenResolver,
   createTokenVault,
+  clearDeployTokenPending,
   decryptToken,
   generateTokenRef,
   generateUuidV7,
   getDeployTokenMetadata,
   listDeployTokenAuditLog,
   listOnboardingFunnelEvents,
+  listPendingDeployTokenRefs,
   listOrgDeployTokens,
   listProjectDeployEnvironments,
   listStudioOnboardingEvents,
@@ -8747,6 +8749,13 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       return c.json({ error: authz.error }, authz.status);
     }
 
+    // Story 11.11: the connect sheet deletes the pending token it leaves unfinished with ?pending=only, so a token whose
+    // Re-check connected it a moment earlier (the sheet closed while it ran) is kept.
+    if (c.req.query("pending") === "only") {
+      const meta = await getDeployTokenMetadata(db, tokenRef, orgId);
+      if (meta && !meta.pending) return c.json({ ok: true, tokenRef, kept: true }, 200);
+    }
+
     try {
       const revoked = await revokeDeployToken(db, tokenRef, {
         orgId,
@@ -9143,7 +9152,90 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     projectId: z.string().max(128).optional(),
     project: z.string().max(128).optional(),
     replaceTokenRef: z.string().max(128).optional(),
+    /**
+     * Story 11.11: the connect sheet's choice. A working token that only lacks a permission is saved pending (sealed, it
+     * deploys nothing and no list shows it) and its ref returned, so Re-check asks Cloudflare again with the stored token
+     * after the person fixes the token in Cloudflare: the browser never sends or holds the token again.
+     */
+    keepPending: z.boolean().optional(),
   });
+
+  /**
+   * Story 11.11: what connecting a verified token does, for a first save and for a pending token whose Re-check passed:
+   * the replaced token is revoked, the org's projects deploy with this one, and the funnel and the audit log record it.
+   */
+  async function completeTokenConnection(
+    db: D1Like,
+    input: {
+      orgId: string;
+      actor: { type: Parameters<typeof recordStudioAuditLog>[1]["actorType"]; id: string };
+      metadata: { tokenRef: string; accountId: string; accountName: string; tokenLast4: string };
+      requestedProject: string | null;
+      replaceTokenRef: string | undefined;
+    },
+  ) {
+    const { orgId, metadata, requestedProject } = input;
+    if (input.replaceTokenRef && input.replaceTokenRef !== metadata.tokenRef) {
+      await revokeDeployToken(db, input.replaceTokenRef, {
+        orgId,
+        actor: input.actor.id,
+        deployId: "replace",
+      }).catch(() => {});
+    }
+
+    const orgProjectRows = await db
+      .prepare("SELECT project_id FROM projects WHERE org_id = ? ORDER BY project_id ASC")
+      .bind(orgId)
+      .all<{ project_id: string }>();
+
+    const projectSet = new Set<string>();
+    if (requestedProject) {
+      projectSet.add(requestedProject);
+    }
+    for (const r of orgProjectRows.results ?? []) {
+      projectSet.add(r.project_id);
+    }
+    if (projectSet.size === 0) {
+      projectSet.add("default-project");
+    }
+
+    const environments = await upsertProjectDeployEnvironments(db, {
+      orgId,
+      projectIds: [...projectSet],
+      accountId: metadata.accountId,
+      accountName: metadata.accountName,
+      tokenRef: metadata.tokenRef,
+    });
+
+    await recordOnboardingFunnelEvent(db, {
+      orgId,
+      projectId: requestedProject,
+      actorId: input.actor.id,
+      step: "verification_succeeded",
+      metadata: {
+        tokenRef: metadata.tokenRef,
+        accountId: metadata.accountId,
+        accountName: metadata.accountName,
+        environments: ["preview", "production"],
+      },
+    });
+
+    await recordStudioAuditLog(db, {
+      orgId,
+      projectId: requestedProject,
+      actorType: input.actor.type,
+      actorId: input.actor.id,
+      action: "cloudflare_token.verify_and_save",
+      status: "succeeded",
+      details: {
+        tokenRef: metadata.tokenRef,
+        accountId: metadata.accountId,
+        accountName: metadata.accountName,
+        tokenLast4: metadata.tokenLast4,
+      },
+    });
+    return environments;
+  }
 
   app.post("/api/orgs/:orgId/cloudflare-tokens/verify-and-save", async (c) => {
     const resolved = await resolveStudioCaller(c.env, c.req.raw);
@@ -9240,11 +9332,41 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           ? "INVALID_OR_EXPIRED_TOKEN"
           : "MISSING_REQUIRED_PERMISSIONS";
 
+      // Story 11.11: a working token that only lacks a permission is kept pending for the sheet's Re-check. An earlier
+      // pending token of this person (a sheet never finished) is deleted first.
+      let pendingTokenRef: string | undefined;
+      if (parsed.data.keepPending === true && errorCode === "MISSING_REQUIRED_PERMISSIONS" && verification.accountId) {
+        for (const stale of await listPendingDeployTokenRefs(db, orgId, resolved.caller.author.id)) {
+          await revokeDeployToken(db, stale, { orgId, actor: resolved.caller.author.id, deployId: "pending_replaced" }).catch(() => {});
+        }
+        const pending = await sealDeployToken(
+          db,
+          {
+            orgId,
+            accountId: verification.accountId,
+            accountName: parsed.data.accountName?.trim() || verification.accountName || "Cloudflare Account",
+            plaintextToken,
+            scopes: verification.permissions.filter((p) => p.granted).map((p) => p.label),
+            createdBy: resolved.caller.author.id,
+            pending: true,
+          },
+          c.env,
+        );
+        await markDeployTokenVerificationStatus(db, pending.tokenRef, "active", undefined, {
+          ok: false,
+          status: verification.status,
+          isGlobalApiKey: verification.isGlobalApiKey,
+          missingPermissions: [...verification.missingPermissionLabels],
+        });
+        pendingTokenRef = pending.tokenRef;
+      }
+
       return c.json(
         {
           ...verification,
           ok: false,
           verification,
+          ...(pendingTokenRef ? { pendingTokenRef } : {}),
           error: {
             code: errorCode,
             message: verification.summaryMessage,
@@ -9256,14 +9378,6 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         },
         422,
       );
-    }
-
-    if (parsed.data.replaceTokenRef) {
-      await revokeDeployToken(db, parsed.data.replaceTokenRef, {
-        orgId,
-        actor: resolved.caller.author.id,
-        deployId: "replace",
-      }).catch(() => {});
     }
 
     const resolvedAccountName = parsed.data.accountName?.trim() || verification.accountName || "Cloudflare Account";
@@ -9281,56 +9395,19 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       c.env,
     );
 
-    const orgProjectRows = await db
-      .prepare("SELECT project_id FROM projects WHERE org_id = ? ORDER BY project_id ASC")
-      .bind(orgId)
-      .all<{ project_id: string }>();
-
-    const projectSet = new Set<string>();
-    if (requestedProject) {
-      projectSet.add(requestedProject);
-    }
-    for (const r of orgProjectRows.results ?? []) {
-      projectSet.add(r.project_id);
-    }
-    if (projectSet.size === 0) {
-      projectSet.add("default-project");
-    }
-
-    const environments = await upsertProjectDeployEnvironments(db, {
-      orgId,
-      projectIds: [...projectSet],
-      accountId: metadata.accountId,
-      accountName: metadata.accountName,
-      tokenRef: metadata.tokenRef,
+    // Story 11.11: this check is the token's last check, as a Re-check's would be (the account card shows it).
+    await markDeployTokenVerificationStatus(db, metadata.tokenRef, "active", metadata.lastVerifiedAt ?? undefined, {
+      ok: true,
+      status: verification.status,
+      isGlobalApiKey: verification.isGlobalApiKey,
+      missingPermissions: [],
     });
-
-    await recordOnboardingFunnelEvent(db, {
+    const environments = await completeTokenConnection(db, {
       orgId,
-      projectId: requestedProject,
-      actorId: resolved.caller.author.id,
-      step: "verification_succeeded",
-      metadata: {
-        tokenRef: metadata.tokenRef,
-        accountId: metadata.accountId,
-        accountName: metadata.accountName,
-        environments: ["preview", "production"],
-      },
-    });
-
-    await recordStudioAuditLog(db, {
-      orgId,
-      projectId: requestedProject,
-      actorType: resolved.caller.author.type,
-      actorId: resolved.caller.author.id,
-      action: "cloudflare_token.verify_and_save",
-      status: "succeeded",
-      details: {
-        tokenRef: metadata.tokenRef,
-        accountId: metadata.accountId,
-        accountName: metadata.accountName,
-        tokenLast4: metadata.tokenLast4,
-      },
+      actor: resolved.caller.author,
+      metadata,
+      requestedProject,
+      replaceTokenRef: parsed.data.replaceTokenRef,
     });
 
     return c.json(
@@ -9379,6 +9456,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const body = (await c.req.json().catch(() => ({}))) as {
       token?: string;
       simulatedStatus?: "active" | "expired" | "revoked" | "disabled";
+      /** Story 11.11: for a pending token whose check passes: the project the sheet was opened on, and the token it replaces. */
+      projectId?: string;
+      replaceTokenRef?: string;
     };
 
     if (existingMeta.status === "revoked" && !body.token) {
@@ -9414,6 +9494,11 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         },
         c.env,
       );
+      // Story 11.11, TEST-ONLY: the fake classifies a token by its spelling, so a token spelled "..._fixed_on_recheck" stands
+      // for one whose permissions the person fixed in Cloudflare after the first check: its Re-check finds them granted.
+      if (studioDeployClientMode(c.env) === "fake" && /fixed_on_recheck/i.test(tokenToVerify)) {
+        tokenToVerify = tokenToVerify.replace(/(missing|no)_(workers|d1|queues|account)/gi, "granted_$2");
+      }
     }
 
     const recheckVerified = await verifyDeployTokenForRoute(c.env, tokenToVerify, existingMeta.accountId);
@@ -9436,6 +9521,19 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       isGlobalApiKey: verification.isGlobalApiKey,
       missingPermissions: [...verification.missingPermissionLabels],
     });
+
+    // Story 11.11: a pending token whose check passed is connected now, as a first save that passed would be.
+    if (existingMeta.pending && verification.ok && verification.accountId === existingMeta.accountId) {
+      await clearDeployTokenPending(db, tokenRef);
+      const environments = await completeTokenConnection(db, {
+        orgId,
+        actor: resolved.caller.author,
+        metadata: existingMeta,
+        requestedProject: body.projectId?.trim() || null,
+        replaceTokenRef: body.replaceTokenRef?.trim() || undefined,
+      });
+      return c.json({ ok: true, token: (await getDeployTokenMetadata(db, tokenRef, orgId)) ?? updatedMeta ?? existingMeta, verification, environments }, 200);
+    }
 
     return c.json(
       {

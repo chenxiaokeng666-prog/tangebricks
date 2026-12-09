@@ -2,11 +2,10 @@ import { DownloadSimpleIcon, LockSimpleIcon } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState } from "react";
 import { StudioApiError, downloadProjectOpenApiSpec, getProjectOpenApiUrl } from "../../api.ts";
 import type { CloudflareTokenMetadataSummary, UpsertSecretInput } from "../../api.ts";
-import { ConnectionsView, openConnectCloudflare } from "../../components/ConnectionsView.tsx";
 import { CONNECTIONS_COPY } from "../../copy/connections.ts";
 import { describeError } from "../../copy/errors.ts";
 import type { DescribedError } from "../../copy/errors.ts";
-import { useDisconnectCloudflare, useRecheckCloudflareToken } from "../../data/cloudflare-account.ts";
+import { OPEN_CONNECT_CLOUDFLARE_EVENT, useDisconnectCloudflare, useRecheckCloudflareToken } from "../../data/cloudflare-account.ts";
 import { useAppConnections, useDeleteConnection, useReauthorizeConnection, useStartOAuth, useTestConnection } from "../../data/connections.ts";
 import { useEnvironments } from "../../data/environments.ts";
 import { activeRoleOf, can, useCan } from "../../data/permissions.ts";
@@ -20,6 +19,7 @@ import { AppConnectionsSection } from "./app-connections.tsx";
 import { bindOptions, oauthApps } from "./bind-options.ts";
 import { CloudflareAccountSection } from "./cloudflare-account.tsx";
 import { ConnectionsConfirm } from "./confirm-dialog.tsx";
+import { ConnectCloudflareSheet } from "./connect-cloudflare-sheet.tsx";
 import { ConnectAppSheet } from "./connect-app-sheet.tsx";
 import type { ConnectStep } from "./connect-app-sheet.tsx";
 import { appName as catalogAppName } from "./secret-face.ts";
@@ -95,12 +95,24 @@ export function ConnectionsPage() {
   const [connectionErrors, setConnectionErrors] = useState<Record<string, { title: string; error: DescribedError }>>({});
   const [connectFailure, setConnectFailure] = useState<{ title: string; error: DescribedError } | null>(null);
   const [checking, setChecking] = useState(false);
+  // Story 11.11: the Connect Cloudflare sheet; `replacing` is the token Replace token replaces.
+  const [cloudflareSheet, setCloudflareSheet] = useState<{ replacing: CloudflareTokenMetadataSummary | null } | null>(null);
+
+  // The shell's "Connect my Cloudflare account" choice opens the sheet here; the role helper is asked first (AD-13).
+  useEffect(() => {
+    const onOpen = () => {
+      if (allowedNow("manage_connections")) setCloudflareSheet({ replacing: null });
+    };
+    window.addEventListener(OPEN_CONNECT_CLOUDFLARE_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_CONNECT_CLOUDFLARE_EVENT, onOpen);
+  }, []);
 
   // A sheet or dialog opened for one project never stays open on another.
   useEffect(() => {
     setSecretSheet(null);
     setConnectStep(null);
     setConfirming(null);
+    setCloudflareSheet(null);
     setSecretErrors({});
     setConnectionErrors({});
   }, [projectId]);
@@ -328,13 +340,13 @@ export function ConnectionsPage() {
         rechecking={recheck.isPending}
         recheckFailure={described(recheck.error)}
         onConnect={() => {
-          if (allowedNow("manage_connections")) openConnectCloudflare();
+          if (allowedNow("manage_connections")) setCloudflareSheet({ replacing: null });
         }}
         onRecheck={(token) => {
           if (allowedNow("manage_connections")) recheck.mutate(token.tokenRef);
         }}
         onReplace={(token) => {
-          if (allowedNow("manage_connections")) openConnectCloudflare(token.tokenRef);
+          if (allowedNow("manage_connections")) setCloudflareSheet({ replacing: token });
         }}
         onDisconnect={(token) => askToConfirm({ kind: "cloudflare", token })}
       />
@@ -458,8 +470,15 @@ export function ConnectionsPage() {
         ) : null}
       </ConnectionsConfirm>
 
-      {/* The legacy Connect Cloudflare wizard, until story 11.11 */}
-      <ConnectionsView />
+      {cloudflareSheet && connectGate.allowed ? (
+        <ConnectCloudflareSheet
+          key={cloudflareSheet.replacing?.tokenRef ?? "connect"}
+          projectId={projectId}
+          orgId={orgId}
+          replacing={cloudflareSheet.replacing}
+          onClose={() => setCloudflareSheet(null)}
+        />
+      ) : null}
     </div>
   );
 }

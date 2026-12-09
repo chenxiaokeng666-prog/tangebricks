@@ -12,8 +12,9 @@ import { cloudflareFace, relativeAge } from "./secret-face.ts";
 
 // Story 11.10 (EXPERIENCE.md Connections): the Cloudflare account the project deploys to, from the environments answer's
 // active token: the account's name and id, the token's last 4 characters and its status. Re-check asks Cloudflare
-// again; Replace token and Connect Cloudflare open the legacy connect wizard (until story 11.11 replaces it); Disconnect
-// asks first. All four ask the role helper for `manage_connections`.
+// again; Replace token and Connect Cloudflare open the Connect Cloudflare sheet (story 11.11); Disconnect asks first. All
+// four ask the role helper for `manage_connections`. Story 11.11: the token's last check shows too (passed, or what it
+// was missing), from the token's stored last check.
 
 interface CloudflareRead {
   token: CloudflareTokenMetadataSummary | null;
@@ -137,6 +138,25 @@ export function CloudflareAccountSection({
               {checked ? <span className="type-caption text-text-secondary tabular-nums">{CONNECTIONS_COPY.checked(checked)}</span> : null}
             </dd>
           </div>
+          {token.lastCheck ? (
+            <div className="col-span-3 flex min-w-0 flex-col gap-1">
+              <dt className="type-caption text-text-muted">{copy.lastCheck}</dt>
+              <dd
+                data-testid="cloudflare-last-check"
+                data-ok={token.lastCheck.ok ? "true" : "false"}
+                className="flex min-w-0 flex-wrap items-center gap-2 type-body"
+              >
+                <Tag status={token.lastCheck.ok ? "ok" : "danger"}>
+                  {token.lastCheck.ok
+                    ? copy.lastCheckPassed
+                    : token.lastCheck.missingPermissions.length > 0
+                      ? copy.lastCheckMissing(token.lastCheck.missingPermissions)
+                      : copy.lastCheckFailed}
+                </Tag>
+                <span className="type-caption text-text-secondary tabular-nums">{relativeAge(token.lastCheck.at, now)}</span>
+              </dd>
+            </div>
+          ) : null}
         </dl>
       ) : null}
       {recheckFailure ? (

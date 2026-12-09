@@ -209,7 +209,7 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   INVALID_OR_EXPIRED_TOKEN: BAD_TOKEN,
   MISSING_REQUIRED_PERMISSIONS: {
     sentence: "That Cloudflare token is missing permissions.",
-    fix: "Add the listed permissions to the token in Cloudflare and paste it again.",
+    fix: "Add the listed permissions to the token in Cloudflare, then check it again.",
   },
   VERIFICATION_FAILED: BAD_TOKEN,
   INVALID_CLOUDFLARE_TOKEN_BODY: { sentence: "The token or account id is empty.", fix: "Paste both." },

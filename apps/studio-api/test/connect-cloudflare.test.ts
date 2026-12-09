@@ -409,4 +409,120 @@ describe("Story 5.2 — Connect Cloudflare API, Per-Permission Verifier, Environ
     });
     expect(viewerRes.status).toBe(403);
   });
+
+  test("story 11.11: keepPending saves a token that only lacks a permission, unlisted and deploying nothing; its Re-check uses the stored token and connects it when it passes", async () => {
+    const PENDING_TOKEN = "cf_missing_d1_fixed_on_recheck_token_1111";
+    const res = await callStudio(`/api/orgs/${orgId}/cloudflare-tokens/verify-and-save`, {
+      token: ownerSessionToken,
+      body: { token: PENDING_TOKEN, projectId: "acme-billing", keepPending: true },
+    });
+    expect(res.status).toBe(422);
+    const refused = (await res.json()) as { ok: boolean; pendingTokenRef?: string; error: { code: string; missingPermissionLabels: string[] } };
+    expect(refused.ok).toBe(false);
+    expect(refused.error.code).toBe("MISSING_REQUIRED_PERMISSIONS");
+    expect(refused.error.missingPermissionLabels).toEqual(["D1: Edit"]);
+    const pendingRef = refused.pendingTokenRef!;
+    expect(pendingRef).toMatch(/.+/);
+    expect(JSON.stringify(refused)).not.toContain(PENDING_TOKEN);
+
+    // sealed, never listed, bound to nothing
+    const row = await studioDb
+      .prepare("SELECT status, pending_at, ciphertext, last_verified_at FROM deploy_tokens WHERE token_ref = ?")
+      .bind(pendingRef)
+      .first<{
+        status: string;
+        pending_at: string | null;
+        ciphertext: string | null;
+        last_verified_at: string | null;
+      }>();
+    expect(row).toMatchObject({ status: "active", last_verified_at: null });
+    expect(row!.pending_at).toMatch(/.+/);
+    expect(row!.ciphertext).not.toContain(PENDING_TOKEN);
+    const listed = (await (await callStudio(`/api/orgs/${orgId}/cloudflare-tokens`, { token: ownerSessionToken })).json()) as {
+      tokens: Array<{ tokenRef: string }>;
+    };
+    expect(listed.tokens.map((t) => t.tokenRef)).not.toContain(pendingRef);
+    const bound = await studioDb.prepare("SELECT COUNT(*) AS n FROM project_environments WHERE token_ref = ?").bind(pendingRef).first<{ n: number }>();
+    expect(Number(bound!.n)).toBe(0);
+
+    // a viewer can't re-check it
+    const viewerRecheck = await callStudio(`/api/orgs/${orgId}/cloudflare-tokens/${pendingRef}/recheck`, { token: viewerSessionToken, body: {} });
+    expect(viewerRecheck.status).toBe(403);
+
+    // the Re-check sends no token: the stored one is checked (the fake reads "fixed_on_recheck" as fixed in Cloudflare)
+    const recheck = await callStudio(`/api/orgs/${orgId}/cloudflare-tokens/${pendingRef}/recheck`, {
+      token: ownerSessionToken,
+      body: { projectId: "acme-billing" },
+    });
+    expect(recheck.status).toBe(200);
+    const passed = (await recheck.json()) as {
+      ok: boolean;
+      token: { tokenRef: string; pending?: boolean; lastVerifiedAt: string | null; lastCheck: { ok: boolean } };
+      environments: Array<{ envName: string; tokenRef?: string; target?: { tokenRef?: string } }>;
+    };
+    expect(passed.ok).toBe(true);
+    expect(passed.token.pending).toBeUndefined();
+    expect(passed.token.lastVerifiedAt).toMatch(/.+/);
+    expect(passed.token.lastCheck.ok).toBe(true);
+    expect(JSON.stringify(passed)).not.toContain(PENDING_TOKEN);
+    const nowBound = await studioDb
+      .prepare("SELECT COUNT(*) AS n FROM project_environments WHERE token_ref = ? AND project_id = 'acme-billing'")
+      .bind(pendingRef)
+      .first<{ n: number }>();
+    expect(Number(nowBound!.n)).toBe(2);
+    const listedAfter = (await (await callStudio(`/api/orgs/${orgId}/cloudflare-tokens`, { token: ownerSessionToken })).json()) as {
+      tokens: Array<{ tokenRef: string }>;
+    };
+    expect(listedAfter.tokens.map((t) => t.tokenRef)).toContain(pendingRef);
+
+    // the sheet's clean-up (?pending=only) keeps a token its Re-check connected
+    const cleanup = await callStudio(`/api/orgs/${orgId}/cloudflare-tokens/${pendingRef}?pending=only`, { token: ownerSessionToken, method: "DELETE" });
+    expect(cleanup.status).toBe(200);
+    expect(((await cleanup.json()) as { kept?: boolean }).kept).toBe(true);
+    const kept = await studioDb.prepare("SELECT status FROM deploy_tokens WHERE token_ref = ?").bind(pendingRef).first<{ status: string }>();
+    expect(kept!.status).toBe("active");
+  });
+
+  test("story 11.11: a pending token whose Re-check still fails stays pending; a new pending save deletes the person's older one; without keepPending nothing is stored", async () => {
+    const first = (await (
+      await callStudio(`/api/orgs/${orgId}/cloudflare-tokens/verify-and-save`, {
+        token: ownerSessionToken,
+        body: { token: "cf_missing_queues_edit_token_2222", keepPending: true },
+      })
+    ).json()) as { pendingTokenRef: string };
+    const still = await callStudio(`/api/orgs/${orgId}/cloudflare-tokens/${first.pendingTokenRef}/recheck`, { token: ownerSessionToken, body: {} });
+    expect(still.status).toBe(200);
+    const failed = (await still.json()) as { ok: boolean; token: { pending?: boolean; lastCheck: { ok: boolean; missingPermissions: string[] } } };
+    expect(failed.ok).toBe(false);
+    expect(failed.token.pending).toBe(true);
+    expect(failed.token.lastCheck).toMatchObject({ ok: false, missingPermissions: ["Queues: Edit"] });
+
+    // a pending token is deleted by the sheet's clean-up; here a new pending save replaces it first
+
+    const second = (await (
+      await callStudio(`/api/orgs/${orgId}/cloudflare-tokens/verify-and-save`, {
+        token: ownerSessionToken,
+        body: { token: "cf_missing_workers_edit_token_3333", keepPending: true },
+      })
+    ).json()) as { pendingTokenRef: string };
+    const statuses = await studioDb
+      .prepare("SELECT token_ref, status, ciphertext FROM deploy_tokens WHERE org_id = ? ORDER BY created_at ASC")
+      .bind(orgId)
+      .all<{ token_ref: string; status: string; ciphertext: string | null }>();
+    expect(statuses.results.map((r) => [r.token_ref, r.status, r.ciphertext === null])).toEqual([
+      [first.pendingTokenRef, "revoked", true],
+      [second.pendingTokenRef, "active", false],
+    ]);
+
+    // the legacy answer (no keepPending): nothing stored
+    const plain = (await (
+      await callStudio(`/api/orgs/${orgId}/cloudflare-tokens/verify-and-save`, {
+        token: ownerSessionToken,
+        body: { token: "cf_missing_d1_edit_token_4444" },
+      })
+    ).json()) as { pendingTokenRef?: string };
+    expect(plain.pendingTokenRef).toBeUndefined();
+    const count = await studioDb.prepare("SELECT COUNT(*) AS n FROM deploy_tokens WHERE org_id = ?").bind(orgId).first<{ n: number }>();
+    expect(Number(count!.n)).toBe(2);
+  });
 });

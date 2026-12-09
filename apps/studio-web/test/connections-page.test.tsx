@@ -617,9 +617,11 @@ describe("the Connections page", () => {
     ]) {
       expect(screen.queryByTestId(id), id).toBeNull();
     }
-    // The open sites refuse too: the wizard's event opens nothing for a viewer.
+    // The open sites refuse too: the Connect Cloudflare sheet's open event opens nothing for a viewer.
     window.dispatchEvent(new CustomEvent("studio:open-cf-wizard"));
-    expect(screen.queryByTestId("connect-cloudflare-modal")).toBeNull();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByTestId("connect-cloudflare-sheet")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Connect Cloudflare" })).toBeNull();
     // Reading stays: the used-by chips and the OpenAPI download.
     expect(screen.getByTestId("secret-used-by-target-sec_stripe_wh-webhook-gateway")).toBeTruthy();
     expect(screen.getByTestId("download-openapi-btn")).toBeTruthy();
