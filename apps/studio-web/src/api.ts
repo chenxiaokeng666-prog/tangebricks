@@ -1176,7 +1176,14 @@ export interface EnvironmentHealthPayload {
   generatedAt: string;
   requestCount: number;
   error5xxCount: number;
-  workflows: { totalRuns: number; succeededRuns: number; failedRuns: number; successRatePercent?: number };
+  workflows: {
+    totalRuns: number;
+    succeededRuns: number;
+    failedRuns: number;
+    successRatePercent?: number;
+    /** Story 11.7: the workflows with the most failed runs in the window. */
+    topFailingWorkflows?: Array<{ workflowId: string; failedCount: number; lastFailedRunId: string | null }>;
+  };
   requestsPerMinute?: number;
   errorRatePercent?: number;
   latencyP50Ms?: number;

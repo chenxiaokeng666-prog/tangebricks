@@ -1,4 +1,5 @@
 import { RocketLaunchIcon } from "@phosphor-icons/react";
+import { useMemo } from "react";
 import type { ReactNode } from "react";
 import { environmentName } from "../../copy/deploys.ts";
 import { describeError } from "../../copy/errors.ts";
@@ -17,17 +18,19 @@ import { ChipGroup, FilterChip } from "../../ui/filter-chip.tsx";
 import { PageHeader } from "../../ui/page-header.tsx";
 import { TabBar } from "../../ui/tabs.tsx";
 import { FailingTab } from "./failing-tab.tsx";
+import type { FailingHealth } from "./failing-tab.tsx";
 import { HealthCards } from "./health-cards.tsx";
 import { analyticsMissing } from "./health-face.ts";
 import { LogsTab } from "./logs-tab.tsx";
+import type { MonitorLinkContext } from "./runs-face.tsx";
 import { RunsTab } from "./runs-tab.tsx";
 
 // Story 11.6 (EXPERIENCE.md Monitor, State Patterns; AD-1, AD-2, AD-7, AD-10, AD-13; epic R6, R18): the Monitor page on
 // the new shell. Six health cards for the environment in the URL (`env`, Preview when omitted) over the window in the URL
 // (`window`, the last 24 hours when omitted), from the environment health API; a partial callout when Cloudflare's
-// analytics are not in the numbers; and the tab bar (`tab`: Runs, Logs, Failing), each tab its own file, which stories
-// 11.7 and 11.8 fill. An environment that runs nothing teaches what Monitor is for and offers its deploy; the sandbox,
-// which keeps no health data, points to Preview.
+// analytics are not in the numbers; and the tab bar (`tab`: Runs, Logs, Failing), each tab its own file (Runs and
+// Failing since story 11.7; Logs is story 11.8's). An environment that runs nothing teaches what Monitor is for and
+// offers its deploy; the sandbox, which keeps no health data, points to Preview.
 
 type ViewState = "loading" | "error" | "ready" | "not-deployed" | "sandbox";
 
@@ -39,6 +42,7 @@ export function MonitorPage() {
   const tab = useStudioStore((s) => s.view.monitorTab);
   const setView = useStudioStore((s) => s.setView);
   const reviewing = useStudioStore((s) => s.activeProposalId ?? s.requestedProposalId);
+  const projectWorkflows = useStudioStore((s) => s.projectState?.workflows);
   // AD-13: the empty state's Deploy; the shell's deploy entry point asks again where it opens.
   const deployGate = useCan("deploy");
 
@@ -51,6 +55,27 @@ export function MonitorPage() {
   const envLabel = environmentName(env);
   // What a link to another page keeps (AD-2): the environment (Preview omitted) and the suggested change under review.
   const carried = { ...(env !== "preview" ? { env } : {}), ...(reviewing ? { proposal: reviewing } : {}) };
+  // Story 11.7: what the Runs and Failing tabs list runs with (the runs API covers Preview and Production).
+  const workflows = useMemo(() => (projectWorkflows ?? []).map((w) => ({ id: w.id, name: w.name })), [projectWorkflows]);
+  const linkContext: MonitorLinkContext | null =
+    projectId && healthEnv
+      ? {
+          project: projectId,
+          env: healthEnv,
+          window: healthWindow,
+          carried: { ...(healthEnv === "production" ? { env: "production" as const } : {}), ...(reviewing ? { proposal: reviewing } : {}) },
+          workflows,
+        }
+      : null;
+  // Failing reads the summary the cards read; an environment that runs nothing has none.
+  // While the environments load, or when they fail, Failing says so rather than "not deployed".
+  const failingHealth: FailingHealth | null = environments.isPending
+    ? { isPending: true, isError: false, isFetching: true, error: null, refetch: () => undefined }
+    : environments.isError
+      ? { isPending: false, isError: true, isFetching: environments.isFetching, error: environments.error, refetch: () => void environments.refetch() }
+      : healthEnv !== null && deployed
+        ? { ...health, refetch: () => void health.refetch(), data: health.data }
+        : null;
   const windowSwitch = (
     <ChipGroup label={MONITOR_COPY.windowLabel}>
       {MONITOR_WINDOWS.map((value) => (
@@ -138,10 +163,14 @@ export function MonitorPage() {
         panel={
           tab === "logs" ? (
             <LogsTab project={projectId ?? ""} carried={carried} />
+          ) : !linkContext ? (
+            <p data-testid={`monitor-tab-panel-${tab}`} className="type-body text-text-secondary">
+              {MONITOR_COPY.runsSandbox}
+            </p>
           ) : tab === "failing" ? (
-            <FailingTab />
+            <FailingTab context={linkContext} health={failingHealth} />
           ) : (
-            <RunsTab project={projectId ?? ""} carried={carried} />
+            <RunsTab context={linkContext} />
           )
         }
       />

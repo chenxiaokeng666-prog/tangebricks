@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { correctSearch, monitorSearchSchema } from "../navigation.ts";
+import { correctMonitorSearch, monitorSearchSchema } from "../navigation.ts";
 import { StudioRoutePage } from "../pages/_shared/studio-route.tsx";
 import { MonitorPage } from "../pages/monitor/index.tsx";
 
@@ -8,7 +8,7 @@ import { MonitorPage } from "../pages/monitor/index.tsx";
 // src/pages/monitor.
 export const Route = createFileRoute("/p/$project/monitor")({
   validateSearch: monitorSearchSchema,
-  beforeLoad: correctSearch(monitorSearchSchema),
+  beforeLoad: correctMonitorSearch,
   component: MonitorRoute,
 });
 
