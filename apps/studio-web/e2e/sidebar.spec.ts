@@ -30,7 +30,7 @@ const ITEMS = [
   "connected-apps",
   "settings",
 ] as const;
-const STAND_INS = ["agents", "settings"];
+const STAND_INS = ["agents"];
 
 // Every sidebar state the gallery shows (src/pages/gallery/shell.tsx).
 const GALLERY_STATES = ["expanded", "collapsed", "count-0", "count-120", "collapsed-120", "connections", "connected-apps"];
@@ -188,7 +188,7 @@ test.describe("Story 7.13: the grouped sidebar", () => {
       connections: { path: new RegExp(`^/p/${PROJECT}/connections$`), current: "sidebar-item-connections" },
       agents: { path: new RegExp(`^/p/${PROJECT}/overview$`), current: "sidebar-item-overview" },
       "connected-apps": { path: new RegExp(`^/o/${org}/connected$`), current: "sidebar-item-connected-apps" },
-      settings: { path: new RegExp(`^/p/${PROJECT}/connections$`), current: "sidebar-item-connections" },
+      settings: { path: new RegExp(`^/p/${PROJECT}/settings$`), current: "sidebar-item-settings" },
     };
     for (const id of ITEMS) {
       // Connected apps is an org page; come back to the project before the next item.
@@ -202,7 +202,8 @@ test.describe("Story 7.13: the grouped sidebar", () => {
       for (const [key, value] of Object.entries(want.search ?? {})) await expect.poll(() => param(page, key), { message: `${id} ${key}` }).toBe(value);
       await expect.poll(() => currentItems(page), { message: id }).toEqual([want.current]);
     }
-    await expect(page.getByTestId("view-connections")).toBeVisible();
+    // Story 11.16: the last item, Settings, is its own page now
+    await expect(page.getByTestId("view-settings")).toBeVisible();
     // Story 11.6: Monitor opens its own page
     await page.getByTestId("sidebar-item-monitor").click();
     await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/monitor`);
@@ -319,9 +320,9 @@ test.describe("Story 7.13: the grouped sidebar", () => {
       expect(focused.ring, focused.id).not.toMatch(/^none|0px$/);
     }
     expect(reached).toEqual(ITEMS.map((id) => `sidebar-item-${id}`));
-    // Enter follows the focused item (Settings, the last)
+    // Enter follows the focused item (Settings, the last; its own page since story 11.16)
     await page.keyboard.press("Enter");
-    await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/connections`);
+    await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/settings`);
     await page.getByTestId("sidebar-item-history").focus();
     await page.keyboard.press("Enter");
     await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/history`);
@@ -347,11 +348,11 @@ test.describe("Story 7.13: the grouped sidebar", () => {
     // the current item goes to its page's root
     await page.getByTestId("sidebar-item-workflows").click();
     await expect.poll(() => `${path(page)}${new URL(page.url()).search}`).toBe(`/p/${PROJECT}/workflows`);
-    // a stand-in keeps its fixed target: Settings is Connections
+    // a stand-in keeps its fixed target: Agents is Overview
     await page.getByTestId("sidebar-item-bricks").click();
     await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/bricks`);
-    await page.getByTestId("sidebar-item-settings").click();
-    await expect.poll(() => `${path(page)}${new URL(page.url()).search}`).toBe(`/p/${PROJECT}/connections`);
+    await page.getByTestId("sidebar-item-agents").click();
+    await expect.poll(() => `${path(page)}${new URL(page.url()).search}`).toBe(`/p/${PROJECT}/overview`);
   });
 
   test("at 1024px no page or tab scrolls sideways, with a change under review and an approval request", async ({ page }) => {

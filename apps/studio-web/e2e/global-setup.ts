@@ -414,8 +414,8 @@ async function seedRealStudioBackend(env: StudioApiEnv): Promise<void> {
   const orgBody = (await createOrgRes.json()) as { org: { id: string } };
   const acmeOrgId = orgBody.org.id;
 
-  // 3. Add Viewer User to Acme Org with role 'viewer'
-  await apiCall(`/api/orgs/${encodeURIComponent(acmeOrgId)}/members`, {
+  // 3. Add Viewer User to Acme Org with role 'viewer': story 11.16, Alice invites them and they accept.
+  const inviteRes = await apiCall(`/api/orgs/${encodeURIComponent(acmeOrgId)}/members`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -426,6 +426,17 @@ async function seedRealStudioBackend(env: StudioApiEnv): Promise<void> {
       role: "viewer",
     }),
   });
+  const viewerInviteId = ((await inviteRes.json()) as { invite: { id: string } }).invite.id;
+  const viewerSignIn = await apiCall("/api/auth/sign-in/email", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: "viewer@example.com", password: "viewerpass123" }),
+  });
+  const acceptRes = await apiCall(`/api/me/invites/${encodeURIComponent(viewerInviteId)}/accept`, {
+    method: "POST",
+    headers: { cookie: extractSessionCookie(viewerSignIn) },
+  });
+  if (acceptRes.status !== 200) throw new Error(`e2e setup: the viewer's invite was not accepted (${acceptRes.status})`);
 
   // 4. Seed scoped MCP token for Acme Org ("Claude Desktop")
   const aliceUserRow = await env.STUDIO_DB.prepare(`SELECT id FROM "user" WHERE email = ?`).bind("alice@example.com").first<{ id: string }>();

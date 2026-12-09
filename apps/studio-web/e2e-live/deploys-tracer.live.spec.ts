@@ -162,11 +162,18 @@ test("the deploys page on the deployed Studio: Production by URL, cards with rev
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ email, role: "viewer" }),
       });
-      return res.status;
+      // Story 11.16: a non-member is invited (202) and joins by accepting.
+      const body = (await res.json()) as { invite?: { id: string } };
+      return { status: res.status, inviteId: body.invite?.id ?? "" };
     },
     { email: viewerEmail, orgId: org },
   );
-  expect(added).toBeLessThan(300);
+  expect(added.status).toBe(202);
+  const accepted = await viewer.evaluate(
+    async (inviteId) => (await fetch(`/api/me/invites/${encodeURIComponent(inviteId)}/accept`, { method: "POST" })).status,
+    added.inviteId,
+  );
+  expect(accepted).toBe(200);
   await viewer.goto(`/p/${project}/deploys?env=production`);
   await expect(viewer.getByTestId("view-deploys")).toHaveAttribute("data-state", "ready", { timeout: 30_000 });
   const lock = viewer.getByTestId("deploys-read-only");

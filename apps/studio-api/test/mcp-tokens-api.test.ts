@@ -53,6 +53,14 @@ async function signUp(label: string): Promise<{ token: string; userId: string; e
   return { token: res.body.token as string, userId: (res.body.user as { id: string }).id, email };
 }
 
+/** Story 11.16: an owner invites someone by email and they accept, which is how a person joins an org. */
+async function join(person: { token: string; email: string }, orgId: string, owner: { token: string }, role: string): Promise<void> {
+  const invited = await call(`/api/orgs/${orgId}/members`, { token: owner.token, body: { email: person.email, role } });
+  expect(invited.status, invited.text).toBe(202);
+  const accepted = await call(`/api/me/invites/${invited.body.invite.id as string}/accept`, { method: "POST", token: person.token });
+  expect(accepted.status, accepted.text).toBe(200);
+}
+
 async function orgWithProjects(owner: { token: string }, projects: string[]): Promise<string> {
   const org = await call("/api/orgs", { token: owner.token, body: { name: "Agents Org", slug: `agents-${counter}-${crypto.randomUUID().slice(0, 6)}` } });
   expect(org.status).toBe(201);
@@ -228,7 +236,7 @@ describe("Story 11.12: Agents API", () => {
     // A builder of the org gets the role refusal; a viewer too.
     for (const role of ["builder", "viewer"] as const) {
       const member = await signUp(role);
-      expect((await call(`/api/orgs/${w.orgA}/members`, { token: w.ownerA.token, body: { email: member.email, role } })).status).toBe(201);
+      await join(member, w.orgA, w.ownerA, role);
       const list = await call(`/api/orgs/${w.orgA}/mcp-tokens`, { token: member.token });
       expect(list.status).toBe(403);
       expect(list.body.error.code).toBe("FORBIDDEN_ROLE");
@@ -239,7 +247,7 @@ describe("Story 11.12: Agents API", () => {
 
     // An admin may.
     const admin = await signUp("admin");
-    expect((await call(`/api/orgs/${w.orgA}/members`, { token: w.ownerA.token, body: { email: admin.email, role: "admin" } })).status).toBe(201);
+    await join(admin, w.orgA, w.ownerA, "admin");
     expect((await call(`/api/orgs/${w.orgA}/mcp-tokens`, { token: admin.token })).status).toBe(200);
     expect(
       (await call(`/api/orgs/${w.orgA}/mcp-tokens/${target.id}`, { method: "PATCH", token: admin.token, body: { scopes: ["read", "edit", "deploy"] } })).status,
@@ -311,7 +319,7 @@ describe("Story 11.12: Agents API", () => {
     const w = await world();
     const agent = await issue(w.ownerA, w.orgA, w.p1, ["read"]);
     const builder = await signUp("builder");
-    expect((await call(`/api/orgs/${w.orgA}/members`, { token: w.ownerA.token, body: { email: builder.email, role: "builder" } })).status).toBe(201);
+    await join(builder, w.orgA, w.ownerA, "builder");
 
     expect((await call(`/api/orgs/${w.orgA}/mcp-tokens`, { token: agent.token })).status).toBe(403);
     expect((await call(`/api/orgs/${w.orgA}/mcp-tokens`, { token: builder.token })).status).toBe(403);

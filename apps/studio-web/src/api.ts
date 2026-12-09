@@ -12,6 +12,7 @@ import type {
   SemanticDiffPayload,
   StudioConnectionRequest,
   StudioOrg,
+  StudioOrgRole,
   StudioProjectSummary,
   StudioSecretKind,
   StudioSecretMetadata,
@@ -3413,4 +3414,100 @@ export function applyTemplate(project: string, blueprint: BlueprintState, templa
     }
     return data;
   });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Story 11.16: the org's members and invites (the 11.15 members API, with invites), and the signed-in person's own
+// invites. Adding someone who is not a member is an invite they accept in Studio.
+
+interface OrgMember {
+  userId: string;
+  name: string | null;
+  /** Only owners and admins get emails. */
+  email?: string | null;
+  role: StudioOrgRole;
+  joinedAt: string;
+}
+
+interface OrgInvite {
+  id: string;
+  /** The email the admin typed. */
+  email: string;
+  role: StudioOrgRole;
+  invitedBy: { userId: string; name: string | null };
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface OrgMembersPayload {
+  members: OrgMember[];
+  /** Open invites; only owners and admins get them. */
+  invites?: OrgInvite[];
+}
+
+/** `GET /api/orgs/:orgId/members`: any member. */
+export async function fetchOrgMembers(orgId: string): Promise<OrgMembersPayload> {
+  const res = await studioFetch(`${orgPath(orgId)}/members`, { credentials: "include" });
+  const data = await readJsonOrThrow<OrgMembersPayload>(res, "Failed to load members");
+  return { members: data.members ?? [], ...(data.invites ? { invites: data.invites } : {}) };
+}
+
+/**
+ * `POST /api/orgs/:orgId/members` by email: an existing member's role changes (201); anyone else gets an invite (202),
+ * the same answer whether or not the email has an account.
+ */
+export async function inviteOrgMember(orgId: string, email: string, role: StudioOrgRole): Promise<{ kind: "invited" | "member" }> {
+  const res = await studioFetch(`${orgPath(orgId)}/members`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, role }),
+  });
+  await readJsonOrThrow<unknown>(res, "Failed to add the member");
+  return { kind: res.status === 202 ? "invited" : "member" };
+}
+
+/** `PATCH /api/orgs/:orgId/members/:userId`. */
+export async function changeOrgMemberRole(orgId: string, userId: string, role: StudioOrgRole): Promise<void> {
+  const res = await studioFetch(`${orgPath(orgId)}/members/${encodeURIComponent(userId)}`, {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ role }),
+  });
+  await readJsonOrThrow<unknown>(res, "Failed to change the role");
+}
+
+/** `DELETE /api/orgs/:orgId/members/:userId`. */
+export async function removeOrgMember(orgId: string, userId: string): Promise<void> {
+  const res = await studioFetch(`${orgPath(orgId)}/members/${encodeURIComponent(userId)}`, { method: "DELETE", credentials: "include" });
+  await readJsonOrThrow<unknown>(res, "Failed to remove the member");
+}
+
+/** `DELETE /api/orgs/:orgId/invites/:inviteId`. */
+export async function cancelOrgInvite(orgId: string, inviteId: string): Promise<void> {
+  const res = await studioFetch(`${orgPath(orgId)}/invites/${encodeURIComponent(inviteId)}`, { method: "DELETE", credentials: "include" });
+  await readJsonOrThrow<unknown>(res, "Failed to cancel the invite");
+}
+
+export interface MyInvite {
+  id: string;
+  orgId: string;
+  orgName: string;
+  role: StudioOrgRole;
+  invitedByName: string | null;
+  createdAt: string;
+  expiresAt: string;
+}
+
+/** `GET /api/me/invites`: the signed-in person's open invites. */
+export async function fetchMyInvites(): Promise<MyInvite[]> {
+  const res = await studioFetch("/api/me/invites", { credentials: "include" });
+  return (await readJsonOrThrow<{ invites: MyInvite[] }>(res, "Failed to load invites")).invites ?? [];
+}
+
+/** `POST /api/me/invites/:inviteId/accept` or `/decline`. */
+export async function answerMyInvite(inviteId: string, answer: "accept" | "decline"): Promise<void> {
+  const res = await studioFetch(`/api/me/invites/${encodeURIComponent(inviteId)}/${answer}`, { method: "POST", credentials: "include" });
+  await readJsonOrThrow<unknown>(res, answer === "accept" ? "Failed to accept the invite" : "Failed to decline the invite");
 }

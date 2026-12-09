@@ -20,13 +20,12 @@ import type { StudioNavTab } from "../types.ts";
 
 // Story 7.13 (EXPERIENCE.md Shell, component-specs 6): the sidebar's items, its groups, and where each item links.
 //
-// Every item of EXPERIENCE.md's Shell table is here, in its group. Ten have a page today (story 7.8's routes, the
-// Inbox since story 8.1, Deploys since story 11.1, Monitor since story 11.6) and link to it. The other two have no page
-// until a later story, so each one links to the nearest existing view (epic decision 2026-12-04) and is a stand-in: it
-// is never shown as the current item, even on the page it links to.
+// Every item of EXPERIENCE.md's Shell table is here, in its group. Eleven have a page today (story 7.8's routes, the
+// Inbox since story 8.1, Deploys since story 11.1, Monitor since story 11.6, Settings since story 11.16) and link to
+// it. The other one has no page until a later story, so it links to the nearest existing view (epic decision
+// 2026-12-04) and is a stand-in: it is never shown as the current item, even on the page it links to.
 //
 //   Agents         -> Overview, which holds the connect-an-agent snippet (epic 11)
-//   Settings       -> Connections (epic 11)
 //
 // When a later epic gives one of these its page, set its `page` and its target here, and it becomes a real item.
 
@@ -64,7 +63,7 @@ export const SIDEBAR_ITEMS: readonly SidebarItem[] = [
   { id: "connections", label: "Connections", icon: PlugsIcon, group: "ship", page: "connections" },
   { id: "agents", label: "Agents", icon: RobotIcon, group: "ship", page: null },
   { id: "connected-apps", label: "Connected apps", icon: AppWindowIcon, group: "ship", page: "connected" },
-  { id: "settings", label: "Settings", icon: GearSixIcon, group: "pinned", page: null },
+  { id: "settings", label: "Settings", icon: GearSixIcon, group: "pinned", page: "settings" },
 ];
 
 /** Only the item whose own page is shown is current; a stand-in never is. */
@@ -110,6 +109,7 @@ export type SidebarTarget =
   | { to: "/p/$project/connections"; params: { project: string }; search: PageSearch }
   | { to: "/p/$project/deploys"; params: { project: string }; search: PageSearch }
   | { to: "/p/$project/monitor"; params: { project: string }; search: PageSearch }
+  | { to: "/p/$project/settings"; params: { project: string }; search: PageSearch }
   | { to: "/o/$org/connected"; params: { org: string }; search: PageSearch };
 
 /** The search an item always carries: the environment and the suggested change under review (not remembered). */
@@ -157,8 +157,9 @@ export function sidebarTarget(id: SidebarItemId, ctx: SidebarContext, remembered
     case "deploys":
       return { to: "/p/$project/deploys", params, search: carried };
     case "connections":
-    case "settings":
       return { to: "/p/$project/connections", params, search: carried };
+    case "settings":
+      return { to: "/p/$project/settings", params, search: carried };
     case "connected-apps":
       return { to: "/o/$org/connected", params: { org: ctx.org }, search: carried };
   }

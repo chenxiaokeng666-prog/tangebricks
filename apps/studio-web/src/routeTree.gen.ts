@@ -25,6 +25,7 @@ import { Route as PProjectHistoryRouteImport } from "./routes/p.$project.history
 import { Route as PProjectInboxRouteImport } from "./routes/p.$project.inbox";
 import { Route as PProjectMonitorRouteImport } from "./routes/p.$project.monitor";
 import { Route as PProjectOverviewRouteImport } from "./routes/p.$project.overview";
+import { Route as PProjectSettingsRouteImport } from "./routes/p.$project.settings";
 import { Route as PProjectWorkflowsRouteImport } from "./routes/p.$project.workflows";
 import { Route as PProjectBricksBrickIdRouteImport } from "./routes/p.$project.bricks.$brickId";
 import { Route as PProjectDataTableRouteImport } from "./routes/p.$project.data.$table";
@@ -112,6 +113,11 @@ const PProjectOverviewRoute = PProjectOverviewRouteImport.update({
   path: "/overview",
   getParentRoute: () => PProjectRoute,
 } as any);
+const PProjectSettingsRoute = PProjectSettingsRouteImport.update({
+  id: "/settings",
+  path: "/settings",
+  getParentRoute: () => PProjectRoute,
+} as any);
 const PProjectWorkflowsRoute = PProjectWorkflowsRouteImport.update({
   id: "/workflows",
   path: "/workflows",
@@ -160,6 +166,7 @@ export interface FileRoutesByFullPath {
   "/p/$project/inbox": typeof PProjectInboxRouteWithChildren;
   "/p/$project/monitor": typeof PProjectMonitorRoute;
   "/p/$project/overview": typeof PProjectOverviewRoute;
+  "/p/$project/settings": typeof PProjectSettingsRoute;
   "/p/$project/workflows": typeof PProjectWorkflowsRouteWithChildren;
   "/p/$project/": typeof PProjectIndexRoute;
   "/p/$project/bricks/$brickId": typeof PProjectBricksBrickIdRoute;
@@ -183,6 +190,7 @@ export interface FileRoutesByTo {
   "/p/$project/inbox": typeof PProjectInboxRouteWithChildren;
   "/p/$project/monitor": typeof PProjectMonitorRoute;
   "/p/$project/overview": typeof PProjectOverviewRoute;
+  "/p/$project/settings": typeof PProjectSettingsRoute;
   "/p/$project/workflows": typeof PProjectWorkflowsRouteWithChildren;
   "/p/$project": typeof PProjectIndexRoute;
   "/p/$project/bricks/$brickId": typeof PProjectBricksBrickIdRoute;
@@ -208,6 +216,7 @@ export interface FileRoutesById {
   "/p/$project/inbox": typeof PProjectInboxRouteWithChildren;
   "/p/$project/monitor": typeof PProjectMonitorRoute;
   "/p/$project/overview": typeof PProjectOverviewRoute;
+  "/p/$project/settings": typeof PProjectSettingsRoute;
   "/p/$project/workflows": typeof PProjectWorkflowsRouteWithChildren;
   "/p/$project/": typeof PProjectIndexRoute;
   "/p/$project/bricks/$brickId": typeof PProjectBricksBrickIdRoute;
@@ -234,6 +243,7 @@ export interface FileRouteTypes {
     | "/p/$project/inbox"
     | "/p/$project/monitor"
     | "/p/$project/overview"
+    | "/p/$project/settings"
     | "/p/$project/workflows"
     | "/p/$project/"
     | "/p/$project/bricks/$brickId"
@@ -257,6 +267,7 @@ export interface FileRouteTypes {
     | "/p/$project/inbox"
     | "/p/$project/monitor"
     | "/p/$project/overview"
+    | "/p/$project/settings"
     | "/p/$project/workflows"
     | "/p/$project"
     | "/p/$project/bricks/$brickId"
@@ -281,6 +292,7 @@ export interface FileRouteTypes {
     | "/p/$project/inbox"
     | "/p/$project/monitor"
     | "/p/$project/overview"
+    | "/p/$project/settings"
     | "/p/$project/workflows"
     | "/p/$project/"
     | "/p/$project/bricks/$brickId"
@@ -413,6 +425,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof PProjectOverviewRouteImport;
       parentRoute: typeof PProjectRoute;
     };
+    "/p/$project/settings": {
+      id: "/p/$project/settings";
+      path: "/settings";
+      fullPath: "/p/$project/settings";
+      preLoaderRoute: typeof PProjectSettingsRouteImport;
+      parentRoute: typeof PProjectRoute;
+    };
     "/p/$project/workflows": {
       id: "/p/$project/workflows";
       path: "/workflows";
@@ -536,6 +555,7 @@ interface PProjectRouteChildren {
   PProjectInboxRoute: typeof PProjectInboxRouteWithChildren;
   PProjectMonitorRoute: typeof PProjectMonitorRoute;
   PProjectOverviewRoute: typeof PProjectOverviewRoute;
+  PProjectSettingsRoute: typeof PProjectSettingsRoute;
   PProjectWorkflowsRoute: typeof PProjectWorkflowsRouteWithChildren;
   PProjectIndexRoute: typeof PProjectIndexRoute;
 }
@@ -549,6 +569,7 @@ const PProjectRouteChildren: PProjectRouteChildren = {
   PProjectInboxRoute: PProjectInboxRouteWithChildren,
   PProjectMonitorRoute: PProjectMonitorRoute,
   PProjectOverviewRoute: PProjectOverviewRoute,
+  PProjectSettingsRoute: PProjectSettingsRoute,
   PProjectWorkflowsRoute: PProjectWorkflowsRouteWithChildren,
   PProjectIndexRoute: PProjectIndexRoute,
 };

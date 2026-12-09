@@ -1076,6 +1076,16 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
         console.error("deploy_tokens.last_check_json column not added:", error instanceof Error ? error.message : error);
       }
     });
+  // Story 11.16: in-app invites to an organization (migration 0013 is a no-op; the table is made here). An invite is
+  // pending until the invited person accepts or declines it, an owner or admin cancels it, or it expires. At most one
+  // pending invite per org and email.
+  await db.batch([
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS studio_org_invites (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, email TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'builder', 'viewer')), invited_by TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined', 'cancelled')), created_at TEXT NOT NULL, expires_at TEXT NOT NULL, responded_at TEXT, responded_by TEXT)",
+    ),
+    db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS studio_org_invites_pending_idx ON studio_org_invites(org_id, email) WHERE status = 'pending'"),
+    db.prepare("CREATE INDEX IF NOT EXISTS studio_org_invites_email_idx ON studio_org_invites(email, status)"),
+  ]);
   // Story 0.21: the shared rate limiter's counters for the custom login and signup (hashed keys only, no workspace).
   // A failure is logged, not thrown: the limiter then fails closed with 503 RATE_LIMIT_UNAVAILABLE on auth routes.
   await applyMigration(db, PX_RATE_LIMITS_DDL).catch((error: unknown) => {

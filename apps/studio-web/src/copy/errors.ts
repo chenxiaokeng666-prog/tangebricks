@@ -62,6 +62,10 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   INVALID_ROLE: { sentence: "That role doesn't exist.", fix: "Choose owner, admin, builder or viewer." },
   ORG_LAST_OWNER: { sentence: "An organization needs at least one owner.", fix: "Make another member an owner first." },
   MEMBER_CHANGED: { sentence: "Someone changed this member at the same time.", fix: "Reload the members list and try again." },
+  INVITE_NOT_FOUND: { sentence: "That invite isn't open any more.", fix: "Ask the person who invited you for a new invite." },
+  INVITE_CLOSED: { sentence: "That invite was already answered.", fix: "Reload, and check your organizations in the account menu." },
+  INVITE_EXPIRED: { sentence: "That invite expired.", fix: "Ask the person who invited you for a new invite." },
+  INVITE_WITHDRAWN: { sentence: "The person who invited you can't add members with that role any more.", fix: "Ask an owner or admin for a new invite." },
 
   // Agent (MCP) tokens
   INVALID_MCP_TOKEN: AGENT_TOKEN,

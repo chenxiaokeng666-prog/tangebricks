@@ -1,0 +1,6 @@
+-- Story 11.16: studio_org_invites (in-app invites to an organization, which the invited person accepts or declines).
+--
+-- This migration is intentionally a no-op, as 0011 and 0012 are. The table and its indexes are created by Studio's
+-- runtime schema step (ensureStudioD1Schema in apps/studio-api/src/blueprint-do.ts) with CREATE ... IF NOT EXISTS, so a
+-- database the Worker reached first and one that `wrangler d1 migrations apply` reaches first end up the same. The file
+-- keeps the number so the sequence stays intact.

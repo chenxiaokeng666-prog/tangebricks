@@ -6,6 +6,11 @@ import type { ReactNode } from "react";
 import { createOrgProject, deployProjectToSandbox, describeUpgradeIndicator, fetchEnvironmentUpgrades, promoteSandboxToByoc } from "../api.ts";
 import type { EnvironmentUpgradesPayload, ProjectDeployEnvironmentRecord, StudioSandboxSummaryPayload } from "../api.ts";
 import { AccountMenu } from "../shell/account-menu.tsx";
+import type { AccountMenuProps } from "../shell/account-menu.tsx";
+import { InviteDialog } from "../shell/invite-dialog.tsx";
+import { INVITE_COPY } from "../copy/settings.ts";
+import { describeError } from "../copy/errors.ts";
+import { useAnswerInvite, useMyInvites } from "../data/members.ts";
 import { EnvironmentChip } from "../shell/environment-chip.tsx";
 import { LegacyPageToolbar } from "../shell/legacy-page-toolbar.tsx";
 import { OfflineBanner } from "../shell/offline-banner.tsx";
@@ -47,10 +52,23 @@ import { BricksPage } from "../pages/bricks/index.tsx";
 import { DataPage } from "../pages/data/index.tsx";
 import { DeploysPage } from "../pages/deploys/index.tsx";
 import { MonitorPage } from "../pages/monitor/index.tsx";
+import { SettingsPage } from "../pages/settings/index.tsx";
 import { WorkflowsPage } from "../pages/workflows/index.tsx";
 
 /** The pages the sidebar remembers a place on. */
-const SIDEBAR_PAGES: StudioNavTab[] = ["overview", "bricks", "data", "workflows", "inbox", "history", "deploys", "monitor", "connections", "connected"];
+const SIDEBAR_PAGES: StudioNavTab[] = [
+  "overview",
+  "bricks",
+  "data",
+  "workflows",
+  "inbox",
+  "history",
+  "deploys",
+  "monitor",
+  "connections",
+  "settings",
+  "connected",
+];
 
 /** How many readiness needs the environment chip lists in plain words; the issues list holds the rest. */
 const ENV_CHIP_NEEDS = 3;
@@ -78,12 +96,56 @@ export function StudioPageView({ nav }: { nav: StudioNavTab }) {
     case "workflows":
     case "deploys":
     case "monitor":
+    case "settings":
       // Story 8.1: the Inbox is a new page (src/pages/inbox), which its route renders itself; so is History (story 8.7,
       // src/pages/history), Overview (story 8.8, src/pages/overview), Workflows (story 9.1, src/pages/workflows),
       // Bricks (story 10.1, src/pages/bricks), Data (story 10.7, src/pages/data), Deploys (story 11.1, src/pages/deploys)
-      // and Monitor (story 11.6, src/pages/monitor).
+      // Monitor (story 11.6, src/pages/monitor) and Settings (story 11.16, src/pages/settings).
       return null;
   }
+}
+
+/**
+ * Story 11.16: the account menu of someone signed in, with their open invites; one opens in a dialog to accept or
+ * decline. Rendered only with a user, so signing out leaves no invites query behind.
+ */
+function SignedInAccountMenu(props: Omit<AccountMenuProps, "invites" | "onOpenInvite">) {
+  const myInvites = useMyInvites(true);
+  const answerInvite = useAnswerInvite();
+  const [openInviteId, setOpenInviteId] = useState<string | null>(null);
+  const openInvite = myInvites.data?.find((invite) => invite.id === openInviteId) ?? null;
+  const answer = (choice: "accept" | "decline") => {
+    if (!openInvite) return;
+    answerInvite.mutate(
+      { inviteId: openInvite.id, orgId: openInvite.orgId, answer: choice },
+      {
+        onSuccess: (joinOrg) => {
+          setOpenInviteId(null);
+          void toast(choice === "accept" ? INVITE_COPY.joined(openInvite.orgName) : INVITE_COPY.declined(openInvite.orgName));
+          joinOrg?.();
+        },
+        onError: (error) => {
+          setOpenInviteId(null);
+          void toast(describeError(error).text, { tone: "error" });
+        },
+      },
+    );
+  };
+  return (
+    <>
+      <AccountMenu {...props} invites={myInvites.data ?? []} onOpenInvite={setOpenInviteId} />
+      {openInvite ? (
+        <InviteDialog
+          orgName={openInvite.orgName}
+          role={openInvite.role}
+          invitedByName={openInvite.invitedByName}
+          answering={answerInvite.isPending ? (answerInvite.variables?.answer ?? null) : null}
+          onAnswer={answer}
+          onClose={() => setOpenInviteId(null)}
+        />
+      ) : null}
+    </>
+  );
 }
 
 export function StudioShell({ children }: StudioShellProps = {}) {
@@ -495,14 +557,28 @@ export function StudioShell({ children }: StudioShellProps = {}) {
         onDeploy={handleDeploy}
         deployDisabledReason={deployGate.reason ?? (!projectState ? "The project is still loading" : undefined)}
         account={
-          <AccountMenu
-            userName={user?.name || user?.email || "you"}
-            email={user?.email ?? ""}
-            orgs={orgs.map((org) => ({ id: org.id, name: org.name, role: formatRoleLabel(org.role) }))}
-            activeOrgId={activeOrg?.id ?? null}
-            onSwitchOrg={selectOrg}
-            onSignOut={handleSignOut}
-          />
+          // Invites are server state: without a query client (some shell tests) the menu has none.
+          user && queryClient ? (
+            <SignedInAccountMenu
+              userName={user.name || user.email || "you"}
+              email={user.email ?? ""}
+              orgs={orgs.map((org) => ({ id: org.id, name: org.name, role: formatRoleLabel(org.role) }))}
+              activeOrgId={activeOrg?.id ?? null}
+              onSwitchOrg={selectOrg}
+              onSignOut={handleSignOut}
+              onOpenMembers={() => setActiveNav("settings")}
+            />
+          ) : (
+            <AccountMenu
+              userName={user?.name || user?.email || "you"}
+              email={user?.email ?? ""}
+              orgs={orgs.map((org) => ({ id: org.id, name: org.name, role: formatRoleLabel(org.role) }))}
+              activeOrgId={activeOrg?.id ?? null}
+              onSwitchOrg={selectOrg}
+              onSignOut={handleSignOut}
+              onOpenMembers={() => setActiveNav("settings")}
+            />
+          )
         }
       />
       {/* Story 7.9: under the top bar, the offline banner while Studio cannot reach its server */}
@@ -730,6 +806,9 @@ export function StudioShell({ children }: StudioShellProps = {}) {
                 ) : activeNav === "monitor" ? (
                   // Story 11.6: the Monitor page (src/pages/monitor), on the store's environment, window and tab.
                   <MonitorPage />
+                ) : activeNav === "settings" ? (
+                  // Story 11.16: the Settings page (src/pages/settings), on the store's section.
+                  <SettingsPage />
                 ) : activeNav === "connections" ? (
                   <ConnectionsView />
                 ) : activeNav === "connected" ? (
@@ -742,7 +821,9 @@ export function StudioShell({ children }: StudioShellProps = {}) {
 
             {/* Collapsible Right Dock. The Workflows page (story 9.3) and the Bricks page (story 10.4) have their own
                 inspectors, so the dock stays off there; elsewhere it holds conflicts, workflows and revisions. */}
-            {activeNav === "workflows" || activeNav === "bricks" || activeNav === "deploys" || activeNav === "monitor" ? null : <RightDock />}
+            {activeNav === "workflows" || activeNav === "bricks" || activeNav === "deploys" || activeNav === "monitor" || activeNav === "settings" ? null : (
+              <RightDock />
+            )}
           </div>
         </div>
       </div>

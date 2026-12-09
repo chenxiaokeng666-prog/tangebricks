@@ -123,11 +123,18 @@ test("the bricks page on the deployed Studio: tab and category by URL, state wor
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ email, role: "viewer" }),
       });
-      return res.status;
+      // Story 11.16: a non-member is invited (202) and joins by accepting.
+      const body = (await res.json()) as { invite?: { id: string } };
+      return { status: res.status, inviteId: body.invite?.id ?? "" };
     },
     { email: viewerEmail },
   );
-  expect(added).toBeLessThan(300);
+  expect(added.status).toBe(202);
+  const accepted = await viewer.evaluate(
+    async (inviteId) => (await fetch(`/api/me/invites/${encodeURIComponent(inviteId)}/accept`, { method: "POST" })).status,
+    added.inviteId,
+  );
+  expect(accepted).toBe(200);
   await viewer.goto(`/p/${project}/bricks?tab=catalog&category=billing`);
   await expect(viewer.getByTestId("view-bricks")).toHaveAttribute("data-tab", "catalog", { timeout: 30_000 });
   const lock = viewer.getByTestId("bricks-read-only");

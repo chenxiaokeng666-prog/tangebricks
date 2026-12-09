@@ -25,6 +25,7 @@ const PAGE_ROUTES: Record<string, { page: StudioNavTab; scope: "project" | "org"
   "/p/$project/connections": { page: "connections", scope: "project" },
   "/p/$project/deploys": { page: "deploys", scope: "project" },
   "/p/$project/monitor": { page: "monitor", scope: "project" },
+  "/p/$project/settings": { page: "settings", scope: "project" },
   "/o/$org/connected": { page: "connected", scope: "org" },
 };
 

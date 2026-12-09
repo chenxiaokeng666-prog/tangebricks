@@ -65,6 +65,14 @@ type MonitorWindow = (typeof MONITOR_WINDOWS)[number];
 export const MONITOR_TABS = ["runs", "logs", "failing"] as const;
 export type MonitorTab = (typeof MONITOR_TABS)[number];
 
+/**
+ * Story 11.16: the Settings page's sections (`section`). Members is the first one built (and the default); Project,
+ * Retention and Danger zone arrive with stories 11.17 and 11.18, and until then their links open Members.
+ */
+const SETTINGS_SECTIONS = ["project", "members", "retention", "danger"] as const;
+const BUILT_SETTINGS_SECTIONS = ["members"] as const;
+type SettingsSection = (typeof BUILT_SETTINGS_SECTIONS)[number];
+
 /** How the current page is viewed: the search params of the routes, mirrored in the store. */
 export interface StudioView {
   /**
@@ -126,6 +134,8 @@ export interface StudioView {
   /** Monitor page (story 11.6): the health cards' window (`window=7d`, 24 hours when omitted) and the tab (`tab`). */
   monitorWindow: MonitorWindow;
   monitorTab: MonitorTab;
+  /** Settings page (story 11.16): the section shown (`section`, Members when omitted). */
+  settingsSection: SettingsSection;
 }
 
 export const DEFAULT_VIEW: StudioView = {
@@ -156,6 +166,7 @@ export const DEFAULT_VIEW: StudioView = {
   brickPanel: "settings",
   monitorWindow: "24h",
   monitorTab: "runs",
+  settingsSection: "members",
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -200,6 +211,12 @@ export const monitorSearchSchema = z.object({
   ...commonSearch,
   window: choice(MONITOR_WINDOWS, "24h"),
   tab: choice(MONITOR_TABS, "runs"),
+});
+
+/** Story 11.16 (AD-2): the Settings page's view: the environment (the common `env`) and the section (`section`). */
+export const settingsSearchSchema = z.object({
+  ...commonSearch,
+  section: choice(SETTINGS_SECTIONS, "members"),
 });
 
 /** Story 8.8: the Overview has no view of its own to keep (the backend health panel left it for Monitor). */
@@ -301,10 +318,18 @@ type InboxSearch = z.output<typeof inboxSearchSchema>;
 export type HistorySearch = z.output<typeof historySearchSchema>;
 type BricksSearch = z.output<typeof bricksSearchSchema>;
 type MonitorSearch = z.output<typeof monitorSearchSchema>;
+type SettingsSearch = z.output<typeof settingsSearchSchema>;
 /** Every page's search, as one bag of optional strings. */
 export type StudioSearch = Partial<
   Record<
-    keyof OverviewSearch | keyof DataSearch | keyof WorkflowsSearch | keyof InboxSearch | keyof HistorySearch | keyof BricksSearch | keyof MonitorSearch,
+    | keyof OverviewSearch
+    | keyof DataSearch
+    | keyof WorkflowsSearch
+    | keyof InboxSearch
+    | keyof HistorySearch
+    | keyof BricksSearch
+    | keyof MonitorSearch
+    | keyof SettingsSearch,
     string
   >
 >;
@@ -555,6 +580,8 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
       view.bricksTab !== "imported" && search.category && (BRICK_CATEGORY_IDS as readonly string[]).includes(search.category) ? search.category : "";
     view.bricksExperimental = view.bricksTab === "catalog" && search.experimental === "1";
     view.brickPanel = search.panel === "about" || search.panel === "upgrades" ? search.panel : "settings";
+  } else if (nav === "settings") {
+    view.settingsSection = "members";
   } else if (nav === "monitor") {
     view.monitorWindow = search.window === "7d" ? "7d" : "24h";
     view.monitorTab = search.tab === "logs" || search.tab === "failing" ? search.tab : "runs";
