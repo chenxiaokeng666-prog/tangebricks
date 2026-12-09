@@ -18,8 +18,9 @@
 //   this run (semver), it is unchanged and skipped too. Any other same-version difference fails the whole run, naming
 //   the package: bump its version. Nothing is published then. So does a same-version package this run would publish
 //   under `latest` while npm's `latest` for it is missing or older ("stuck under next"): dist-tags are never moved.
-// - After each publish, the packument must list the version (with a provenance attestation when provenance is on) and
-//   its tarball must hold exactly the local files; the check retries while the registry lags (packument or tarball).
+// - Every package is uploaded first, then all are confirmed: the packument must list each version (with a provenance
+//   attestation when provenance is on) and its tarball must hold exactly the local files. The check retries while the
+//   registry lags (packument or tarball), up to one shared deadline: a new package took about 5 minutes to show on npm.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import semver from "semver";
@@ -366,45 +367,66 @@ export function publishArgs(registry: string, distTag: "next" | "latest", proven
   return ["publish", "--ignore-scripts", "--access", "public", "--tag", distTag, "--registry", registry, ...(provenance ? ["--provenance"] : [])];
 }
 
-/** Waits until the registry lists `pkg` (with an attestation when `provenance`) and holds exactly its files. */
-async function confirmPublished(options: PublishOptions, pkg: LocalPackage): Promise<void> {
-  const timeout = options.confirmTimeoutMs ?? 180_000;
-  const interval = options.confirmIntervalMs ?? 5_000;
+/** Why `pkg` is not confirmed on the registry yet (undefined once it is); throws when its tarball differs. */
+async function confirmProblem(options: PublishOptions, pkg: LocalPackage): Promise<string | undefined> {
+  let problem: string | undefined;
+  const found = await publishedVersion(options.fetch, options.registry, pkg.name, pkg.version).catch((e: Error) => {
+    problem = e.message;
+    return undefined;
+  });
+  if (!found) return problem ?? "the registry does not list it";
+  const entry = found.entry;
+  if (options.provenance && !entry.dist?.attestations?.provenance) return "the registry lists it with no provenance attestation";
+  // The tarball can lag the packument too: a fetch error is retried like a missing version.
+  const files = await publishedFiles(options.fetch, options.registry, pkg.name, entry).catch((e: Error) => {
+    problem = e.message;
+    return undefined;
+  });
+  if (!files) return problem ?? "the registry did not serve its tarball";
+  const paths = fileDifferences(pkg.files, files);
+  if (paths.length > 0)
+    throw new Error(`${pkg.name}@${pkg.version} was published, but the registry's tarball differs from the local pack: ${paths.join(", ")}`);
+  return undefined;
+}
+
+/**
+ * Waits until the registry lists every one of `published` (with an attestation when `provenance`) holding exactly its
+ * files, up to one shared deadline. Logs each as it is confirmed; names every one still unconfirmed at the deadline.
+ * A brand-new package name took about 5 minutes to show on npm (v0.6.0-rc.1), hence 20 minutes by default, shared.
+ */
+async function confirmPublished(options: PublishOptions, published: readonly LocalPackage[]): Promise<void> {
+  const timeout = options.confirmTimeoutMs ?? 1_200_000;
+  const interval = options.confirmIntervalMs ?? 10_000;
   const started = Date.now();
-  let last = "the registry does not list it";
-  for (let attempt = 0; ; attempt++) {
+  let pending = [...published];
+  const problems = new Map<string, string>();
+  for (let attempt = 0; pending.length > 0; attempt++) {
     if (attempt > 0) {
       if (Date.now() - started >= timeout) break;
       await options.sleep(interval);
     }
-    const found = await publishedVersion(options.fetch, options.registry, pkg.name, pkg.version).catch((e: Error) => {
-      last = e.message;
-      return undefined;
-    });
-    if (!found) continue;
-    const entry = found.entry;
-    if (options.provenance && !entry.dist?.attestations?.provenance) {
-      last = "the registry lists it with no provenance attestation";
-      continue;
+    const still: LocalPackage[] = [];
+    for (const pkg of pending) {
+      const problem = await confirmProblem(options, pkg);
+      if (problem === undefined) {
+        options.log(`${pkg.name}@${pkg.version}: confirmed${options.provenance ? " (provenance attestation present)" : ""}`);
+        continue;
+      }
+      problems.set(pkg.name, problem);
+      still.push(pkg);
     }
-    // The tarball can lag the packument too: a fetch error is retried like a missing version.
-    const files = await publishedFiles(options.fetch, options.registry, pkg.name, entry).catch((e: Error) => {
-      last = e.message;
-      return undefined;
-    });
-    if (!files) continue;
-    const paths = fileDifferences(pkg.files, files);
-    if (paths.length > 0)
-      throw new Error(`${pkg.name}@${pkg.version} was published, but the registry's tarball differs from the local pack: ${paths.join(", ")}`);
-    return;
+    pending = still;
   }
-  throw new Error(`${pkg.name}@${pkg.version} was published, but could not be confirmed: ${last}`);
+  if (pending.length === 0) return;
+  const lines = pending.map((pkg) => `${pkg.name}@${pkg.version} was published, but could not be confirmed: ${problems.get(pkg.name)}`);
+  throw new Error(`${lines.join("\n  ")}\n  (once npm lists them, a re-run skips them as already published with the same files)`);
 }
 
 /**
  * Publishes `packages` to `registry` in order. Every package is looked up first: a version with other content fails the
- * run before anything is published; an identical one is skipped; the rest are published and each confirmed before the
- * next. The first failure stops the run; running it again resumes (what was published is identical, so skipped).
+ * run before anything is published; an identical one is skipped; the rest are uploaded, then all confirmed together
+ * (npm can take minutes to list a new version). The first failed upload stops the uploads, after the ones before it are
+ * confirmed; running it again resumes (what was published is identical, so skipped).
  */
 export async function publishPackages(options: PublishOptions): Promise<PublishOutcome[]> {
   const localVersions = new Map(options.packages.map((p) => [p.name, p.version]));
@@ -417,6 +439,7 @@ export async function publishPackages(options: PublishOptions): Promise<PublishO
   if (conflicts.length > 0) throw new PublishRefusal(`nothing was published:\n  ${conflicts.join("\n  ")}`);
 
   const out: PublishOutcome[] = [];
+  const uploaded: LocalPackage[] = [];
   for (const [i, pkg] of options.packages.entries()) {
     const distTag = distTagFor(pkg.version, peersOf(pkg));
     const state = states[i]!;
@@ -429,11 +452,16 @@ export async function publishPackages(options: PublishOptions): Promise<PublishO
     }
     options.log(`${pkg.name}@${pkg.version}: publishing under "${distTag}"${options.provenance ? " with provenance" : ""}`);
     const run = options.npmPublish(pkg, publishArgs(options.registry, distTag, options.provenance));
-    if (run.status !== 0)
-      throw new Error(`npm publish of ${pkg.name}@${pkg.version} exited ${run.status}; nothing after it was published:\n${run.out.slice(-2000)}`);
-    await confirmPublished(options, pkg);
-    options.log(`${pkg.name}@${pkg.version}: published and confirmed${options.provenance ? " (provenance attestation present)" : ""}`);
+    if (run.status !== 0) {
+      const failure = `npm publish of ${pkg.name}@${pkg.version} exited ${run.status}; nothing after it was published:\n${run.out.slice(-2000)}`;
+      // what was uploaded before it is still confirmed, so a re-run finds it on npm and skips it
+      await confirmPublished(options, uploaded).catch((e: Error) => options.log(e.message));
+      throw new Error(failure);
+    }
+    options.log(`${pkg.name}@${pkg.version}: uploaded`);
+    uploaded.push(pkg);
     out.push({ name: pkg.name, version: pkg.version, distTag, action: "published" });
   }
+  await confirmPublished(options, uploaded);
   return out;
 }

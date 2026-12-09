@@ -66,7 +66,7 @@ Everything in this section is generated from the committed evidence by `pnpm rea
 
 ### Live evidence
 
-A live run is labelled **stale** when it started before the newest released version in [CHANGELOG.md](CHANGELOG.md) (0.6.0-rc.1, 2026-12-09). Integrity is checked against `evidence/deployed/integrity.json` by `pnpm proof:check`.
+A live run is labelled **stale** when it started before the newest released version in [CHANGELOG.md](CHANGELOG.md) (0.6.0-rc.2, 2026-12-09). Integrity is checked against `evidence/deployed/integrity.json` by `pnpm proof:check`.
 
 | Evidence | Backs | Run started | Status | Integrity |
 | :-- | :-- | :-- | :-- | :-- |

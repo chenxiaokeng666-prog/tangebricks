@@ -4,8 +4,8 @@
 # The job runs in the `npm-publish` environment, which waits for the owner's approval and accepts only v* tags. It checks
 # the release (`pnpm release:check` on the tagged commit), then `pnpm release:publish` (scripts/npm-publish.ts) refuses a
 # tag that differs from the release-version packages' version, publishes in dependency order with provenance, skips what
-# npm already has with identical files, fails on a same-version package with other content, and confirms each version
-# (and its provenance attestation) on npm.
+# npm already has with identical files, fails on a same-version package with other content, uploads the rest, then
+# confirms them all (and their provenance attestations) on npm, waiting up to 20 minutes for npm to list them.
 #
 # Authentication: trusted publishing (OIDC, `id-token: write`) once `pnpm npm:trust -- --apply` has set it up. For the
 # very first publish only, the owner's short-lived bootstrap token in the NPM_BOOTSTRAP_TOKEN secret; when that secret is

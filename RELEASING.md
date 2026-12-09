@@ -68,10 +68,12 @@ environment, which accepts only `v*` tags and waits for the owner's approval. Th
      (beyond first-party ranges that still accept this run's versions, above);
    - it publishes in dependency order (peers count) with `--provenance --access public`, skipping versions npm already
      has with identical files;
-   - after each publish it checks the version is on npm with a provenance attestation and that npm's tarball holds
-     exactly the local files.
+   - once everything is uploaded, it checks each version is on npm with a provenance attestation and that npm's
+     tarball holds exactly the local files, waiting up to 20 minutes in all: npm can take minutes to list a new
+     version (a brand-new package name took about 5 minutes on v0.6.0-rc.1).
 
-   The first failure stops the run. Re-running the workflow resumes: what was published is skipped.
+   The first failure stops the run. Re-running the workflow resumes: what was published is skipped. If the run stopped
+   because npm had not listed an upload yet, wait until it does before re-running (`npm view <name>@<version>`).
 
 `scripts/npm-publish.ts` publishes to the real registry only when it is named exactly (`https://registry.npmjs.org/`)
 and only under `GITHUB_ACTIONS=true`. Without `--registry` it rehearses on a throwaway local Verdaccio, and nothing
