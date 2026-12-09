@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0-rc.1] - 2026-12-09
+
 ### Added
 
 - **npm publishing from a release tag (story 4.5).** Pushing a `v*` tag runs the new release workflow: after the
@@ -39,6 +41,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   projects, project operations) failed with "This promise was created by a request that has since ended". The session
   schema step shared one pending database sweep between requests, and a request cancelled mid-sweep (a page reload)
   left it unable to settle for every later request in that isolate. Only a plain "swept" flag is now shared.
+
+### Bricks
+
+1 brick changed version since v0.5.0 (its release snapshot, releases/v0.5.0.json). Each quotes its own CHANGELOG.md for the versions it gained.
+
+#### outbound-webhooks 1.0.0 → 2.0.0
+
+> **2.0.0** — permissions (story 4.10: release review)
+>
+> ### Breaking
+>
+> - Every route checks `outbound-webhooks/webhooks.manage` (owner or admin by default) with the sdk's
+>   `requirePermission`: listing, adding and removing endpoints, sending events, and listing and replaying deliveries. A
+>   member now gets 403 `FORBIDDEN_PERMISSION` (with `permission: "outbound-webhooks/webhooks.manage"`); before, any
+>   member of the workspace could. Clients calling these routes as a member: use an owner or admin, or, with
+>   rbac-policy installed, a custom role granted the qualified permission.
+>
+> ### Added
+>
+> - Manifest `permissions`.
+>
+> ### Fixed
+>
+> - `outboundWebhookMiddleware` keeps a webhook service the app already set on the request (for example one with its own
+>   fetcher or host resolver) instead of always replacing it with a default one.
 
 ## [0.5.0] - 2026-12-03
 
@@ -1708,7 +1735,8 @@ Public repository:
 
 - Proof of concept merged to `main` in the private pre-public repository (story 0.1): the hypothesis register, its evidence and `PROOF.md`, the bricks, assembler, runtime, deploy tooling, MCP endpoint and studio, with a green CI gate.
 
-[Unreleased]: https://github.com/tangebricks/tangebricks/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/tangebricks/tangebricks/compare/v0.6.0-rc.1...HEAD
+[0.6.0-rc.1]: https://github.com/tangebricks/tangebricks/releases/tag/v0.6.0-rc.1
 [0.5.0]: https://github.com/tangebricks/tangebricks/releases/tag/v0.5.0
 [0.4.0]: https://github.com/tangebricks/tangebricks/releases/tag/v0.4.0
 [0.3.0]: https://github.com/tangebricks/tangebricks/releases/tag/v0.3.0
