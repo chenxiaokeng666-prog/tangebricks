@@ -102,6 +102,8 @@ export interface TableProps<T extends RowData> {
   empty: EmptyStateProps;
   /** Read-only: a lock and this reason in the toolbar, and editing actions disabled with it. */
   readOnlyReason?: string;
+  /** The rows are the first page of more (the server holds more): the count reads "50+ rows". */
+  more?: boolean;
   /** Layout classes only. */
   className?: string;
 }
@@ -170,6 +172,7 @@ export function Table<T extends RowData>(props: TableProps<T>) {
     error,
     empty,
     readOnlyReason,
+    more = false,
     className,
   } = props;
   const labelId = useId();
@@ -376,7 +379,9 @@ export function Table<T extends RowData>(props: TableProps<T>) {
         </span>
         {!error && !loading && rows.length > 0 ? (
           <span className="type-caption text-text-secondary tabular-nums">
-            {filtering ? `${filteredCount} of ${rows.length} rows` : `${rows.length} ${rows.length === 1 ? "row" : "rows"}`}
+            {filtering
+              ? `${filteredCount} of ${rows.length}${more ? "+" : ""} rows`
+              : `${rows.length}${more ? "+" : ""} ${rows.length === 1 && !more ? "row" : "rows"}`}
           </span>
         ) : null}
         {readOnlyReason ? (
