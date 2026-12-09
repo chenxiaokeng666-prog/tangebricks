@@ -42,10 +42,11 @@ import { RightDock } from "./RightDock.tsx";
 import { BricksPage } from "../pages/bricks/index.tsx";
 import { DataPage } from "../pages/data/index.tsx";
 import { DeploysPage } from "../pages/deploys/index.tsx";
+import { MonitorPage } from "../pages/monitor/index.tsx";
 import { WorkflowsPage } from "../pages/workflows/index.tsx";
 
 /** The pages the sidebar remembers a place on. */
-const SIDEBAR_PAGES: StudioNavTab[] = ["overview", "bricks", "data", "workflows", "inbox", "history", "deploys", "connections", "connected"];
+const SIDEBAR_PAGES: StudioNavTab[] = ["overview", "bricks", "data", "workflows", "inbox", "history", "deploys", "monitor", "connections", "connected"];
 
 /** How many readiness needs the environment chip lists in plain words; the issues list holds the rest. */
 const ENV_CHIP_NEEDS = 3;
@@ -72,9 +73,11 @@ export function StudioPageView({ nav }: { nav: StudioNavTab }) {
     case "inbox":
     case "workflows":
     case "deploys":
+    case "monitor":
       // Story 8.1: the Inbox is a new page (src/pages/inbox), which its route renders itself; so is History (story 8.7,
       // src/pages/history), Overview (story 8.8, src/pages/overview), Workflows (story 9.1, src/pages/workflows),
-      // Bricks (story 10.1, src/pages/bricks), Data (story 10.7, src/pages/data) and Deploys (story 11.1, src/pages/deploys).
+      // Bricks (story 10.1, src/pages/bricks), Data (story 10.7, src/pages/data), Deploys (story 11.1, src/pages/deploys)
+      // and Monitor (story 11.6, src/pages/monitor).
       return null;
   }
 }
@@ -697,6 +700,9 @@ export function StudioShell({ children }: StudioShellProps = {}) {
                 ) : activeNav === "deploys" ? (
                   // Story 11.1: the Deploys page (src/pages/deploys), on the store's environment.
                   <DeploysPage />
+                ) : activeNav === "monitor" ? (
+                  // Story 11.6: the Monitor page (src/pages/monitor), on the store's environment, window and tab.
+                  <MonitorPage />
                 ) : activeNav === "connections" ? (
                   <ConnectionsView />
                 ) : activeNav === "connected" ? (
@@ -709,7 +715,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
 
             {/* Collapsible Right Dock. The Workflows page (story 9.3) and the Bricks page (story 10.4) have their own
                 inspectors, so the dock stays off there; elsewhere it holds conflicts, workflows and revisions. */}
-            {activeNav === "workflows" || activeNav === "bricks" || activeNav === "deploys" ? null : <RightDock />}
+            {activeNav === "workflows" || activeNav === "bricks" || activeNav === "deploys" || activeNav === "monitor" ? null : <RightDock />}
           </div>
         </div>
       </div>

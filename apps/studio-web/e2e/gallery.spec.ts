@@ -818,6 +818,30 @@ test.describe("design gallery", () => {
     expect(await measureTells(page, "[data-testid=gallery-deploys]")).toEqual([]);
   });
 
+  // Story 11.6: the health card in every state, and the tab bar under content.
+  test("shows the health card in every state and the tab bar, and passes axe and the tells check", async ({ page }) => {
+    await page.goto("/_gallery");
+    await expect(page.getByTestId("gallery-monitor")).toBeVisible();
+    const cells = await page.locator("[data-monitor-gallery-cell]").evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
+    expect(cells).toEqual([
+      ...["plain", "ok", "warn", "danger", "quiet", "loading"].map((state) => `gallery-monitor-health-card-${state}`),
+      "gallery-monitor-tab-bar-default",
+    ]);
+    await expect(page.getByTestId("gallery-monitor-health-card-danger")).toContainText("Failing");
+    const tabs = page.getByTestId("gallery-monitor-tab-bar-default");
+    await tabs.getByRole("tab", { name: "Logs" }).click();
+    await expect(tabs.getByRole("tabpanel")).toContainText("The Logs tab's content.");
+
+    await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
+    const axe = await new AxeBuilder({ page }).include("[data-testid=gallery-monitor]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    const serious = axe.violations.filter((v) => v.impact === "critical" || v.impact === "serious");
+    expect(
+      serious.map((v) => v.id),
+      JSON.stringify(serious.map((v) => v.nodes.map((n) => [n.target, n.failureSummary]))),
+    ).toEqual([]);
+    expect(await measureTells(page, "[data-testid=gallery-monitor]")).toEqual([]);
+  });
+
   // The JetBrains Mono stack is pinned by test/legacy-colour-aliases.node.test.ts.
   test("legacy text keeps its Inter stack, and the legacy page stays same-origin", async ({ page }) => {
     const requests: string[] = [];

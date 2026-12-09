@@ -5,6 +5,7 @@ import {
   HouseIcon,
   LinkIcon,
   PlugsConnectedIcon,
+  PulseIcon,
   RocketLaunchIcon,
   ListBulletsIcon,
   TableIcon,
@@ -29,6 +30,7 @@ const PAGES: Array<{ nav: StudioNavTab; label: string; hint: string; icon: typeo
   { nav: "connections", label: "Connections", hint: "Secrets and Cloudflare", icon: PlugsConnectedIcon },
   { nav: "history", label: "History", hint: "Revisions and ledger", icon: ClockCounterClockwiseIcon },
   { nav: "deploys", label: "Deploys", hint: "Environments and deploy history", icon: RocketLaunchIcon },
+  { nav: "monitor", label: "Monitor", hint: "Health, runs and logs", icon: PulseIcon },
   { nav: "connected", label: "Connected apps", hint: "Existing apps on bricks", icon: LinkIcon },
 ];
 

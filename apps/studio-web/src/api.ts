@@ -1155,13 +1155,25 @@ export async function fetchEnvironmentDeployments(
   return data.deployments ?? [];
 }
 
-/** Story 11.1: the part of an environment's health summary (`GET .../environments/:env/health`) the Deploys cards read. */
+/**
+ * Story 11.1: the part of an environment's health summary (`GET .../environments/:env/health`) the Deploys cards read;
+ * story 11.6 adds what the Monitor page's health cards read. The optional fields are read defensively.
+ */
 export interface EnvironmentHealthPayload {
   window: "1h" | "24h" | "7d";
   generatedAt: string;
   requestCount: number;
   error5xxCount: number;
-  workflows: { totalRuns: number; succeededRuns: number; failedRuns: number };
+  workflows: { totalRuns: number; succeededRuns: number; failedRuns: number; successRatePercent?: number };
+  requestsPerMinute?: number;
+  errorRatePercent?: number;
+  latencyP50Ms?: number;
+  latencyP95Ms?: number;
+  latencyP99Ms?: number;
+  d1?: { queryCount: number; p50Ms: number; p95Ms: number; errorCount: number };
+  queues?: Array<{ queueName: string; depth: number; dlqCount: number; updatedAt: string }>;
+  /** Where the numbers come from: the app's own records alone, or those reconciled with Cloudflare's analytics. */
+  analyticsReconciliation?: { source: "d1-sovereign" | "cloudflare-graphql+d1" };
 }
 
 /** Story 11.1: an environment's health over `window`; a refusal keeps its code (AD-10). */
