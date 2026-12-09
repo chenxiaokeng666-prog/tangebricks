@@ -53,7 +53,11 @@ let counter = 0;
 
 async function signUp(label: string): Promise<Person> {
   counter += 1;
-  const email = `${label}-${counter}-${crypto.randomUUID().slice(0, 6)}@example.com`;
+  return signUpAs(`${label}-${counter}-${crypto.randomUUID().slice(0, 6)}@example.com`, label);
+}
+
+async function signUpAs(email: string, label: string): Promise<Person> {
+  counter += 1;
   const name = `${label} ${counter}`;
   const res = await call("/api/auth/signup", { body: { email, password: "MemberPassword123!", displayName: name } });
   expect(res.status).toBe(201);
@@ -69,9 +73,13 @@ async function orgOf(owner: Person, project: string): Promise<string> {
   return orgId;
 }
 
+/** Story 11.16: a person joins by accepting an invite (an existing member's role changes in place, 201). */
 async function add(owner: Person, orgId: string, person: Person, role: string): Promise<void> {
   const res = await call(`/api/orgs/${orgId}/members`, { token: owner.token, body: { email: person.email, role } });
-  expect(res.status, res.text).toBe(201);
+  if (res.status === 201) return;
+  expect(res.status, res.text).toBe(202);
+  const accepted = await call(`/api/me/invites/${res.body.invite.id as string}/accept`, { token: person.token, body: { expectedRole: res.body.invite.role } });
+  expect(accepted.status, accepted.text).toBe(200);
 }
 
 async function issue(issuer: Person, orgId: string, projectId: string, forUserId?: string): Promise<{ token: string; id: string }> {
@@ -617,5 +625,346 @@ describe("Story 11.15: Members API", () => {
       for (const secret of secrets) expect(text.includes(secret)).toBe(false);
       expect(/token_?hash|password/i.test(text)).toBe(false);
     }
+  });
+});
+
+// Story 11.16: adding someone who is not a member is an invite they accept. The answer is the same whether or not the
+// email has an account, nobody's name or personal org is touched before they accept, and the 11.15 guards still hold.
+describe("Story 11.16: invites", () => {
+  const invite = (caller: Person, orgId: string, email: string, inviteRole: string) =>
+    call(`/api/orgs/${orgId}/members`, { token: caller.token, body: { email, role: inviteRole } });
+  const myInvites = async (person: Person) => {
+    const res = await call("/api/me/invites", { token: person.token });
+    expect(res.status, res.text).toBe(200);
+    return res.body.invites as Array<Record<string, any>>;
+  };
+  // An accept names the role the person saw; by default the invite's current role.
+  const answer = async (person: Person, inviteId: string, verb: "accept" | "decline", expectedRole?: string) => {
+    if (verb === "decline") return call(`/api/me/invites/${inviteId}/decline`, { method: "POST", token: person.token });
+    const current = await studioDb.prepare("SELECT role FROM studio_org_invites WHERE id = ?").bind(inviteId).first<{ role: string }>();
+    return call(`/api/me/invites/${inviteId}/accept`, { token: person.token, body: { expectedRole: expectedRole ?? current?.role ?? "viewer" } });
+  };
+  const personalOrg = async (userId: string) =>
+    (await studioDb.prepare("SELECT id FROM studio_orgs WHERE id = ?").bind(`org_personal_${userId}`).first<{ id: string }>())?.id ?? null;
+  const listOf = async (caller: Person, orgId: string) => (await call(`/api/orgs/${orgId}/members`, { token: caller.token })).body;
+
+  it("answers the same for a registered and an unregistered email, adds nobody, and audits the email only", async () => {
+    const w = await world();
+    const known = await signUp("known");
+    const hadPersonalOrg = await personalOrg(known.userId);
+    const unknownEmail = `nobody-${crypto.randomUUID().slice(0, 8)}@example.com`;
+
+    const a = await invite(w.admin, w.orgA, known.email, "builder");
+    const b = await invite(w.admin, w.orgA, unknownEmail, "builder");
+    expect([a.status, b.status]).toEqual([202, 202]);
+    const shape = (body: Record<string, any>) => Object.keys(body.invite as object).sort();
+    expect(shape(a.body)).toEqual(shape(b.body));
+    expect(a.body.invite).toMatchObject({ email: known.email, role: "builder", status: "pending" });
+    expect(a.text.includes(known.userId) || a.text.includes(known.name)).toBe(false);
+
+    expect(await role(w.orgA, known.userId)).toBeNull();
+    expect(await personalOrg(known.userId)).toBe(hadPersonalOrg);
+    const list = await listOf(w.admin, w.orgA);
+    expect(JSON.stringify(list.members).includes(known.name)).toBe(false);
+    expect((list.invites as Array<{ email: string }>).map((i) => i.email).sort()).toEqual([known.email, unknownEmail].sort());
+
+    const audited = (await auditEntries(w.ownerA, w.orgA, "org.member.invite")).filter(
+      (e) => e.status === "succeeded" && [known.email, unknownEmail].includes(e.details.email as string),
+    );
+    expect(audited.map((e) => e.details.email).sort()).toEqual([known.email, unknownEmail].sort());
+    expect(JSON.stringify(audited).includes(known.userId)).toBe(false);
+  });
+
+  it("the invited person sees the invite and accepts it: a member with that role, their unused personal org cleaned up", async () => {
+    const w = await world();
+    const joiner = await signUp("joiner");
+    const stranger = await signUp("stranger");
+    expect(await personalOrg(joiner.userId)).not.toBeNull();
+    const sent = await invite(w.ownerA, w.orgA, joiner.email.toUpperCase(), "viewer");
+    expect(sent.status).toBe(202);
+    const inviteId = sent.body.invite.id as string;
+
+    const mine = await myInvites(joiner);
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ id: inviteId, orgId: w.orgA, orgName: "Members Org", role: "viewer", invitedByName: w.ownerA.name });
+    expect(await myInvites(stranger)).toEqual([]);
+    expect((await answer(stranger, inviteId, "accept")).status).toBe(404);
+    expect(await role(w.orgA, stranger.userId)).toBeNull();
+
+    const accepted = await answer(joiner, inviteId, "accept");
+    expect(accepted.status, accepted.text).toBe(200);
+    expect(accepted.body.member).toMatchObject({ orgId: w.orgA, userId: joiner.userId, role: "viewer" });
+    expect(await role(w.orgA, joiner.userId)).toBe("viewer");
+    expect(await personalOrg(joiner.userId)).toBeNull();
+    expect(await myInvites(joiner)).toEqual([]);
+    expect((await listOf(w.ownerA, w.orgA)).invites).toEqual([]);
+    const again = await answer(joiner, inviteId, "accept");
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe("INVITE_CLOSED");
+    const accepts = await auditEntries(w.ownerA, w.orgA, "org.member.invite_accept");
+    expect(accepts.some((e) => e.details.inviteId === inviteId && e.details.userId === joiner.userId)).toBe(true);
+  });
+
+  it("declined, cancelled, expired and withdrawn invites add nobody", async () => {
+    const w = await world();
+    const decliner = await signUp("decliner");
+    const cancelled = await signUp("cancelled");
+    const late = await signUp("late");
+    const orphan = await signUp("orphan");
+
+    const d = (await invite(w.ownerA, w.orgA, decliner.email, "builder")).body.invite.id as string;
+    expect((await answer(decliner, d, "decline")).status).toBe(200);
+    expect((await answer(decliner, d, "accept")).body.error.code).toBe("INVITE_CLOSED");
+
+    const c = (await invite(w.admin, w.orgA, cancelled.email, "builder")).body.invite.id as string;
+    expect((await call(`/api/orgs/${w.orgA}/invites/${c}`, { method: "DELETE", token: w.builder.token })).status).toBe(403);
+    expect((await call(`/api/orgs/${w.orgA}/invites/${c}`, { method: "DELETE", token: w.admin.token })).status).toBe(200);
+    expect((await call(`/api/orgs/${w.orgA}/invites/${c}`, { method: "DELETE", token: w.admin.token })).status).toBe(200);
+    expect(await myInvites(cancelled)).toEqual([]);
+    expect((await answer(cancelled, c, "accept")).status).toBe(404);
+
+    const e = (await invite(w.ownerA, w.orgA, late.email, "viewer")).body.invite.id as string;
+    await studioDb.prepare("UPDATE studio_org_invites SET expires_at = ? WHERE id = ?").bind("2000-01-01T00:00:00.000Z", e).run();
+    expect(await myInvites(late)).toEqual([]);
+    expect((await answer(late, e, "accept")).body.error.code).toBe("INVITE_EXPIRED");
+
+    // The admin who invited is demoted before the person accepts: the invite no longer holds.
+    const o = (await invite(w.admin, w.orgA, orphan.email, "builder")).body.invite.id as string;
+    expect((await setRole(w.ownerA, w.orgA, w.admin.userId, "viewer")).status).toBe(200);
+    expect((await answer(orphan, o, "accept")).body.error.code).toBe("INVITE_WITHDRAWN");
+
+    for (const person of [decliner, cancelled, late, orphan]) expect(await role(w.orgA, person.userId)).toBeNull();
+  });
+
+  it("only an owner invites an owner or cancels an owner's invite; re-inviting updates the one open invite", async () => {
+    const w = await world();
+    const next = await signUp("next");
+    const asAdmin = await invite(w.admin, w.orgA, next.email, "owner");
+    expect(asAdmin.status).toBe(403);
+    expect(asAdmin.body.error.code).toBe("FORBIDDEN_ROLE");
+    const refused = (await auditEntries(w.ownerA, w.orgA, "org.member.invite")).filter((e) => e.status === "forbidden");
+    expect(refused.some((e) => e.details.email === next.email && e.details.callerRole === "admin")).toBe(true);
+
+    const asOwner = await invite(w.ownerA, w.orgA, next.email, "owner");
+    expect(asOwner.status).toBe(202);
+    const id = asOwner.body.invite.id as string;
+    // An admin can neither cancel it nor turn it into a lesser invite.
+    expect((await call(`/api/orgs/${w.orgA}/invites/${id}`, { method: "DELETE", token: w.admin.token })).status).toBe(403);
+    expect((await invite(w.admin, w.orgA, next.email, "viewer")).status).toBe(403);
+
+    const again = await invite(w.ownerA, w.orgA, next.email, "admin");
+    expect(again.body.invite.id).toBe(id);
+    const open = (await listOf(w.ownerA, w.orgA)).invites as Array<{ id: string; role: string }>;
+    expect(open).toEqual([expect.objectContaining({ id, role: "admin" })]);
+    expect((await answer(next, id, "accept")).status).toBe(200);
+    expect(await role(w.orgA, next.userId)).toBe("admin");
+  });
+
+  it("an existing member's email changes their role; a non-member's id is not found; builders see no invites; tokens are refused", async () => {
+    const w = await world();
+    const byEmail = await invite(w.ownerA, w.orgA, w.viewer.email, "builder");
+    expect(byEmail.status).toBe(201);
+    expect(await role(w.orgA, w.viewer.userId)).toBe("builder");
+
+    const outsider = await signUp("outsider");
+    const byId = await call(`/api/orgs/${w.orgA}/members`, { token: w.ownerA.token, body: { userId: outsider.userId, role: "viewer" } });
+    expect(byId.status).toBe(404);
+    expect(byId.body.error.code).toBe("MEMBER_NOT_FOUND");
+    expect(await role(w.orgA, outsider.userId)).toBeNull();
+
+    await invite(w.ownerA, w.orgA, outsider.email, "viewer");
+    const asBuilder = await listOf(w.builder, w.orgA);
+    expect(asBuilder.invites).toBeUndefined();
+
+    const agent = await issue(w.ownerA, w.orgA, w.pA, w.builder.userId);
+    expect((await call("/api/me/invites", { token: agent.token })).status).toBe(403);
+    expect((await call(`/api/me/invites/inv_x/accept`, { method: "POST", token: agent.token })).status).toBe(403);
+    expect((await call(`/api/me/invites/not-an-id/accept`, { method: "POST", token: outsider.token })).status).toBe(404);
+  });
+
+  // Review fix (MEDIUM): accepting elsewhere removes a personal org only when it is truly empty.
+  it("a personal org someone else joined survives its owner accepting an invite elsewhere, and they keep access", async () => {
+    const w = await world();
+    const a = await signUp("a-personal");
+    const b = await signUp("b-guest");
+    const aOrg = `org_personal_${a.userId}`;
+    const toA = await invite(a, aOrg, b.email, "builder");
+    expect(toA.status, toA.text).toBe(202);
+    expect((await answer(b, toA.body.invite.id as string, "accept")).status).toBe(200);
+
+    const elsewhere = await invite(w.ownerA, w.orgA, a.email, "viewer");
+    expect((await answer(a, elsewhere.body.invite.id as string, "accept")).status).toBe(200);
+    expect(await personalOrg(a.userId)).toBe(aOrg);
+    expect(await role(aOrg, a.userId)).toBe("owner");
+    expect(await role(aOrg, b.userId)).toBe("builder");
+    expect((await call(`/api/orgs/${aOrg}/members`, { token: b.token })).status).toBe(200);
+  });
+
+  it("anything held by a personal org keeps it: a pending invite, project, agent token, secret, Cloudflare token, connection or connected project", async () => {
+    const w = await world();
+    const now = new Date().toISOString();
+    const blockers: Record<string, (orgId: string, person: Person) => Promise<void>> = {
+      pendingInvite: async (orgId, person) => {
+        expect((await invite(person, orgId, `pending-${crypto.randomUUID().slice(0, 6)}@example.com`, "viewer")).status).toBe(202);
+      },
+      project: async (orgId) => {
+        await studioDb
+          .prepare("INSERT INTO projects (project_id, org_id, semantic_hash) VALUES (?, ?, 'h')")
+          .bind(`p-${crypto.randomUUID().slice(0, 8)}`, orgId)
+          .run();
+      },
+      agentToken: async (orgId, person) => {
+        await studioDb
+          .prepare("INSERT INTO studio_mcp_tokens (id, org_id, user_id, client_name, token_hash, scopes, created_at) VALUES (?, ?, ?, 'x', ?, '[]', ?)")
+          .bind(`mcp_${crypto.randomUUID()}`, orgId, person.userId, crypto.randomUUID(), now)
+          .run();
+      },
+      vaultSecret: async (orgId, person) => {
+        await studioDb
+          .prepare(
+            "INSERT INTO studio_secret_vault (id, org_id, project_id, ref, kind, label, app_or_brick, ciphertext_b64, iv_b64, key_hint, created_by, updated_at) VALUES (?, ?, 'gone', 'r', 'api_key', 'l', 'a', 'c', 'i', 'h', ?, ?)",
+          )
+          .bind(crypto.randomUUID(), orgId, person.userId, now)
+          .run();
+      },
+      cloudflareToken: async (orgId, person) => {
+        await studioDb
+          .prepare(
+            "INSERT INTO deploy_tokens (token_ref, org_id, account_id, account_name, token_last4, scopes, created_by, created_at) VALUES (?, ?, 'acc', 'n', 'abcd', '[]', ?, ?)",
+          )
+          .bind(crypto.randomUUID(), orgId, person.userId, now)
+          .run();
+      },
+      connection: async (orgId, person) => {
+        await studioDb
+          .prepare(
+            "INSERT INTO studio_connections_metadata (id, org_id, project_id, ref, app, auth_type, label, key_hint, created_by, updated_at) VALUES (?, ?, 'gone', 'r', 'app', 'api_key', 'l', 'h', ?, ?)",
+          )
+          .bind(crypto.randomUUID(), orgId, person.userId, now)
+          .run();
+      },
+      connectedProject: async (orgId, person) => {
+        await studioDb
+          .prepare(
+            "INSERT INTO connected_projects (id, org_id, name, base_url, status_key_ciphertext, status_key_iv, status_key_hint, token_ref, dataset, created_by, created_at) VALUES (?, ?, 'n', 'https://x.test', 'c', 'i', 'h', 't', 'd', ?, ?)",
+          )
+          .bind(crypto.randomUUID(), orgId, person.userId, now)
+          .run();
+      },
+    };
+    for (const [name, hold] of Object.entries(blockers)) {
+      const person = await signUp(`held-${name}`);
+      const own = `org_personal_${person.userId}`;
+      await hold(own, person);
+      const sent = await invite(w.ownerA, w.orgA, person.email, "viewer");
+      expect((await answer(person, sent.body.invite.id as string, "accept")).status, name).toBe(200);
+      expect(await personalOrg(person.userId), name).toBe(own);
+      expect(await role(own, person.userId), name).toBe("owner");
+    }
+  });
+
+  // Review fix (LOW): sign-up does not verify email ownership, so an owner or admin seat needs a verified email or an
+  // account older than the invite.
+  it("an owner or admin invite needs a verified email or an account older than the invite; the accept audit says which", async () => {
+    const w = await world();
+    const older = await signUp("older");
+    const toOlder = await invite(w.ownerA, w.orgA, older.email, "admin");
+
+    const laterEmail = `later-${crypto.randomUUID().slice(0, 6)}@example.com`;
+    const toLater = await invite(w.ownerA, w.orgA, laterEmail, "admin");
+    const viewerEmail = `later-viewer-${crypto.randomUUID().slice(0, 6)}@example.com`;
+    const toViewer = await invite(w.ownerA, w.orgA, viewerEmail, "viewer");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const later = await signUpAs(laterEmail, "later");
+    const laterViewer = await signUpAs(viewerEmail, "later-viewer");
+
+    const refused = await answer(later, toLater.body.invite.id as string, "accept");
+    expect(refused.status, refused.text).toBe(403);
+    expect(refused.body.error.code).toBe("INVITE_NEEDS_VERIFIED_EMAIL");
+    expect(await role(w.orgA, later.userId)).toBeNull();
+    expect(await personalOrg(later.userId)).not.toBeNull();
+
+    // A lesser role is fine without a verified email; an older account is fine for admin.
+    expect((await answer(laterViewer, toViewer.body.invite.id as string, "accept")).status).toBe(200);
+    expect((await answer(older, toOlder.body.invite.id as string, "accept")).status).toBe(200);
+    expect(await role(w.orgA, older.userId)).toBe("admin");
+
+    await studioDb.prepare('UPDATE "user" SET "emailVerified" = 1 WHERE "id" = ?').bind(later.userId).run();
+    expect((await answer(later, toLater.body.invite.id as string, "accept")).status).toBe(200);
+    expect(await role(w.orgA, later.userId)).toBe("admin");
+
+    const accepts = await auditEntries(w.ownerA, w.orgA, "org.member.invite_accept");
+    const detailsFor = (userId: string) => accepts.find((e) => e.details.userId === userId)?.details;
+    expect(detailsFor(older.userId)).toMatchObject({ emailVerified: false, accountCreatedAfterInvite: false });
+    expect(detailsFor(laterViewer.userId)).toMatchObject({ emailVerified: false, accountCreatedAfterInvite: true });
+    expect(detailsFor(later.userId)).toMatchObject({ emailVerified: true, accountCreatedAfterInvite: true });
+  });
+
+  it("creating an org removes an empty personal org in the same write, and keeps one that holds anything", async () => {
+    const empty = await signUp("creator-empty");
+    const holding = await signUp("creator-holding");
+    expect((await invite(holding, `org_personal_${holding.userId}`, `kept-${crypto.randomUUID().slice(0, 6)}@example.com`, "viewer")).status).toBe(202);
+    for (const person of [empty, holding]) {
+      const made = await call("/api/orgs", { token: person.token, body: { name: "Made", slug: `made-${crypto.randomUUID().slice(0, 8)}` } });
+      expect(made.status, made.text).toBe(201);
+    }
+    expect(await personalOrg(empty.userId)).toBeNull();
+    expect(await personalOrg(holding.userId)).toBe(`org_personal_${holding.userId}`);
+  });
+
+  // Review fix (LOW): the account-age check compares against when the invite was first issued, so re-sending it or
+  // raising its role does not make an account made in between "older than the invite".
+  it("an account made after the first invite cannot take an owner or admin seat after a re-send or a raised role", async () => {
+    const w = await world();
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
+    const raisedEmail = `raised-${crypto.randomUUID().slice(0, 6)}@example.com`;
+    const resentEmail = `resent-${crypto.randomUUID().slice(0, 6)}@example.com`;
+    const older = await signUp("older-first");
+    await pause();
+    const raised = await invite(w.ownerA, w.orgA, raisedEmail, "viewer");
+    const resent = await invite(w.ownerA, w.orgA, resentEmail, "admin");
+    const forOlder = await invite(w.ownerA, w.orgA, older.email, "viewer");
+    await pause();
+    const squatRaised = await signUpAs(raisedEmail, "squat-raised");
+    const squatResent = await signUpAs(resentEmail, "squat-resent");
+    await pause();
+    // The admin re-sends: one raises the role, one is the same invite again; the older account's invite is raised too.
+    expect((await invite(w.ownerA, w.orgA, raisedEmail, "admin")).body.invite.id).toBe(raised.body.invite.id);
+    expect((await invite(w.ownerA, w.orgA, resentEmail, "admin")).body.invite.id).toBe(resent.body.invite.id);
+    expect((await invite(w.ownerA, w.orgA, older.email, "owner")).body.invite.id).toBe(forOlder.body.invite.id);
+
+    for (const [person, id] of [
+      [squatRaised, raised.body.invite.id],
+      [squatResent, resent.body.invite.id],
+    ] as const) {
+      const refused = await answer(person, id as string, "accept", "admin");
+      expect(refused.status, refused.text).toBe(403);
+      expect(refused.body.error.code).toBe("INVITE_NEEDS_VERIFIED_EMAIL");
+      expect(await role(w.orgA, person.userId)).toBeNull();
+    }
+    expect((await answer(older, forOlder.body.invite.id as string, "accept", "owner")).status).toBe(200);
+    expect(await role(w.orgA, older.userId)).toBe("owner");
+  });
+
+  // Review fix (LOW): an invite refreshed to another role while the person looks at it is not accepted blind.
+  it("an accept for a role the invite no longer has answers INVITE_CHANGED and adds nobody", async () => {
+    const w = await world();
+    const person = await signUp("changing");
+    const first = await invite(w.ownerA, w.orgA, person.email, "viewer");
+    const id = first.body.invite.id as string;
+    expect((await invite(w.ownerA, w.orgA, person.email, "builder")).body.invite.id).toBe(id);
+
+    const stale = await answer(person, id, "accept", "viewer");
+    expect(stale.status, stale.text).toBe(409);
+    expect(stale.body.error.code).toBe("INVITE_CHANGED");
+    expect(await role(w.orgA, person.userId)).toBeNull();
+    expect((await myInvites(person))[0]).toMatchObject({ id, role: "builder" });
+
+    const missing = await call(`/api/me/invites/${id}/accept`, { method: "POST", token: person.token });
+    expect(missing.status).toBe(400);
+    expect(missing.body.error.code).toBe("INVALID_INVITE_ANSWER");
+
+    expect((await answer(person, id, "accept", "builder")).status).toBe(200);
+    expect(await role(w.orgA, person.userId)).toBe("builder");
   });
 });

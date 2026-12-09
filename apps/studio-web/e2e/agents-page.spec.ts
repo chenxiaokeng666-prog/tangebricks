@@ -5,7 +5,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { e2eOwnerApi } from "./project-token.ts";
+import { e2eJoinOrg, e2eOwnerApi } from "./project-token.ts";
 import { currentProject, newProject } from "./shell-helpers.ts";
 import { measureTells } from "./tells.ts";
 
@@ -100,14 +100,8 @@ test.describe("Agents page (story 11.13)", () => {
 
     // A builder of Acme: the reason, no scope switches and no Revoke.
     const email = `builder-${crypto.randomUUID().slice(0, 8)}@example.com`;
-    const signedUp = await fetch(`${API}/api/auth/sign-up/email`, {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: API },
-      body: JSON.stringify({ name: "Bea Builder", email, password: "builderpass123" }),
-    });
-    expect(signedUp.ok, await signedUp.text()).toBe(true);
-    const added = await e2eOwnerApi(`/api/orgs/${acme!.id}/members`, { email, role: "builder" });
-    expect(added.status, JSON.stringify(added.body)).toBeLessThan(300);
+    // Story 11.16: they join the way a person does, by accepting an invite.
+    await e2eJoinOrg(acme!.id, { email, password: "builderpass123", name: "Bea Builder" }, "builder");
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const builder = await context.newPage();
     await signIn(builder, email, "builderpass123");

@@ -8,7 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioShell } from "../src/components/StudioShell.tsx";
 import { registerStudioNavigator } from "../src/navigation.ts";
-import { AccountMenu, MEMBERS_DISABLED_REASON, accountHeaderLines } from "../src/shell/account-menu.tsx";
+import { AccountMenu, accountHeaderLines } from "../src/shell/account-menu.tsx";
 import { forgetPlaces, rememberPlace, rememberedPlace } from "../src/shell/sidebar-memory.ts";
 import { finishSignOut, isSigningOut, signOutEverywhere, wipeClientState } from "../src/shell/sign-out.ts";
 import { useStudioStore } from "../src/store.ts";
@@ -63,9 +63,20 @@ afterEach(() => {
 });
 
 describe("the account menu", () => {
-  it("names who is signed in on its trigger, and opens on the header, Switch org, Members (off, with why) and Sign out", async () => {
+  it("names who is signed in on its trigger, and opens on the header, Switch org, Members and Sign out", async () => {
     const onSignOut = vi.fn();
-    render(<AccountMenu userName="Asha" email="asha@example.com" orgs={ORGS} activeOrgId="org_a" onSwitchOrg={vi.fn()} onSignOut={onSignOut} />);
+    const onOpenMembers = vi.fn();
+    render(
+      <AccountMenu
+        userName="Asha"
+        email="asha@example.com"
+        orgs={ORGS}
+        activeOrgId="org_a"
+        onSwitchOrg={vi.fn()}
+        onSignOut={onSignOut}
+        onOpenMembers={onOpenMembers}
+      />,
+    );
     expect(screen.getByRole("button", { name: "Account: Asha" })).toBeTruthy();
     const menu = await openMenu("account-menu-trigger");
 
@@ -80,13 +91,41 @@ describe("the account menu", () => {
     expect(items).toEqual(["account-org-org_a", "account-org-org_v", "account-members", "account-sign-out"]);
     expect(within(menu).getByRole("group", { name: "Switch org" })).toBeTruthy();
 
+    // Story 11.16: Members opens Settings on its Members section.
     const members = within(menu).getByTestId("account-members");
-    expect(members.getAttribute("aria-disabled")).toBe("true");
-    expect(document.getElementById(members.getAttribute("aria-describedby") ?? "")?.textContent).toBe(MEMBERS_DISABLED_REASON);
-    expect(members.textContent).toContain("Members and roles arrive with Settings");
+    expect(members.getAttribute("aria-disabled")).toBeNull();
+    await userEvent.setup().click(members);
+    expect(onOpenMembers).toHaveBeenCalledTimes(1);
 
-    await userEvent.setup().click(within(menu).getByTestId("account-sign-out"));
+    const again = await openMenu("account-menu-trigger");
+    await userEvent.setup().click(within(again).getByTestId("account-sign-out"));
     expect(onSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("lists open invites first, names them on the trigger, and opens the one chosen", async () => {
+    const onOpenInvite = vi.fn();
+    render(
+      <AccountMenu
+        userName="Asha"
+        email="asha@example.com"
+        orgs={ORGS}
+        activeOrgId="org_a"
+        onSwitchOrg={vi.fn()}
+        onSignOut={vi.fn()}
+        onOpenMembers={vi.fn()}
+        invites={[{ id: "inv_1", orgName: "Northwind", role: "builder", invitedByName: "Dana" }]}
+        onOpenInvite={onOpenInvite}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Account: Asha, 1 invite" })).toBeTruthy();
+    const menu = await openMenu("account-menu-trigger");
+    const items = [...menu.querySelectorAll('[role^="menuitem"]')].map((el) => el.getAttribute("data-testid"));
+    expect(items[0]).toBe("account-invite-inv_1");
+    const invite = within(menu).getByTestId("account-invite-inv_1");
+    expect(invite.textContent).toContain("Join Northwind");
+    expect(invite.textContent).toContain("As a builder, from Dana");
+    await userEvent.setup().click(invite);
+    expect(onOpenInvite).toHaveBeenCalledWith("inv_1");
   });
 
   it("says the role in the current org, and leaves out what it does not know", () => {
@@ -95,7 +134,17 @@ describe("the account menu", () => {
   });
 
   it("Esc closes it and returns focus to the avatar", async () => {
-    render(<AccountMenu userName="Asha" email="asha@example.com" orgs={ORGS} activeOrgId="org_a" onSwitchOrg={vi.fn()} onSignOut={vi.fn()} />);
+    render(
+      <AccountMenu
+        userName="Asha"
+        email="asha@example.com"
+        orgs={ORGS}
+        activeOrgId="org_a"
+        onSwitchOrg={vi.fn()}
+        onSignOut={vi.fn()}
+        onOpenMembers={vi.fn()}
+      />,
+    );
     const user = userEvent.setup();
     screen.getByTestId("account-menu-trigger").focus();
     await user.keyboard("{Enter}");
