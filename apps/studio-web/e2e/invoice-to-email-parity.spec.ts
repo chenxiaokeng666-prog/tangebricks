@@ -96,14 +96,15 @@ test.describe("UI-vs-MCP 'invoice -> email' buildHash & semanticHash Parity Proo
     await expect(page.getByTestId("view-connections")).toBeVisible();
 
     await page.getByTestId("add-secret-button").click();
-    await expect(page.getByTestId("add-secret-modal")).toBeVisible();
-    await page.getByTestId("secret-kind-select").selectOption("api_key");
+    // Story 11.10: the add-secret sheet; API key is its default kind
+    await expect(page.getByTestId("secret-sheet")).toBeAttached();
     await page.getByTestId("secret-label-input").fill("email_api_key");
     await page.getByTestId("secret-handle-input").fill("sec_email_api_key");
     await page.getByTestId("secret-app-input").fill("omnichannel-outbound");
     await page.getByTestId("secret-value-input").fill("re_live_invoice_email_key_7788");
-    await page.getByTestId("secret-bind-target-select").selectOption("brick:core-auth:BETTER_AUTH_SECRET");
-    await page.getByTestId("save-secret-submit").click();
+    await page.getByRole("combobox", { name: "Use it in" }).click();
+    await page.getByRole("option", { name: "Brick core-auth: BETTER_AUTH_SECRET" }).click();
+    await page.getByTestId("secret-sheet-submit").click();
 
     await expect(page.getByTestId("secret-row-sec_email_api_key")).toBeVisible();
     await expect(page.getByTestId("secret-key-hint-sec_email_api_key")).toHaveText("••••7788");

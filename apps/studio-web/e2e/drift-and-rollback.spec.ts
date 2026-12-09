@@ -235,16 +235,14 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
     const { orgId, dep1, dep2 } = setupData;
     expect(dep2.buildHash).not.toBe(dep1.buildHash);
 
-    // 3. Open Studio on the new project's URL (story 7.8: the project lives in the path) and navigate to Connections
-    await page.goto(`/p/${projectSlug}/overview`);
+    // 3. Open Studio on the new project's Deploys page (story 11.10: the drift card and the deploy history left
+    // Connections; drift shows in the environment chip's menu, the history and Roll back on Deploys)
+    await page.goto(`/p/${projectSlug}/deploys?env=preview`);
     await expect(page.getByTestId("studio-shell")).toBeVisible();
     await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", projectSlug);
-
-    await page.getByTestId("sidebar-item-connections").click();
-    await expect(page.getByTestId("view-connections")).toBeVisible();
-
-    await expect(page.getByTestId("env-drift-card-preview")).toBeVisible();
-    await expect(page.getByTestId("env-drift-status-preview")).toContainText("In Sync");
+    await expect(page.getByTestId("view-deploys")).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
+    // The drift check (src/pages/deploys/drift-check.tsx) under the Preview card
+    await expect(page.getByTestId("env-drift-status-preview")).toHaveText("In sync");
     await expect.poll(() => environmentLabel(page)).toBe(`Preview r${dep2.revision}`);
     // before the tamper, the environment chip's menu has nothing to report on drift
     await openEnvironmentMenu(page);
@@ -271,20 +269,20 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
       { slug: projectSlug, oid: orgId },
     );
 
-    // Trigger Check Drift button in Studio UI
+    // Check drift on the Preview card (story 11.10 moved it from Connections to Deploys)
     await page.getByTestId("check-drift-button-preview").click();
 
-    // Verify the drift line in the environment chip's menu (story 7.7 moved the top bar's badge there) and out-of-band
-    // drift details in ConnectionsView
-    await expect(page.getByTestId("env-drift-status-preview")).toContainText("Drift Detected");
+    // The drift line in the environment chip's menu (story 7.7 moved the top bar's badge there) and the out-of-band
+    // drift details under the Preview card
+    await expect(page.getByTestId("env-drift-status-preview")).toHaveText("Drift found");
     await openEnvironmentMenu(page);
     await expect(page.getByTestId("env-menu-drift")).toContainText("Drift found");
     await closeMenu(page);
 
     await expect(page.getByTestId("out-of-band-drift-item-preview-0")).toContainText("oob_tampered");
 
-    // 5. Click Roll back on v1 in deployment history
-    const rollbackV1Btn = page.getByTestId(`rollback-button-${dep1.deployId}`);
+    // 5. Roll back on the Preview card: the deploy before the live one is v1
+    const rollbackV1Btn = page.getByTestId("deploys-env-rollback-preview");
     await expect(rollbackV1Btn).toBeVisible();
     await rollbackV1Btn.click();
 
@@ -310,17 +308,27 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
 
     // 7. Verify v3 deployment is recorded with rollbackFromDeploymentId: v2, the environment chip returns to Preview · r<dep1.revision>, and v1 buildHash is active
     await expect.poll(() => environmentLabel(page)).toBe(`Preview r${dep1.revision}`);
-    await expect(page.getByTestId("deployment-version-preview-v3")).toBeVisible();
-    await expect(page.getByTestId("deployment-history-preview")).toContainText(`rolled back from ${dep2.deployId.slice(0, 12)}`);
-    await expect(page.getByTestId("cloudflare-env-badge-preview")).toHaveAttribute("data-build-hash", dep1.buildHash);
+    await expect(page.getByTestId("deploys-history")).toContainText("v3");
+    await expect(page.getByTestId("deploys-history")).toContainText("Rollback");
 
     // 8. Reload (F5) and verify persistence of rolled-back deployment state and history
     await page.reload();
     await expect.poll(() => environmentLabel(page)).toBe(`Preview r${dep1.revision}`);
-    await page.getByTestId("sidebar-item-connections").click();
-    await expect(page.getByTestId("deployment-version-preview-v3")).toBeVisible();
-    await expect(page.getByTestId("deployment-history-preview")).toContainText(`rolled back from ${dep2.deployId.slice(0, 12)}`);
-    await expect(page.getByTestId("cloudflare-env-badge-preview")).toHaveAttribute("data-build-hash", dep1.buildHash);
+    await expect(page.getByTestId("deploys-history")).toContainText("v3");
+    const active = await page.evaluate(async (slug) => {
+      const res = await fetch(`/api/projects/${slug}/environments`, { credentials: "include" });
+      const body = (await res.json()) as {
+        environments: Array<{
+          envName: string;
+          buildHash?: string | null;
+          deployments?: Array<{ versionLabel: string; rollbackFromDeploymentId: string | null }>;
+        }>;
+      };
+      const preview = body.environments.find((e) => e.envName === "preview");
+      return { buildHash: preview?.buildHash ?? null, latest: preview?.deployments?.[0] ?? null };
+    }, projectSlug);
+    expect(active.buildHash).toBe(dep1.buildHash);
+    expect(active.latest).toMatchObject({ versionLabel: "v3", rollbackFromDeploymentId: dep2.deployId });
 
     expect(pageErrors).toEqual([]);
   });
@@ -344,8 +352,9 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
     await expect(shell).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "acme-saas");
 
-    await page.getByTestId("sidebar-item-connections").click();
-    const rollbackButton = page.getByTestId(`rollback-button-${ROLL_FORWARD_TARGET}`);
+    // Story 11.10: Roll back lives on the Deploys page; Preview's card rolls back to the deploy before the live one.
+    await page.goto("/p/acme-saas/deploys?env=preview");
+    const rollbackButton = page.getByTestId("deploys-env-rollback-preview");
     await expect(rollbackButton).toBeVisible({ timeout: 15_000 });
     await rollbackButton.click();
 
@@ -370,6 +379,8 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
     const reviews = sent.filter((r) => r.route === "rollback" && r.body.dryRun === true);
     expect(reviews.some((r) => r.refused && r.body.acknowledgeUpgrades === undefined)).toBe(true);
     expect(reviews.some((r) => !r.refused && JSON.stringify(r.body.acknowledgeUpgrades) === JSON.stringify(acks))).toBe(true);
+    // the Preview card's Roll back targeted the deploy before the live one
+    expect(sent.filter((r) => r.route === "rollback").every((r) => r.body.targetDeploymentId === ROLL_FORWARD_TARGET)).toBe(true);
     expect(pageErrors).toEqual([]);
   });
   // Story 6.4: the rollback restores the code by default (the data is kept, the newer additive migration noted); the data
@@ -392,10 +403,11 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
     }
     await expect(shell).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("project-switcher")).toHaveAttribute("data-project", "acme-saas");
-    await page.getByTestId("sidebar-item-connections").click();
+    // Story 11.10: Roll back lives on the Deploys page; Preview's card rolls back to the deploy before the live one.
+    await page.goto("/p/acme-saas/deploys?env=preview");
 
     // code only (the default): the plan says the data is kept, and the rollback sends no restore
-    const rollbackButton = page.getByTestId(`rollback-button-${ROLLBACK_TARGET}`);
+    const rollbackButton = page.getByTestId("deploys-env-rollback-preview");
     await expect(rollbackButton).toBeVisible({ timeout: 15_000 });
     await rollbackButton.click();
     let modal = page.getByTestId("rollback-confirmation-modal");

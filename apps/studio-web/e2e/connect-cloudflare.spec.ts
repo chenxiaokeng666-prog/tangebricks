@@ -37,8 +37,9 @@ test.describe("Story 5.2: Guided Connect Cloudflare Wizard & Per-Permission Veri
     await expect(zeroModal).toBeHidden();
 
     await expect(page.getByTestId("view-connections")).toBeVisible();
-    await expect(page.getByTestId("cloudflare-connection-card")).toBeVisible();
-    await expect(page.getByTestId("cloudflare-byoc-explanation")).toHaveText("Your backend runs in your own Cloudflare account. We never host it.");
+    // Story 11.10: the Connections page's Cloudflare account section
+    await expect(page.getByTestId("cloudflare-account")).toHaveAttribute("data-state", "not-connected");
+    await expect(page.getByTestId("cloudflare-account")).toContainText("Your app runs in your own Cloudflare account. Studio never hosts it.");
     await expect(page.getByTestId("cloudflare-connection-status")).toContainText("Not connected");
 
     // 4. Verify Connect Cloudflare wizard modal
@@ -77,20 +78,8 @@ test.describe("Story 5.2: Guided Connect Cloudflare Wizard & Per-Permission Veri
     await expect(page.getByTestId("connect-cloudflare-modal")).toHaveCount(0);
     await expect(page.getByTestId("cloudflare-connection-status")).toContainText("Connected");
     await expect(page.getByTestId("cloudflare-connected-account-name")).toHaveText("Acme BYOC Production");
-    await expect(page.getByTestId("cloudflare-env-badge-preview")).toContainText("preview · byoc");
-    await expect(page.getByTestId("cloudflare-env-badge-production")).toContainText("production · byoc");
-    await expect(page.getByTestId("cloudflare-connected-token-ref")).toContainText("••••8842");
-
-    // Verify computed styles on connected status badge and environment badges
-    const badgeStyles = await page.getByTestId("cloudflare-connection-status").evaluate((el) => {
-      const cs = window.getComputedStyle(el);
-      return {
-        borderStyle: cs.borderStyle,
-        fontWeight: Number(cs.fontWeight) || 600,
-      };
-    });
-    expect(badgeStyles.borderStyle).not.toBe("none");
-    expect(badgeStyles.fontWeight).toBeGreaterThanOrEqual(500);
+    // The environments' targets are on the Deploys page now (story 11.1); Connections shows the account and the token.
+    await expect(page.getByTestId("cloudflare-connected-token-hint")).toHaveText("••••8842");
 
     // 7. Reload browser (F5) and verify connected Cloudflare account & preview/production targets persist from STUDIO_DB
     await page.reload();
@@ -100,8 +89,8 @@ test.describe("Story 5.2: Guided Connect Cloudflare Wizard & Per-Permission Veri
     await page.getByTestId("sidebar-item-connections").click();
     await expect(page.getByTestId("cloudflare-connection-status")).toContainText("Connected");
     await expect(page.getByTestId("cloudflare-connected-account-name")).toHaveText("Acme BYOC Production");
-    await expect(page.getByTestId("cloudflare-env-badge-preview")).toContainText("preview · byoc");
-    await expect(page.getByTestId("cloudflare-env-badge-production")).toContainText("production · byoc");
+    await page.getByTestId("sidebar-item-deploys").click();
+    await expect(page.getByTestId("view-deploys")).toBeVisible();
 
     // 8. Verify zero plaintext token leakage in DOM
     const domHtml = await page.content();

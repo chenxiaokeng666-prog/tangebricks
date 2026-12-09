@@ -381,15 +381,15 @@ export async function revertProjectToRevision(project: string, targetRevision: n
   return (await res.json()) as CommitOpsResponse;
 }
 
-export async function fetchProjectSecrets(project: string): Promise<StudioSecretMetadata[]> {
-  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/secrets`, { credentials: "include" });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as {
-      error?: { message?: string };
-      message?: string;
-    } | null;
-    throw new Error(body?.error?.message ?? body?.message ?? `Failed to load secrets (${res.status})`);
-  }
+/** A refused connections or secrets call: the server's code (or REQUEST_FAILED) and message, for the copy module (AD-10). */
+async function connectionsError(res: Response, fallback: string): Promise<StudioApiError> {
+  const body = (await res.json().catch(() => null)) as { error?: { message?: string; code?: string }; message?: string } | null;
+  return new StudioApiError(res.status, body?.error?.code ?? "REQUEST_FAILED", body?.error?.message ?? body?.message ?? `${fallback} (${res.status})`);
+}
+
+export async function fetchProjectSecrets(project: string, signal?: AbortSignal): Promise<StudioSecretMetadata[]> {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/secrets`, { credentials: "include", ...(signal ? { signal } : {}) });
+  if (!res.ok) throw await connectionsError(res, "Failed to load secrets");
   const data = (await res.json()) as { secrets?: StudioSecretMetadata[] };
   return data.secrets ?? [];
 }
@@ -464,85 +464,100 @@ export async function deleteProjectSecret(project: string, ref: string, unbind =
   return (await res.json()) as DeleteSecretResponse;
 }
 
-export async function fetchProjectConnections(project: string): Promise<{
+export interface ProjectConnectionsPayload {
   connections: StudioSecretMetadata[];
   connectionRequests: StudioConnectionRequest[];
-}> {
-  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/connections`, { credentials: "include" });
-  if (!res.ok) {
-    return { connections: [], connectionRequests: [] };
-  }
-  const data = (await res.json()) as {
-    connections?: StudioSecretMetadata[];
-    connectionRequests?: StudioConnectionRequest[];
-  };
+}
+
+/** Story 11.10: the project's connections and the agents' pending connection requests; a refusal throws (AD-10). */
+export async function fetchProjectConnections(project: string, signal?: AbortSignal): Promise<ProjectConnectionsPayload> {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/connections`, { credentials: "include", ...(signal ? { signal } : {}) });
+  if (!res.ok) throw await connectionsError(res, "Failed to load connections");
+  const data = (await res.json()) as Partial<ProjectConnectionsPayload>;
   return {
     connections: data.connections ?? [],
     connectionRequests: data.connectionRequests ?? [],
   };
 }
 
-export async function testProjectConnection(
-  project: string,
-  ref: string,
-): Promise<{
+export interface ConnectionTestResult {
   ok: boolean;
   ref: string;
   status: StudioSecretStatus;
   lastCheckedAt: string;
   keyHint?: string;
-}> {
+}
+
+export async function testProjectConnection(project: string, ref: string): Promise<ConnectionTestResult> {
   const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/connections/${encodeURIComponent(ref)}/test`, {
     method: "POST",
     credentials: "include",
   });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as {
-      error?: { message?: string };
-      message?: string;
-    } | null;
-    throw new Error(body?.error?.message ?? body?.message ?? `Connection test failed (${res.status})`);
-  }
-  return (await res.json()) as {
-    ok: boolean;
-    ref: string;
-    status: StudioSecretStatus;
-    lastCheckedAt: string;
-    keyHint?: string;
-  };
+  if (!res.ok) throw await connectionsError(res, "Connection test failed");
+  return (await res.json()) as ConnectionTestResult;
+}
+
+export interface ConnectionReauthorizeResult {
+  ok: boolean;
+  ref: string;
+  status: StudioSecretStatus | "pending";
+  /** Where to sign in again; the server answers `authorizationUrl` (older answers `authorizeUrl`). */
+  authorizeUrl?: string;
+  state?: string;
 }
 
 export async function reauthorizeProjectConnection(
   project: string,
   ref: string,
   input?: { value?: string; accessToken?: string; refreshToken?: string },
-): Promise<{
-  ok: boolean;
-  ref: string;
-  status: StudioSecretStatus;
-  authorizeUrl?: string;
-  state?: string;
-}> {
+): Promise<ConnectionReauthorizeResult> {
   const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/connections/${encodeURIComponent(ref)}/reauthorize`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     credentials: "include",
     body: JSON.stringify(input ?? {}),
   });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as {
-      error?: { message?: string };
-      message?: string;
-    } | null;
-    throw new Error(body?.error?.message ?? body?.message ?? `Connection re-authorization failed (${res.status})`);
-  }
-  return (await res.json()) as {
-    ok: boolean;
-    ref: string;
-    status: StudioSecretStatus;
-    authorizeUrl?: string;
-    state?: string;
+  if (!res.ok) throw await connectionsError(res, "Connection re-authorization failed");
+  const data = (await res.json()) as ConnectionReauthorizeResult & { authorizationUrl?: string };
+  const authorizeUrl = data.authorizationUrl ?? data.authorizeUrl;
+  return {
+    ok: data.ok,
+    ref: data.ref,
+    status: data.status,
+    ...(authorizeUrl ? { authorizeUrl } : {}),
+    ...(data.state ? { state: data.state } : {}),
   };
+}
+
+export interface OAuthStartResult {
+  /** The handle the connection is saved under once the sign-in finishes. */
+  ref: string;
+  state: string;
+  /** Where the person signs in to the app. */
+  authorizeUrl: string;
+}
+
+/** Story 11.10: starts an app's OAuth sign-in for the project (`POST .../connections/oauth/:app/start`). */
+export async function startProjectOAuth(project: string, app: string, options: { ref?: string; orgId?: string } = {}): Promise<OAuthStartResult> {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/connections/oauth/${encodeURIComponent(app)}/start`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ ...(options.ref ? { ref: options.ref } : {}), ...(options.orgId ? { orgId: options.orgId } : {}) }),
+  });
+  if (!res.ok) throw await connectionsError(res, "Couldn't start the sign-in");
+  const data = (await res.json()) as { ref?: string; connectionRef?: string; state?: string; authorizeUrl?: string; authorizationUrl?: string };
+  return { ref: data.ref ?? data.connectionRef ?? options.ref ?? "", state: data.state ?? "", authorizeUrl: data.authorizeUrl ?? data.authorizationUrl ?? "" };
+}
+
+/** Story 11.10: deletes one of the project's connections (`DELETE .../connections/:ref`). */
+export async function deleteProjectConnection(project: string, ref: string): Promise<{ deleted: boolean; ref: string }> {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/connections/${encodeURIComponent(ref)}`, {
+    method: "DELETE",
+    credentials: "include",
+  });
+  if (!res.ok) throw await connectionsError(res, "Failed to delete the connection");
+  return (await res.json()) as { deleted: boolean; ref: string };
 }
 
 export interface TestStepStructuredError {
@@ -1608,9 +1623,7 @@ export async function recheckCloudflareToken(
     credentials: "include",
     body: JSON.stringify(body),
   });
-  if (!res.ok) {
-    throw new Error(`Failed to re-verify Cloudflare token (${res.status})`);
-  }
+  if (!res.ok) throw await connectionsError(res, "Failed to re-verify Cloudflare token");
   return (await res.json()) as {
     ok: boolean;
     token: CloudflareTokenMetadataSummary;
@@ -1633,9 +1646,7 @@ export async function disconnectCloudflareToken(
     method: "DELETE",
     credentials: "include",
   });
-  if (!res.ok) {
-    throw new Error(`Failed to disconnect Cloudflare token (${res.status})`);
-  }
+  if (!res.ok) throw await connectionsError(res, "Failed to disconnect Cloudflare token");
   return (await res.json()) as {
     ok: boolean;
     tokenRef: string;
@@ -1975,6 +1986,7 @@ export async function promoteEnvironmentDeployment(
   };
 }
 
+/** Asks Cloudflare whether an environment still matches what Studio deployed; Studio records the answer. */
 export async function checkProjectEnvironmentDrift(
   project: string,
   envName: "preview" | "production",
@@ -2002,9 +2014,7 @@ export async function checkProjectEnvironmentDrift(
     credentials: "include",
     body: JSON.stringify(body),
   });
-  if (!res.ok) {
-    throw new Error(`Failed to check environment drift (${res.status})`);
-  }
+  if (!res.ok) throw await connectionsError(res, "Failed to check environment drift");
   return (await res.json()) as {
     ok: boolean;
     project: string;

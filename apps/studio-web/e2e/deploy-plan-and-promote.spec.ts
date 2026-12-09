@@ -48,8 +48,10 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     }
     await expect(connectedAccount).toBeVisible({ timeout: 10_000 });
 
-    // 3. Open Pre-deploy Plan & Diff modal for preview
-    await page.getByTestId("open-deploy-plan-preview-button").click();
+    // 3. Open Pre-deploy Plan & Diff modal for preview (story 11.10: from the Deploys page's Preview card)
+    await page.getByTestId("sidebar-item-deploys").click();
+    await expect(page.getByTestId("view-deploys")).toBeVisible();
+    await page.getByTestId("deploys-env-deploy-preview").click();
     const modal = page.getByTestId("deploy-plan-modal");
     await expect(modal).toBeVisible();
 
@@ -202,18 +204,20 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     // 10. Reload page (F5) and verify deployed environment state & identical buildHash persist in D1
     await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible();
-    await page.getByTestId("sidebar-item-connections").click();
-    await expect(page.getByTestId("view-connections")).toBeVisible();
+    // Story 11.10: the environment badges left Connections; the Deploys page shows both revisions, and the
+    // environments API (what the page reads) gives the build hashes.
+    await page.getByTestId("sidebar-item-deploys").click();
+    await expect(page.getByTestId("view-deploys")).toBeVisible();
+    await expect(page.getByTestId("deploys-env-revision-preview")).toHaveText(/^r\d+$/);
+    await expect(page.getByTestId("deploys-env-revision-production")).toHaveText(/^r\d+$/);
 
-    const previewBadge = page.getByTestId("cloudflare-env-badge-preview");
-    const productionBadge = page.getByTestId("cloudflare-env-badge-production");
-    await expect(previewBadge).toContainText("preview · byoc · r");
-    await expect(productionBadge).toContainText("production · byoc · r");
-
-    const previewBuildHash = await previewBadge.getAttribute("data-build-hash");
-    const productionBuildHash = await productionBadge.getAttribute("data-build-hash");
-    expect(previewBuildHash).toBeTruthy();
-    expect(previewBuildHash).toBe(productionBuildHash);
+    const hashes = await page.evaluate(async () => {
+      const res = await fetch("/api/projects/acme-saas/environments", { credentials: "include" });
+      const body = (await res.json()) as { environments: Array<{ envName: string; buildHash?: string | null }> };
+      return Object.fromEntries(body.environments.map((e) => [e.envName, e.buildHash ?? null]));
+    });
+    expect(hashes.preview).toBeTruthy();
+    expect(hashes.preview).toBe(hashes.production);
 
     expect(pageErrors).toEqual([]);
   });
