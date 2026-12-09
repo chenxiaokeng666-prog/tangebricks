@@ -1,9 +1,13 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createEmptyBlueprint } from "@tangebricks/blueprint";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { StudioApp } from "../src/App.tsx";
 import { StudioShell } from "../src/components/StudioShell.tsx";
+import { ConnectionsPage } from "../src/pages/connections/index.tsx";
 import { useStudioStore } from "../src/store.ts";
-import { DEFAULT_CATALOG, applyStudioOps } from "../src/types.ts";
+import type { BlueprintState, StudioSecretMetadata } from "../src/types.ts";
+import { DEFAULT_CATALOG, applyStudioOps, semanticHash } from "../src/types.ts";
 
 // Story 11.10: the Connections page's own tests (secrets, app connections, the viewer) are test/connections-page.test.tsx;
 // this file keeps the inspector's inline secret creation, which seals through the same store action.
@@ -212,5 +216,180 @@ describe("Connections & Secrets Center UI & Inline Inspector Secret Creation", (
       }),
     ]);
     expect(document.body.innerHTML).not.toContain("whsec_inline_secret_4455");
+  });
+
+  // The parity scorecard's N8N-11 row cites this test (docs/n8n-parity-scorecard.md). Story 11.10: the Connections page
+  // shows the statuses (an error status reads "Check failed"), Test and Re-authorize on the real app connections, and
+  // the agents' connection requests; the inline Connect {app} on the canvas is the step picker's, after an app step.
+  it("renders Case A status chips (Connected/Expired/Revoked/Error), Test & Re-authorize actions, Agent Connection Consent Banner, and inline Connect {app} modal on canvas", async () => {
+    const conn = (ref: string, status: StudioSecretMetadata["status"], app: string, authType = "oauth2"): StudioSecretMetadata => ({
+      id: `conn_${ref}`,
+      ref,
+      kind: "api_key",
+      authType,
+      label: `${app} connection`,
+      appOrBrick: app,
+      envScope: "preview",
+      keyHint: "••••5511",
+      status,
+      usedBy: [],
+      updatedAt: "2026-04-18T00:00:00Z",
+    });
+    let listed: StudioSecretMetadata[] = [
+      conn("sec_slack_oauth", "connected", "slack"),
+      conn("sec_github_oauth", "expired", "github"),
+      conn("sec_revoked_key", "revoked", "stripe", "api-key"),
+      conn("sec_error_key", "error", "resend", "api-key"),
+    ];
+    const sent: Array<{ method: string; path: string; body: Record<string, unknown> | null }> = [];
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://studio.test");
+      const method = init?.method ?? "GET";
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
+      sent.push({ method, path: url.pathname, body });
+      const base = "/api/projects/vault-ui-proj";
+      if (url.pathname === `${base}/environments`) return json({ project: "vault-ui-proj", activeToken: null, environments: [], sandbox: null });
+      if (url.pathname === `${base}/secrets` && method === "GET") return json({ secrets: listed });
+      if (url.pathname === `${base}/connections` && method === "GET") {
+        return json({
+          project: "vault-ui-proj",
+          connections: listed,
+          connectionRequests: [
+            {
+              requestId: "req_slack_1",
+              app: "slack",
+              reason: "Needed to post invoice alerts to #finance",
+              scopes: ["chat:write"],
+              suggestedRef: "sec_slack",
+              connectUrl: "/p/vault-ui-proj/connections",
+              status: "pending",
+              requestedBy: "agent:claude-code",
+              createdAt: "2026-04-18T00:00:00Z",
+            },
+          ],
+        });
+      }
+      if (url.pathname === `${base}/connections/sec_github_oauth/test` && method === "POST") {
+        listed = listed.map((c) => (c.ref === "sec_github_oauth" ? { ...c, status: "connected", lastCheckedAt: "2026-04-18T03:00:00Z" } : c));
+        return json({ ok: true, ref: "sec_github_oauth", status: "connected", lastCheckedAt: "2026-04-18T03:00:00Z" });
+      }
+      if (url.pathname === `${base}/connections/sec_github_oauth/reauthorize` && method === "POST") {
+        return json({
+          ok: true,
+          ref: "sec_github_oauth",
+          app: "github",
+          state: "st_2",
+          authorizationUrl: "https://github.example/authorize?state=st_2",
+          status: "connected",
+        });
+      }
+      const start = url.pathname.match(/^\/api\/projects\/vault-ui-proj\/connections\/oauth\/([^/]+)\/start$/);
+      if (start && method === "POST") {
+        const ref = typeof body?.ref === "string" ? body.ref : `sec_${start[1]}_oauth`;
+        return json({ ok: true, app: start[1], ref, state: "st_1", authorizeUrl: `https://${start[1]}.example/authorize?state=st_1` });
+      }
+      return new Promise<Response>(() => {});
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ConnectionsPage />
+      </QueryClientProvider>,
+    );
+
+    // Case A status chips: each status a word beside its dot, on the app connections and on the secrets
+    expect((await screen.findByTestId("app-connection-status-sec_slack_oauth")).textContent).toBe("Connected");
+    expect(screen.getByTestId("app-connection-status-sec_github_oauth").textContent).toBe("Expired");
+    expect((await screen.findByTestId("secret-status-sec_revoked_key")).textContent).toBe("Revoked");
+    expect(screen.getByTestId("secret-status-sec_error_key").textContent).toBe("Check failed");
+    for (const id of [
+      "app-connection-status-sec_slack_oauth",
+      "app-connection-status-sec_github_oauth",
+      "secret-status-sec_revoked_key",
+      "secret-status-sec_error_key",
+    ]) {
+      expect(screen.getByTestId(id).querySelector("[data-slot=status-dot]")).not.toBeNull();
+    }
+
+    // Test: the status the API answers replaces the expired one
+    fireEvent.click(screen.getByTestId("app-connection-test-sec_github_oauth"));
+    await waitFor(() => expect(screen.getByTestId("app-connection-status-sec_github_oauth").textContent).toBe("Connected"));
+    expect(sent.some((r) => r.method === "POST" && r.path.endsWith("/connections/sec_github_oauth/test"))).toBe(true);
+
+    // Re-authorize: a fresh sign-in, with where to sign in
+    fireEvent.click(screen.getByTestId("app-connection-reauthorize-sec_github_oauth"));
+    const reauthLink = (await screen.findByTestId("oauth-continue-link")) as HTMLAnchorElement;
+    expect(reauthLink.href).toBe("https://github.example/authorize?state=st_2");
+    expect(sent.some((r) => r.method === "POST" && r.path.endsWith("/connections/sec_github_oauth/reauthorize"))).toBe(true);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("connect-app-sheet")).toBeNull());
+
+    // Agent Connection Consent Banner: the agent's request, with its reason; Connect starts the sign-in under its handle
+    const request = await screen.findByTestId("connection-request-req_slack_1");
+    expect(request.textContent).toContain("Needed to post invoice alerts to #finance");
+    fireEvent.click(within(request).getByTestId("connection-request-connect-req_slack_1"));
+    const link = (await screen.findByTestId("oauth-continue-link")) as HTMLAnchorElement;
+    expect(link.href).toBe("https://slack.example/authorize?state=st_1");
+    expect(sent.find((r) => r.method === "POST" && r.path.endsWith("/connections/oauth/slack/start"))?.body).toMatchObject({ ref: "sec_slack" });
+    cleanup();
+
+    // Inline Connect {app} on the canvas: an app step with no saved key asks for it in the step picker, there
+    const workflowBlueprint: BlueprintState = {
+      schemaVersion: 2,
+      project: "wf-editing-demo",
+      identity: "core-auth",
+      bricks: [
+        { id: "core-auth", config: { sessionDuration: 7200 } },
+        { id: "multi-workspace", config: {} },
+        { id: "in-app-notifications", config: {} },
+      ],
+      entities: [],
+      workflows: [
+        {
+          id: "wf-apps",
+          name: "App Flow",
+          trigger: { kind: "webhook" as const },
+          nodes: [{ id: "trigger", type: "core.webhook", label: "Webhook", data: {} }],
+          edges: [],
+        },
+      ],
+      secretRefs: [],
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/secrets")) return json({ secrets: [] });
+      if (url.endsWith("/ops") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as { baseRevision: number; ops: Array<Record<string, unknown>> };
+        const next = applyStudioOps(useStudioStore.getState().projectState!, body.ops as never);
+        return json({
+          revision: (body.baseRevision ?? 0) + 1,
+          semanticHash: semanticHash(next),
+          state: next,
+          author: { type: "human", id: "usr_1" },
+          summary: "r",
+          createdAt: new Date().toISOString(),
+        });
+      }
+      return new Response(JSON.stringify({ error: "unexpected request" }), { status: 404 });
+    });
+    Element.prototype.scrollIntoView = function scrollIntoView() {};
+    useStudioStore.getState().resetStore({
+      user: { id: "usr_1", email: "alice@example.com", name: "Alice" },
+      orgs: [{ id: "org_1", slug: "acme", name: "Acme", role: "owner" }],
+      activeOrgId: "org_1",
+      activeProjectId: "wf-editing-demo",
+      activeNav: "workflows",
+      currentRevision: 1,
+      projectState: workflowBlueprint,
+    });
+    render(<StudioApp />);
+    fireEvent.click(await screen.findByTestId("step-add-trigger-out"));
+    fireEvent.change(await screen.findByTestId("step-picker-search"), { target: { value: "slack post message" } });
+    fireEvent.click(screen.getAllByTestId(/^step-picker-item-int:slack\./)[0]!);
+    const connect = await screen.findByTestId("step-picker-connect");
+    expect(connect.textContent).toContain("Connect Slack");
+    expect(screen.getByTestId("step-picker-connect-value")).toBeTruthy();
   });
 });

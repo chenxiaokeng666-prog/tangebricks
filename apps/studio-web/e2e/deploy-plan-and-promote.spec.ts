@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import { MAJORS, stubMajorUpgradeStudio } from "./upgrade-ack-stubs.ts";
 import { MARKUP_NOTES, MINOR, PATCH, stubUpgradeReview } from "./upgrade-review-stubs.ts";
 import { closeMenu, openEnvironmentMenu } from "./shell-helpers.ts";
+import { measureTells } from "./tells.ts";
 
 /**
  * Story 11.3: the top bar's Deploy opens the deploy plan sheet; an unacknowledged major upgrade is still acknowledged in
@@ -67,86 +68,89 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     }
     await expect(connectedAccount).toBeVisible({ timeout: 10_000 });
 
-    // 3. Open Pre-deploy Plan & Diff modal for preview (story 11.10: from the Deploys page's Preview card)
+    // 3. Open the deploy plan for preview from the Deploys page's Preview card (story 11.3: the deploy plan sheet; story
+    // 11.10: Connections no longer holds the environment cards or the legacy plan's buttons)
     await page.getByTestId("sidebar-item-deploys").click();
     await expect(page.getByTestId("view-deploys")).toBeVisible();
     await page.getByTestId("deploys-env-deploy-preview").click();
-    const modal = page.getByTestId("deploy-plan-modal");
-    await expect(modal).toBeVisible();
+    const sheet = page.getByTestId("deploy-plan-sheet");
+    await expect(sheet).toHaveAttribute("data-env", "preview", { timeout: 15_000 });
+    await expect(sheet).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
 
-    // Verify computed styles on modal & preflight section
-    const modalStyles = await modal.evaluate((el) => {
+    // Verify computed styles on the sheet: a fixed full-height panel, with no tells
+    const sheetStyles = await page.locator("[data-slot=sheet]").evaluate((el) => {
       const cs = window.getComputedStyle(el);
-      return {
-        display: cs.display,
-        position: cs.position,
-        backgroundColor: cs.backgroundColor,
-      };
+      return { position: cs.position, display: cs.display };
     });
-    expect(modalStyles.display).toBe("flex");
-    expect(modalStyles.position).toBe("fixed");
+    expect(sheetStyles.position).toBe("fixed");
+    expect(sheetStyles.display).not.toBe("none");
+    expect(await measureTells(page, "[data-slot=sheet]")).toEqual([]);
 
-    await expect(page.getByTestId("deploy-plan-preflight")).toBeVisible();
-    await expect(page.getByTestId("deploy-plan-action-badge")).toContainText("Action: create");
-    await expect(page.getByTestId("deploy-plan-card-worker")).toBeVisible();
-    await expect(page.getByTestId("deploy-plan-card-d1")).toBeVisible();
-    await expect(page.getByTestId("deploy-plan-card-queues")).toBeVisible();
-    await expect(page.getByTestId("deploy-plan-card-crons")).toBeVisible();
-    await expect(page.getByTestId("deploy-plan-card-workflows")).toBeVisible();
+    // First-time create plan: the counts and the resources it creates
+    const counts = page.getByTestId("deploy-plan-counts");
+    await expect(counts).toContainText("Will create");
+    const planRegion = page.getByRole("region", { name: "The deploy plan" });
+    await expect(planRegion).toContainText("App code");
+    await expect(planRegion).toContainText("Database");
 
-    // Toggle expandable SQL preview on a pending D1 migration
-    const firstSqlToggle = page.locator('[data-testid^="deploy-plan-migration-sql-toggle-"]').first();
-    await expect(firstSqlToggle).toBeVisible();
-    await firstSqlToggle.click();
-    const firstSqlPreview = page.locator('pre[data-testid^="deploy-plan-migration-sql-"]').first();
-    await expect(firstSqlPreview).toContainText("CREATE TABLE");
+    // The SQL preview of a pending D1 migration, in a code well
+    await expect(planRegion.getByLabel(/^SQL of /).first()).toContainText("CREATE TABLE");
 
-    // 4. Deploy to preview -> verify noop banner on repeat plan
-    const confirmDeployBtn = page.getByTestId("confirm-and-deploy-button");
-    await expect(confirmDeployBtn).toBeEnabled();
-    await confirmDeployBtn.click();
+    // 4. Deploy to preview -> verify the noop notice on the repeat plan
+    const sheetDeploy = page.getByTestId("deploy-plan-deploy");
+    await expect(sheetDeploy).toBeEnabled();
+    await sheetDeploy.click();
+    await expect(sheet).toHaveAttribute("data-state", "deployed", { timeout: 60_000 });
+    await page.getByTestId("deploy-plan-cancel").click();
+    await expect(sheet).toHaveCount(0);
+    await page.getByTestId("deploys-env-deploy-preview").click();
+    await expect(sheet).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
+    await expect(page.getByTestId("deploy-plan-noop")).toContainText(/Preview already runs revision r\d+\. There's nothing new to deploy\./);
+    await expect(sheetDeploy).toBeDisabled();
+    await page.getByTestId("deploy-plan-cancel").click();
+    await expect(sheet).toHaveCount(0);
 
-    await expect(page.getByTestId("deploy-execution-success")).toBeVisible();
-    await expect(page.getByTestId("deploy-plan-noop-banner")).toContainText("No changes — environment is already at revision r");
-
-    // 5. Switch to production tab -> verify PRODUCTION_IDENTITY_STUB_FORBIDDEN blocker banner
-    await page.getByTestId("deploy-plan-env-tab-production").click();
-    const stubBlocker = page.getByTestId("deploy-plan-stub-identity-blocker");
+    // 5. Production -> verify the PRODUCTION_IDENTITY_STUB_FORBIDDEN blocker
+    await page.getByTestId("deploys-env-deploy-production").click();
+    await expect(sheet).toHaveAttribute("data-env", "production", { timeout: 15_000 });
+    await expect(sheet).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
+    const stubBlocker = page.getByTestId("deploy-plan-check-stub-identity");
     await expect(stubBlocker).toBeVisible();
-    await expect(stubBlocker).toContainText("PRODUCTION_IDENTITY_STUB_FORBIDDEN");
-    await expect(confirmDeployBtn).toBeDisabled();
+    await expect(stubBlocker).toContainText("Blocked");
+    await expect(sheetDeploy).toBeDisabled();
+    await expect(page.getByTestId("deploy-plan-reason")).toHaveText("Fix the checks marked Blocked or Missing to deploy");
 
-    // Verify computed style on the red blocking banner
+    // Verify computed style on the blocked check: a status word with a visible colour, no tells in the sheet
     const blockerStyle = await stubBlocker.evaluate((el) => {
       const cs = window.getComputedStyle(el);
-      return {
-        borderStyle: cs.borderStyle,
-        backgroundColor: cs.backgroundColor,
-      };
+      return { display: cs.display, color: cs.color };
     });
-    expect(blockerStyle.borderStyle).toBe("solid");
-    expect(blockerStyle.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+    expect(blockerStyle.display).not.toBe("none");
+    expect(blockerStyle.color).not.toBe("rgba(0, 0, 0, 0)");
+    expect(await measureTells(page, "[data-slot=sheet]")).toEqual([]);
 
-    // Click "Switch to Better Auth (core-auth)" -> clears stub identity blocker
-    await page.getByTestId("switch-to-core-auth-button").click();
-    await expect(stubBlocker).toHaveCount(0);
+    // "Switch to Better Auth" (core-auth) clears the stub identity blocker
+    await page.getByTestId("deploy-plan-switch-identity").click();
+    await expect(stubBlocker).toHaveCount(0, { timeout: 15_000 });
 
-    // 6. Add the required core-auth secret inline via the preflight checklist. Production never generates
-    // BETTER_AUTH_SECRET (story 1.19), so the owner supplies it here; the GitHub OAuth secrets are optional and get
-    // no input.
+    // 6. Add the required core-auth secret inline from the checks. Production never generates BETTER_AUTH_SECRET (story
+    // 1.19), so the owner supplies it here; the GitHub OAuth secrets are optional and get no input.
     for (const secName of ["BETTER_AUTH_SECRET"]) {
-      const input = page.getByTestId(`inline-secret-input-${secName}`);
+      const input = page.getByTestId(`deploy-plan-secret-input-${secName}`);
       await expect(input).toBeVisible();
       await input.fill(`val_${secName.toLowerCase()}_e2e_123456`);
-      await page.getByTestId(`inline-secret-save-${secName}`).click();
-      await expect(page.getByTestId(`preflight-secret-row-${secName}`)).toContainText("present ✓");
+      await page.getByTestId(`deploy-plan-secret-save-${secName}`).click();
+      await expect(page.getByTestId(`deploy-plan-check-secret-${secName}`)).toContainText("is set", { timeout: 15_000 });
     }
     for (const secName of ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"]) {
-      await expect(page.getByTestId(`inline-secret-input-${secName}`)).toHaveCount(0);
-      await expect(page.getByTestId(`preflight-secret-row-${secName}`)).toContainText("optional, not configured");
+      await expect(page.getByTestId(`deploy-plan-secret-input-${secName}`)).toHaveCount(0);
+      await expect(page.getByTestId(`deploy-plan-check-secret-${secName}`)).toContainText("Optional");
     }
+    await page.getByTestId("deploy-plan-cancel").click();
+    await expect(sheet).toHaveCount(0);
 
-    // 7. Register a pending destructive migration on preview and verify Destructive Migration Guard
+    // 7. Register a pending destructive migration on preview and verify the Destructive Migration Guard. The sheet hands
+    // a data-deleting deploy to the full plan, where the confirm lives until story 11.4.
     await page.evaluate(async () => {
       await fetch("/api/projects/acme-saas/environments/preview/plan", {
         method: "POST",
@@ -163,7 +167,25 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
       });
     });
 
-    await page.getByTestId("deploy-plan-env-tab-preview").click();
+    await page.getByTestId("deploys-env-deploy-preview").click();
+    await expect(sheet).toHaveAttribute("data-env", "preview", { timeout: 15_000 });
+    const handoff = page.getByTestId("deploy-plan-full-plan-callout");
+    await expect(handoff).toContainText("This deploy deletes data.");
+    await handoff.getByRole("button", { name: "Open the full plan" }).click();
+    await expect(sheet).toHaveCount(0);
+
+    const modal = page.getByTestId("deploy-plan-modal");
+    await expect(modal).toBeVisible();
+    // Verify computed styles on the full plan
+    const modalStyles = await modal.evaluate((el) => {
+      const cs = window.getComputedStyle(el);
+      return { display: cs.display, position: cs.position };
+    });
+    expect(modalStyles.display).toBe("flex");
+    expect(modalStyles.position).toBe("fixed");
+    await expect(page.getByTestId("deploy-plan-preflight")).toBeVisible();
+
+    const confirmDeployBtn = page.getByTestId("confirm-and-deploy-button");
     const destructiveGuard = page.getByTestId("destructive-migration-guard");
     await expect(destructiveGuard).toBeVisible();
     await expect(destructiveGuard).toContainText("drop_table");

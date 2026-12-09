@@ -2,6 +2,15 @@ import { expect, test } from "@playwright/test";
 import { currentProject, newProject, pickProject } from "./shell-helpers.ts";
 import { holdAcmeCloudflareTokens, releaseAcmeCloudflareTokens } from "./acme-cloudflare-tokens.ts";
 
+/** The project's Cloudflare targets as the environments API (what the Deploys page reads) lists them. */
+async function cloudflareTargets(page: import("@playwright/test").Page, slug: string): Promise<string[]> {
+  return page.evaluate(async (project) => {
+    const res = await fetch(`/api/projects/${project}/environments`, { credentials: "include" });
+    const body = (await res.json()) as { environments?: Array<{ envName: string }> };
+    return (body.environments ?? []).map((e) => e.envName).sort();
+  }, slug);
+}
+
 test.describe("Story 5.2: Guided Connect Cloudflare Wizard & Per-Permission Verifier (Real Backend)", () => {
   // Acme's deploy tokens are shared: this spec takes its turn (see acme-cloudflare-tokens.ts).
   test.afterEach(releaseAcmeCloudflareTokens);
@@ -80,6 +89,18 @@ test.describe("Story 5.2: Guided Connect Cloudflare Wizard & Per-Permission Veri
     await expect(page.getByTestId("cloudflare-connected-account-name")).toHaveText("Acme BYOC Production");
     // The environments' targets are on the Deploys page now (story 11.1); Connections shows the account and the token.
     await expect(page.getByTestId("cloudflare-connected-token-hint")).toHaveText("••••8842");
+    // preview and production targets were created for the project, as the environments API lists them
+    await expect.poll(() => cloudflareTargets(page, projectSlug)).toEqual(["preview", "production"]);
+
+    // Verify computed styles on the connected status: a status dot beside a readable word
+    const badgeStyles = await page.getByTestId("cloudflare-connection-status").evaluate((el) => {
+      const dot = el.querySelector("[data-slot=status-dot]");
+      const cs = window.getComputedStyle(el);
+      return { hasDot: Boolean(dot), fontWeight: Number(cs.fontWeight) || 400, display: cs.display };
+    });
+    expect(badgeStyles.hasDot).toBe(true);
+    expect(badgeStyles.display).not.toBe("none");
+    expect(badgeStyles.fontWeight).toBeGreaterThanOrEqual(400);
 
     // 7. Reload browser (F5) and verify connected Cloudflare account & preview/production targets persist from STUDIO_DB
     await page.reload();
@@ -91,6 +112,9 @@ test.describe("Story 5.2: Guided Connect Cloudflare Wizard & Per-Permission Veri
     await expect(page.getByTestId("cloudflare-connected-account-name")).toHaveText("Acme BYOC Production");
     await page.getByTestId("sidebar-item-deploys").click();
     await expect(page.getByTestId("view-deploys")).toBeVisible();
+    await expect(page.getByTestId("deploys-env-card-preview")).toBeVisible();
+    await expect(page.getByTestId("deploys-env-card-production")).toBeVisible();
+    expect(await cloudflareTargets(page, projectSlug)).toEqual(["preview", "production"]);
 
     // 8. Verify zero plaintext token leakage in DOM
     const domHtml = await page.content();
