@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DeployPlanError, StudioApiError, executeEnvironmentDeploy, fetchEnvironmentDeployPlan, promoteEnvironmentDeployment } from "../api.ts";
 import type { DeployExecutionResponse, DeployPlanPayload } from "../api.ts";
 import { ENVIRONMENTS_UPDATED_EVENT } from "./environments.ts";
@@ -13,7 +13,7 @@ import { ENVIRONMENTS_UPDATED_EVENT } from "./environments.ts";
 export type PlanEnvironment = "preview" | "production";
 
 /** `['p', projectId, 'deploy-plan', envName]`; without an environment, the prefix both share. */
-function deployPlanKey(projectId: string, envName?: PlanEnvironment) {
+export function deployPlanKey(projectId: string, envName?: PlanEnvironment) {
   return envName === undefined ? (["p", projectId, "deploy-plan"] as const) : (["p", projectId, "deploy-plan", envName] as const);
 }
 
@@ -48,15 +48,28 @@ export function useDeployPlan(projectId: string | null, envName: PlanEnvironment
   });
 }
 
-export interface DeployVariables {
-  envName: PlanEnvironment;
+/**
+ * `['p', projectId, 'deploy', envName]`: the deploy (or promote) of one environment in this tab. A sheet closed while it
+ * runs leaves it running; a sheet opened again finds it here, shows its progress and starts no second one.
+ */
+function deployMutationKey(projectId: string, envName: PlanEnvironment) {
+  return ["p", projectId, "deploy", envName] as const;
 }
 
-/** Deploys (Preview) or promotes (Production). On success the deploy-state hooks load again, through the shell's event. */
-export function useDeployEnvironment(projectId: string | null, orgId?: string | null) {
+/** Whether a deploy of `envName` started in this tab is still running (from this sheet or one closed since). */
+export function useDeployInFlight(projectId: string | null, envName: PlanEnvironment): boolean {
+  return useIsMutating({ mutationKey: deployMutationKey(projectId ?? "", envName) }) > 0;
+}
+
+/**
+ * Deploys (Preview) or promotes (Production) `envName`. On success the deploy-state hooks load again, through the shell's
+ * event; that runs even when the sheet that started it has closed.
+ */
+export function useDeployEnvironment(projectId: string | null, envName: PlanEnvironment, orgId?: string | null) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ envName }: DeployVariables): Promise<DeployExecutionResponse> => {
+    mutationKey: deployMutationKey(projectId ?? "", envName),
+    mutationFn: async (): Promise<DeployExecutionResponse> => {
       const body = orgId ? { orgId } : {};
       try {
         return envName === "production"

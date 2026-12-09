@@ -1066,6 +1066,16 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
         console.error("studio_mcp_tokens.last_used_at column not added:", error instanceof Error ? error.message : error);
       }
     });
+  // Story 11.3: each deploy token's last Re-check result (passed or not). Added here only, as last_used_at is (migration
+  // 0012 is a no-op for the same reason as 0011).
+  await db
+    .prepare("ALTER TABLE deploy_tokens ADD COLUMN last_check_json TEXT")
+    .run()
+    .catch((error: unknown) => {
+      if (!/duplicate column name/i.test(error instanceof Error ? `${error.message} ${String((error as { cause?: unknown }).cause ?? "")}` : String(error))) {
+        console.error("deploy_tokens.last_check_json column not added:", error instanceof Error ? error.message : error);
+      }
+    });
   // Story 0.21: the shared rate limiter's counters for the custom login and signup (hashed keys only, no workspace).
   // A failure is logged, not thrown: the limiter then fails closed with 503 RATE_LIMIT_UNAVAILABLE on auth routes.
   await applyMigration(db, PX_RATE_LIMITS_DDL).catch((error: unknown) => {

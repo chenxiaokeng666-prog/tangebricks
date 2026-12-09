@@ -1,15 +1,15 @@
 import { ArrowClockwiseIcon, ArrowSquareOutIcon, KeyIcon, RocketLaunchIcon, UserSwitchIcon, WrenchIcon } from "@phosphor-icons/react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import { PLAN_SHEET_COPY, environmentName } from "../../copy/deploys.ts";
 import { describeError, errorCopy } from "../../copy/errors.ts";
 import { readinessCopy, subjectOfIssue } from "../../copy/readiness.ts";
 import { useCloudflareTokens, useRecheckCloudflareToken } from "../../data/cloudflare-tokens.ts";
-import { useDeployEnvironment, useDeployPlan } from "../../data/deploy-plan.ts";
+import { deployPlanKey, useDeployEnvironment, useDeployInFlight, useDeployPlan } from "../../data/deploy-plan.ts";
 import type { PlanEnvironment } from "../../data/deploy-plan.ts";
 import { useCan } from "../../data/permissions.ts";
 import { useReadinessIssues } from "../../data/readiness.ts";
-import { useTryYourApp } from "../../data/sandbox.ts";
+import { useTryYourApp, useTryYourAppState } from "../../data/sandbox.ts";
 import { sealNewSecret } from "../../data/secrets.ts";
 import type { SidebarTarget } from "../../shell/sidebar-items.ts";
 import { useStudioStore } from "../../store.ts";
@@ -152,7 +152,10 @@ function PlanSheet({ open, project, orgId, envName, onClose, onOpenFullPlan, onF
   const plan = useDeployPlan(project, envName, { orgId, enabled: open });
   const tokens = useCloudflareTokens(orgId, open);
   const recheck = useRecheckCloudflareToken(orgId);
-  const deploy = useDeployEnvironment(project, orgId);
+  const deploy = useDeployEnvironment(project, envName, orgId);
+  // A deploy of this environment still running from a sheet closed since: its progress shows here, and no second starts.
+  const inFlight = useDeployInFlight(project, envName);
+  const queryClient = useQueryClient();
 
   // The stub-identity fix: core-auth on (its "paid" profile without an email sender), and the identity set to it.
   const switchIdentity = useMutation({
@@ -178,7 +181,7 @@ function PlanSheet({ open, project, orgId, envName, onClose, onOpenFullPlan, onF
   const checks = data ? planChecks(data, project, projectState) : [];
   const parts = data ? planParts(data) : null;
   const token = data ? tokenLine(planTokenRef(data), tokens.data ?? [], now) : null;
-  const deploying = deploy.isPending;
+  const deploying = deploy.isPending || inFlight;
   const deployed = result?.ok ? result : null;
   const failed = deploy.isError || (refusal !== null && handoff === null);
 
@@ -189,13 +192,15 @@ function PlanSheet({ open, project, orgId, envName, onClose, onOpenFullPlan, onF
       ? PLAN_SHEET_COPY.deployingReason
       : handoff
         ? PLAN_SHEET_COPY.fullPlan.reason
-        : !data
-          ? PLAN_SHEET_COPY.loadingReason
-          : data.action === "noop"
-            ? PLAN_SHEET_COPY.noopReason
-            : planBlocked(data)
-              ? PLAN_SHEET_COPY.blockedReason
-              : null);
+        : failed
+          ? PLAN_SHEET_COPY.planAgainReason
+          : !data
+            ? PLAN_SHEET_COPY.loadingReason
+            : data.action === "noop"
+              ? PLAN_SHEET_COPY.noopReason
+              : planBlocked(data)
+                ? PLAN_SHEET_COPY.blockedReason
+                : null);
   const readyLine = data ? PLAN_SHEET_COPY.readyReason(env, data.revision ?? null) : "";
 
   const tokenItem: CheckListItem | null = token
@@ -217,13 +222,7 @@ function PlanSheet({ open, project, orgId, envName, onClose, onOpenFullPlan, onF
             word: token.word,
             sentence: token.sentence,
             ...(() => {
-              const lines = [
-                token.meta,
-                recheck.data && !recheck.data.ok && recheck.data.verification.missingPermissionLabels.length > 0
-                  ? PLAN_SHEET_COPY.token.missingPermissions(recheck.data.verification.missingPermissionLabels)
-                  : null,
-                recheck.isError ? describeError(recheck.error).text : null,
-              ].filter(Boolean);
+              const lines = [token.meta, recheck.isError ? describeError(recheck.error).text : null].filter(Boolean);
               return lines.length > 0 ? { meta: lines.join(" ") } : {};
             })(),
             ...(token.tokenRef
@@ -295,10 +294,7 @@ function PlanSheet({ open, project, orgId, envName, onClose, onOpenFullPlan, onF
                 why: copy.fix ?? described.text,
                 fix: {
                   label: PLAN_SHEET_COPY.planAgain,
-                  onClick: () => {
-                    deploy.reset();
-                    void plan.refetch();
-                  },
+                  onClick: planAgain,
                 },
                 ...(described.details ? { details: described.details } : {}),
               },
@@ -306,9 +302,17 @@ function PlanSheet({ open, project, orgId, envName, onClose, onOpenFullPlan, onF
           })()
         : null;
 
+  // After a failure or a refusal, Deploy waits for a fresh plan: the refusal's own plan when it carried one.
+  function planAgain() {
+    const carried = result && !result.ok ? (result.plan ?? null) : null;
+    deploy.reset();
+    if (carried) queryClient.setQueryData(deployPlanKey(project, envName), carried);
+    else void plan.refetch();
+  }
+
   const send = () => {
-    if (!deployGate.allowed || reason !== null) return;
-    deploy.mutate({ envName });
+    if (!deployGate.allowed || reason !== null || deploying) return;
+    deploy.mutate();
   };
   const handoffCallout = handoff ? (
     <div data-testid="deploy-plan-full-plan-callout">
@@ -442,6 +446,9 @@ function SandboxSheet({ open, project, orgId, onClose, onFix }: DeployPlanSheetP
   const projectState = useStudioStore((s) => s.projectState);
   const issues = useReadinessIssues().filter((issue) => issue.severity === "error");
   const start = useTryYourApp(project, orgId);
+  // A sandbox deploy still running from a sheet closed since (or Overview's Try your app): shown, never started twice.
+  const tryState = useTryYourAppState(project);
+  const running = start.isPending || Boolean(tryState?.pending);
 
   const items: CheckListItem[] =
     issues.length === 0
@@ -463,9 +470,9 @@ function SandboxSheet({ open, project, orgId, onClose, onFix }: DeployPlanSheetP
           };
         });
 
-  const reason = deployGate.reason ?? (start.isPending ? PLAN_SHEET_COPY.deployingReason : issues.length > 0 ? PLAN_SHEET_COPY.blockedReason : null);
+  const reason = deployGate.reason ?? (running ? PLAN_SHEET_COPY.deployingReason : issues.length > 0 ? PLAN_SHEET_COPY.blockedReason : null);
   const done = start.isSuccess ? start.data : null;
-  const progress: ProgressStep[] | null = start.isPending
+  const progress: ProgressStep[] | null = running
     ? [{ id: "sandbox", title: PLAN_SHEET_COPY.title(env), sentence: PLAN_SHEET_COPY.sandbox.runningSentence, state: "running" }]
     : done
       ? [{ id: "sandbox", title: PLAN_SHEET_COPY.title(env), sentence: PLAN_SHEET_COPY.sandbox.doneSentence(done.revision), state: "done" }]
@@ -508,14 +515,14 @@ function SandboxSheet({ open, project, orgId, onClose, onFix }: DeployPlanSheetP
             <Button
               variant="primary"
               icon={RocketLaunchIcon}
-              loading={start.isPending}
+              loading={running}
               onClick={() => {
-                if (deployGate.allowed && reason === null) start.mutate({ previousDeployId: null, lastTryMs: null });
+                if (deployGate.allowed && reason === null && !running) start.mutate({ previousDeployId: null, lastTryMs: null });
               }}
               aria-describedby={reasonId}
               reasonPlacement="tooltip"
               data-testid="deploy-plan-deploy"
-              disabled={reason !== null && !start.isPending}
+              disabled={reason !== null && !running}
               disabledReason={reason ?? ""}
             >
               {PLAN_SHEET_COPY.title(env)}
@@ -527,7 +534,7 @@ function SandboxSheet({ open, project, orgId, onClose, onFix }: DeployPlanSheetP
       <div
         data-testid="deploy-plan-sheet"
         data-env="sandbox"
-        data-state={start.isPending ? "deploying" : done ? "deployed" : "ready"}
+        data-state={running ? "deploying" : done ? "deployed" : "ready"}
         className="flex min-w-0 flex-col gap-6"
       >
         {progress ? (

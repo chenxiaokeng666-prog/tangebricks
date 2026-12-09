@@ -168,6 +168,9 @@ test.describe("Deploy plan sheet (story 11.3)", () => {
     await expect(viewer.getByTestId("overview-next-action")).toBeDisabled();
     await expect(viewer.getByTestId("deploy-button")).toBeDisabled();
     await viewer.evaluate((p) => window.dispatchEvent(new CustomEvent("studio:open-deploy", { detail: { project: p, envName: "preview" } })), project);
+    await viewer.waitForTimeout(500);
+    await expect(viewer.getByTestId("deploy-plan-sheet")).toHaveCount(0);
+    await expect(viewer.getByTestId("deploy-plan-modal")).toHaveCount(0);
     await viewer.goto(`/p/${project}/deploys`);
     await expect(viewer.getByTestId("view-deploys")).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
     expect(await viewer.locator("[data-testid^=deploys-env-deploy-]").count()).toBe(0);
@@ -177,5 +180,34 @@ test.describe("Deploy plan sheet (story 11.3)", () => {
     await expect(viewer.getByTestId("deploy-plan-modal")).toHaveCount(0);
     await expect(viewer.locator("body")).not.toContainText("4/4");
     await close();
+
+    // A deploy left running by a closed sheet shows in the next one, which can't start a second (the deploy is held
+    // until the sheet was opened again).
+    let releaseDeploy: () => void = () => {};
+    const deployHeld = new Promise<void>((resolve) => (releaseDeploy = resolve));
+    let deploys = 0;
+    await page.route(`**/api/projects/${project}/environments/preview/deploy**`, async (route) => {
+      deploys += 1;
+      await deployHeld;
+      await route.continue();
+    });
+    await next.click();
+    await expect(sheet).toHaveAttribute("data-env", "preview");
+    await expect(page.getByTestId("deploy-plan-reason")).toHaveText(/^Deploys revision r\d+ to Preview\.$/, { timeout: 15_000 });
+    await page.getByTestId("deploy-plan-deploy").click();
+    await expect(sheet).toHaveAttribute("data-state", "deploying");
+    await page.getByTestId("deploy-plan-cancel").click();
+    await expect(sheet).toHaveCount(0);
+    await page.getByTestId("deploy-button").click();
+    await expect(sheet).toHaveAttribute("data-state", "deploying", { timeout: 15_000 });
+    await expect(page.getByTestId("deploy-plan-progress")).toBeVisible();
+    // Deploy is busy (a loading button drops its click): clicking it starts no second deploy.
+    await expect(page.getByTestId("deploy-plan-deploy")).toHaveAttribute("aria-busy", "true");
+    await page.getByTestId("deploy-plan-deploy").click();
+    await expect(page.getByTestId("deploy-plan-reason")).toHaveText("The deploy is running");
+    releaseDeploy();
+    await expect(sheet).not.toHaveAttribute("data-state", "deploying", { timeout: 60_000 });
+    expect(deploys).toBe(1);
+    await page.unroute(`**/api/projects/${project}/environments/preview/deploy**`);
   });
 });

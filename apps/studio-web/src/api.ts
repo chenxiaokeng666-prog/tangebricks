@@ -971,6 +971,17 @@ export interface CloudflareTokenMetadataSummary {
   createdAt: string;
   lastVerifiedAt: string | null;
   revokedAt?: string | null;
+  /** Story 11.3: the last Re-check's result, passed or not (absent from an older Studio, null before any Re-check). */
+  lastCheck?: CloudflareTokenLastCheck | null;
+}
+
+/** Story 11.3: one Re-check of a deploy token. `lastVerifiedAt` moves only when a check passes; this keeps a failed one. */
+interface CloudflareTokenLastCheck {
+  at: string;
+  ok: boolean;
+  status: "active" | "disabled" | "expired" | "invalid";
+  isGlobalApiKey: boolean;
+  missingPermissions: string[];
 }
 
 interface BlueprintDriftReportPayload {

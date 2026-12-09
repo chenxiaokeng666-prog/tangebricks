@@ -275,20 +275,22 @@ export function planTokenRef(plan: DeployPlanPayload): string | null {
 }
 
 /**
- * The token line: the token's last real check, from the cloudflare-tokens list. A token Studio never checked says so;
- * an expired or revoked one says what to do. The time is the server's `lastVerifiedAt`, which only a working check
- * moves.
+ * The token line: the token's last real check, from the cloudflare-tokens list. `lastVerifiedAt` is the last check that
+ * passed; `lastCheck` is the last Re-check, passed or not. When the latest check failed (missing permissions, a Global API
+ * Key), the line says so and never "works", even after the sheet is opened again. A token Studio never checked says so;
+ * an expired or revoked one says what to do.
  */
 export function tokenLine(tokenRef: string | null, tokens: readonly CloudflareTokenMetadataSummary[], now: number): TokenLine {
   const token = tokenRef ? tokens.find((t) => t.tokenRef === tokenRef) : undefined;
   if (!token) return { status: "warn", word: COPY.words.unknown, sentence: COPY.token.notListed, tokenRef };
-  const checkedAge = token.lastVerifiedAt ? relativeAge(token.lastVerifiedAt, now) : "";
+  const goodAge = token.lastVerifiedAt ? relativeAge(token.lastVerifiedAt, now) : "";
+  const lastGood = goodAge ? { meta: COPY.token.lastGood(goodAge) } : {};
   if (token.status === "expired") {
     return {
       status: "danger",
       word: COPY.words.expired,
       sentence: COPY.token.expired(token.accountName, token.tokenLast4),
-      ...(checkedAge ? { meta: COPY.token.lastGood(checkedAge) } : {}),
+      ...lastGood,
       tokenRef: token.tokenRef,
     };
   }
@@ -297,17 +299,31 @@ export function tokenLine(tokenRef: string | null, tokens: readonly CloudflareTo
       status: "danger",
       word: COPY.words.revoked,
       sentence: COPY.token.revoked(token.accountName, token.tokenLast4),
-      ...(checkedAge ? { meta: COPY.token.lastGood(checkedAge) } : {}),
+      ...lastGood,
       tokenRef: token.tokenRef,
     };
   }
-  if (!checkedAge)
+  const check = token.lastCheck ?? null;
+  const checkIsLatest = check !== null && (!token.lastVerifiedAt || Date.parse(check.at) >= Date.parse(token.lastVerifiedAt));
+  if (check && checkIsLatest && !check.ok) {
+    const failedAge = relativeAge(check.at, now);
+    return {
+      status: "danger",
+      word: COPY.words.checkFailed,
+      sentence: check.isGlobalApiKey
+        ? COPY.token.globalKey(token.accountName, token.tokenLast4)
+        : COPY.token.noPermissions(token.accountName, token.tokenLast4, check.missingPermissions),
+      meta: [COPY.token.lastChecked(failedAge), goodAge ? COPY.token.lastGood(goodAge) : null].filter(Boolean).join(". "),
+      tokenRef: token.tokenRef,
+    };
+  }
+  if (!goodAge)
     return { status: "warn", word: COPY.words.neverChecked, sentence: COPY.token.neverChecked(token.accountName, token.tokenLast4), tokenRef: token.tokenRef };
   return {
     status: "ok",
     word: COPY.words.working,
     sentence: COPY.token.line(token.accountName, token.tokenLast4),
-    meta: COPY.token.lastChecked(checkedAge),
+    meta: COPY.token.lastChecked(goodAge),
     tokenRef: token.tokenRef,
   };
 }
@@ -317,9 +333,11 @@ export function tokenLine(tokenRef: string | null, tokens: readonly CloudflareTo
 
 export type FullPlanReason = "major" | "destructive" | null;
 
-/** Why this deploy must go through the full plan: an unacknowledged major upgrade, or a migration that deletes data. */
+/** Why this deploy must go through the full plan: a major upgrade (planned or refused), or a migration that deletes data. */
 export function fullPlanReason(plan: DeployPlanPayload | null, refusalCode: string | null): FullPlanReason {
   if (refusalCode === "UPGRADE_MAJOR_REQUIRES_ACK") return "major";
+  // A major upgrade the plan already shows goes to the full plan before any deploy (its acknowledgement is there).
+  if (plan?.upgrades?.review?.bricks.some((b) => b.kind === "major")) return "major";
   if (plan && plan.d1.destructiveWarnings.length > 0) return "destructive";
   if (refusalCode === "DESTRUCTIVE_MIGRATION_CONFIRMATION_REQUIRED") return "destructive";
   return null;

@@ -227,6 +227,44 @@ describe("tokenLine", () => {
     expect(tokenLine("tok_1", [token({ status: "revoked", lastVerifiedAt: null })], NOW)).toMatchObject({ status: "danger", word: "Revoked" });
   });
 
+  it("shows a failed last check, never 'works', even with an older passing check", () => {
+    const failedAt = new Date(NOW - 60_000).toISOString();
+    const missing = tokenLine(
+      "tok_1",
+      [token({ lastCheck: { at: failedAt, ok: false, status: "active", isGlobalApiKey: false, missingPermissions: ["D1 Edit", "Workers Scripts Edit"] } })],
+      NOW,
+    );
+    expect(missing).toMatchObject({ status: "danger", word: "Check failed", tokenRef: "tok_1" });
+    expect(missing.sentence).toBe(
+      "The Cloudflare token for Acme (ending 4411) doesn't have the permissions Studio needs: D1 Edit, Workers Scripts Edit. Connect a token with them in Connections.",
+    );
+    expect(missing.sentence).not.toContain("works");
+    expect(missing.meta).toBe("Last checked 1 min ago. Last worked 5 min ago");
+    const globalKey = tokenLine(
+      "tok_1",
+      [token({ lastCheck: { at: failedAt, ok: false, status: "active", isGlobalApiKey: true, missingPermissions: [] } })],
+      NOW,
+    );
+    expect(globalKey).toMatchObject({ status: "danger", word: "Check failed" });
+    expect(globalKey.sentence).toContain("is a Global API Key");
+  });
+
+  it("trusts a passing check that came after a failed one", () => {
+    const olderFailure = new Date(NOW - 10 * 60_000).toISOString();
+    const line = tokenLine(
+      "tok_1",
+      [token({ lastCheck: { at: olderFailure, ok: false, status: "active", isGlobalApiKey: false, missingPermissions: ["D1 Edit"] } })],
+      NOW,
+    );
+    expect(line).toMatchObject({ status: "ok", word: "Working", meta: "Last checked 5 min ago" });
+    const passed = tokenLine(
+      "tok_1",
+      [token({ lastCheck: { at: new Date(NOW - 5 * 60_000).toISOString(), ok: true, status: "active", isGlobalApiKey: false, missingPermissions: [] } })],
+      NOW,
+    );
+    expect(passed).toMatchObject({ status: "ok", word: "Working" });
+  });
+
   it("never claims a check for a token the list doesn't hold", () => {
     const line = tokenLine("tok_gone", [token()], NOW);
     expect(line.status).toBe("warn");
@@ -249,6 +287,14 @@ describe("fullPlanReason", () => {
     destructive.d1.destructiveWarnings = [{ migrationName: "m", statement: "s", kind: "drop_table", affectedTable: "t", message: "x" }];
     expect(fullPlanReason(destructive, null)).toBe("destructive");
     expect(fullPlanReason(null, "DEPLOY_FAILED")).toBeNull();
+  });
+
+  it("hands a major upgrade the plan shows to the full plan before any deploy", () => {
+    const brick = { id: "core-auth", from: "1.2.0", to: "2.0.0", acknowledgement: null, changelog: [], migrations: [], settings: [], settingErrors: [] };
+    const major = plan({ upgrades: { upgradeAvailable: true, highest: "major", review: { bricks: [{ ...brick, kind: "major" }] } } });
+    expect(fullPlanReason(major, null)).toBe("major");
+    const minor = plan({ upgrades: { upgradeAvailable: true, highest: "minor", review: { bricks: [{ ...brick, to: "1.3.0", kind: "minor" }] } } });
+    expect(fullPlanReason(minor, null)).toBeNull();
   });
 });
 

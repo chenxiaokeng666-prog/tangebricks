@@ -143,6 +143,7 @@ export const PLAN_SHEET_COPY = {
     unknown: "Unknown",
     review: "Review",
     nothing: "Nothing to do",
+    checkFailed: "Check failed",
   },
   readinessOk: "Everything in the project is wired correctly.",
   secretPresent: (name: string, brick: string) => `The secret ${name} for the ${brick} brick is set.`,
@@ -161,7 +162,12 @@ export const PLAN_SHEET_COPY = {
     revoked: (account: string, last4: string) => `The Cloudflare token for ${account} (ending ${last4}) no longer works. Connect a new one in Connections.`,
     lastChecked: (age: string) => `Last checked ${age}`,
     lastGood: (age: string) => `Last worked ${age}`,
-    missingPermissions: (labels: string[]) => `It lacks: ${labels.join(", ")}.`,
+    noPermissions: (account: string, last4: string, labels: string[]) =>
+      labels.length > 0
+        ? `The Cloudflare token for ${account} (ending ${last4}) doesn't have the permissions Studio needs: ${labels.join(", ")}. Connect a token with them in Connections.`
+        : `The Cloudflare token for ${account} (ending ${last4}) doesn't have the permissions Studio needs. Connect a token with them in Connections.`,
+    globalKey: (account: string, last4: string) =>
+      `The Cloudflare key for ${account} (ending ${last4}) is a Global API Key, which Studio doesn't deploy with. Connect a scoped API token in Connections.`,
     notListed: "Studio can't find the Cloudflare token this environment deploys with. Connect your account again in Connections.",
     loadFailed: "Studio couldn't load the Cloudflare token's last check.",
     recheck: "Re-check",
@@ -177,6 +183,7 @@ export const PLAN_SHEET_COPY = {
     action: "Open the full plan",
     reason: "This deploy needs the full plan",
   },
+  planAgainReason: "The last deploy didn't finish. Plan again before you deploy",
   noop: (env: string, rev: number) => `${env} already runs revision r${rev}. There's nothing new to deploy.`,
   noopReason: "Nothing new to deploy",
   blockedReason: "Fix the checks marked Blocked or Missing to deploy",

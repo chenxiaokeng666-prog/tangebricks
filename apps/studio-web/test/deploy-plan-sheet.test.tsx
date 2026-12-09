@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_VIEW } from "../src/navigation.ts";
+import { PLAN_SHEET_COPY } from "../src/copy/deploys.ts";
 import { DeployPlanSheet } from "../src/pages/deploys/plan-sheet.tsx";
 import type { DeployPlanSheetProps } from "../src/pages/deploys/plan-sheet.tsx";
 import { useStudioStore } from "../src/store.ts";
@@ -274,6 +275,75 @@ describe("Deploy plan sheet (story 11.3)", () => {
     expect(progress.textContent).not.toMatch(/^CLOUDFLARE_UNREACHABLE/);
     fireEvent.click(within(progress).getByRole("button", { name: "Plan again" }));
     await waitFor(() => expect(screen.queryByTestId("deploy-plan-progress")).toBeNull());
+  });
+
+  it("after a refusal, Deploy waits for Plan again, which uses the plan the refusal carried", async () => {
+    signIn("owner");
+    route("POST", "/api/projects/acme/environments/preview/plan", planBody({ secrets: [], blockers: [] }));
+    route(
+      "POST",
+      "/api/projects/acme/environments/preview/deploy",
+      { ok: false, error: { code: "CLOUDFLARE_UNREACHABLE", message: "upstream 502" }, plan: planBody({ secrets: [], blockers: [], revision: 10 }) },
+      502,
+    );
+    renderSheet();
+    await waitFor(() => expect(screen.getByTestId("deploy-plan-reason").textContent).toBe("Deploys revision r9 to Preview."));
+    fireEvent.click(screen.getByTestId("deploy-plan-deploy"));
+    await waitFor(() => expect(sheet().getAttribute("data-state")).toBe("failed"));
+    expect(screen.getByTestId("deploy-plan-reason").textContent).toBe("The last deploy didn't finish. Plan again before you deploy");
+    expect(isDisabled(screen.getByTestId("deploy-plan-deploy"))).toBe(true);
+    const plansBefore = calls.filter((c) => c.path.endsWith("/plan")).length;
+    fireEvent.click(within(screen.getByTestId("deploy-plan-progress")).getByRole("button", { name: "Plan again" }));
+    await waitFor(() => expect(screen.getByTestId("deploy-plan-reason").textContent).toBe("Deploys revision r10 to Preview."));
+    expect(calls.filter((c) => c.path.endsWith("/plan")).length).toBe(plansBefore);
+    expect(isDisabled(screen.getByTestId("deploy-plan-deploy"))).toBe(false);
+  });
+
+  it("a deploy left running by a closed sheet shows in the next one, which can't start a second", async () => {
+    signIn("owner");
+    route("POST", "/api/projects/acme/environments/preview/plan", planBody({ secrets: [], blockers: [] }));
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    route("POST", "/api/projects/acme/environments/preview/deploy", async () => {
+      await gate;
+      return {
+        status: 200,
+        body: { ok: true, deployId: "dep_1", envName: "preview", revision: 9, noChanges: false, steps: [], deployment: { url: "u", buildHash: "b" } },
+      };
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const props: DeployPlanSheetProps = {
+      open: true,
+      project: "acme",
+      orgId: "org_1",
+      envName: "preview",
+      onClose: vi.fn(),
+      onOpenFullPlan: vi.fn(),
+      onFix: vi.fn(),
+    };
+    const view = render(
+      <QueryClientProvider client={client}>
+        <DeployPlanSheet key="first" {...props} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("deploy-plan-reason").textContent).toBe("Deploys revision r9 to Preview."));
+    fireEvent.click(screen.getByTestId("deploy-plan-deploy"));
+    await waitFor(() => expect(sheet().getAttribute("data-state")).toBe("deploying"));
+    // closed mid-deploy (the shell unmounts it), then opened again
+    view.rerender(<QueryClientProvider client={client}>{null}</QueryClientProvider>);
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <DeployPlanSheet key="second" {...props} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(sheet().getAttribute("data-state")).toBe("deploying"));
+    expect(screen.getByTestId("deploy-plan-progress").textContent).toContain("Running");
+    expect(screen.getByTestId("deploy-plan-reason").textContent).toBe(PLAN_SHEET_COPY.deployingReason);
+    fireEvent.click(screen.getByTestId("deploy-plan-deploy"));
+    expect(calls.filter((c) => c.path.endsWith("/deploy"))).toHaveLength(1);
+    release();
+    await waitFor(() => expect(sheet().getAttribute("data-state")).not.toBe("deploying"));
+    expect(calls.filter((c) => c.path.endsWith("/deploy"))).toHaveLength(1);
   });
 
   it("hands an unacknowledged major upgrade to the full plan", async () => {
