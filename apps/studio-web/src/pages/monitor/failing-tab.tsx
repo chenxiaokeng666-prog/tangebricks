@@ -13,7 +13,8 @@ import type { MonitorLinkContext } from "./runs-face.tsx";
 
 // Story 11.7 (EXPERIENCE.md Monitor; AD-7; epic R7): Monitor's Failing tab, over Monitor's window. The failing workflows
 // come from the health summary the cards read (its top failing workflows, each with its failed count and last failed
-// run); the failed runs from the runs hook (status failed, since the window). Each workflow, and each failed run's
+// run); the failed runs from the runs hook (status failed, since the window: the project's, from Preview and Production,
+// as the runs API keeps no environment on a run yet, which the tab says). Each workflow, and each failed run's
 // workflow, links to the Runs tab filtered to that workflow's failed runs; each run id links to its replay.
 
 type FailingWorkflow = NonNullable<EnvironmentHealthPayload["workflows"]["topFailingWorkflows"]>[number];
@@ -34,6 +35,8 @@ export function FailingTab({ context, health }: { context: MonitorLinkContext; h
   const navigate = useNavigate();
   const windowLabel = MONITOR_COPY.windows[healthWindow];
   const failedRuns = useRuns(project, { workflowId: "", env, status: "failed", trigger: "", since: healthWindow });
+  const failedRows = failedRuns.data?.runs ?? [];
+  const more = failedRuns.data?.hasMore === true;
 
   const toRuns = (workflowId: string) => void navigate({ to: "/p/$project/monitor", params: { project }, search: failedRunsSearch(context, workflowId) });
   const showAllRuns = { label: MONITOR_COPY.failing.showAllRuns, icon: ListBulletsIcon, onClick: () => setView({ monitorTab: "runs" }) };
@@ -83,6 +86,9 @@ export function FailingTab({ context, health }: { context: MonitorLinkContext; h
 
   return (
     <div data-testid="monitor-tab-panel-failing" className="flex min-w-0 flex-col gap-6">
+      <p data-testid="monitor-failing-project-wide" className="type-caption text-text-secondary">
+        {MONITOR_COPY.projectWide}
+      </p>
       <section aria-labelledby="monitor-failing-workflows-title" data-testid="monitor-failing-workflows" className="flex min-w-0 flex-col gap-2">
         <h2 id="monitor-failing-workflows-title" className="type-h2 text-text-primary">
           {MONITOR_COPY.failing.workflowsLabel}
@@ -123,7 +129,8 @@ export function FailingTab({ context, health }: { context: MonitorLinkContext; h
         <Table
           label={MONITOR_COPY.failing.runsLabel}
           columns={runColumns}
-          rows={failedRuns.data ?? []}
+          rows={failedRows}
+          more={more}
           rowId={(run) => run.runId}
           rowLabel={(run) => MONITOR_COPY.runs.runLabel(run.runId)}
           onRowClick={(run) => toRuns(run.workflowId)}
@@ -140,6 +147,11 @@ export function FailingTab({ context, health }: { context: MonitorLinkContext; h
             : {})}
           empty={nothing}
         />
+        {more ? (
+          <p data-testid="monitor-failing-runs-latest" className="type-caption text-text-secondary tabular-nums">
+            {MONITOR_COPY.latest(failedRows.length)}
+          </p>
+        ) : null}
       </section>
     </div>
   );

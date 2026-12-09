@@ -432,6 +432,37 @@ describe("Monitor Runs and Failing tabs (story 11.7)", () => {
     await waitFor(() => expect(within(runsTable).getAllByRole("row")).toHaveLength(3));
   });
 
+  it("says the runs are the latest ones when the server holds more, on Runs and on Failing", async () => {
+    const many = Array.from({ length: 50 }, (_, i) => run(`run_m${i}`, "wf-billing", "failed", i + 1));
+    answer("/api/projects/acme-saas/runs", { project: "acme-saas", env: "preview", runs: many, nextCursor: "c1", hasMore: true });
+    signIn("owner");
+    await renderPage();
+    await waitFor(() => expect(screen.getByTestId("monitor-runs").getAttribute("data-state")).toBe("ready"));
+    expect(screen.getByTestId("monitor-runs-latest").textContent).toBe("Showing the latest 50 runs.");
+    expect(screen.getByTestId("monitor-runs").textContent).toContain("50+ rows");
+    expect(screen.getByTestId("monitor-runs-project-wide").textContent).toBe("Runs from Preview and Production, until runs are kept per environment.");
+
+    useStudioStore.getState().setView({ monitorTab: "failing" });
+    await waitFor(() => expect(screen.getByTestId("monitor-failing-runs-latest").textContent).toBe("Showing the latest 50 runs."));
+    expect(screen.getByTestId("monitor-failing-workflows").textContent).toContain("The 5 workflows with the most failed runs, last 24 hours.");
+    expect(screen.getByTestId("monitor-failing-project-wide")).toBeDefined();
+  });
+
+  it("says nothing of more runs when the server holds no more", async () => {
+    answer("/api/projects/acme-saas/runs", {
+      project: "acme-saas",
+      env: "preview",
+      runs: [run("run_1", "wf-billing", "failed", 5)],
+      nextCursor: null,
+      hasMore: false,
+    });
+    signIn("owner");
+    await renderPage();
+    await waitFor(() => expect(screen.getByTestId("monitor-runs").getAttribute("data-state")).toBe("ready"));
+    expect(screen.queryByTestId("monitor-runs-latest")).toBeNull();
+    expect(screen.getByTestId("monitor-runs").textContent).toContain("1 row");
+  });
+
   it("says why the runs didn't load, with Retry, and opens a run's replay from its row", async () => {
     answer("/api/projects/acme-saas/runs", { error: { code: "INTERNAL", message: "x" } }, 500);
     signIn("owner");

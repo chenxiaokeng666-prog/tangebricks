@@ -3,6 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { fetchProjectRuns } from "../api.ts";
 import type { RunHistoryFilterParams, RunHistoryItem } from "../api.ts";
 import type { RunSinceFilter, RunStatusFilter, RunTriggerFilter } from "../navigation.ts";
+import { invalidateEnvironmentHealth } from "./health.ts";
 
 // Story 9.8 (AD-7; EXPERIENCE.md Workflows): a workflow's runs as server state, for the Workflows page's runs drawer.
 // Cached under `['p', projectId, 'runs', ...]`, one entry per workflow, environment and filter set; the server filters
@@ -47,25 +48,39 @@ export function runsRequest(filters: RunsFilters, now: number = Date.now()): Run
   };
 }
 
-/**
- * Story 11.7: the runs the filters pick, newest first: one workflow's, or every workflow's when `workflowId` is "" (the
- * server lists the project's runs then). Idle while there is no project, or `enabled` is false. One key shape with
- * useWorkflowRuns, so Monitor filtered to a workflow and that workflow's drawer share one cache entry.
- */
-export function useRuns(projectId: string, filters: RunsFilters, enabled = true) {
-  return useQuery({
+/** The server's first page of runs (its default size), and whether it holds more than these. */
+export interface RunsPage {
+  runs: RunHistoryItem[];
+  hasMore: boolean;
+}
+
+function runsQuery(projectId: string, filters: RunsFilters, enabled: boolean) {
+  return {
     queryKey: filteredRunsKey(projectId, filters),
     // A superseded request (a filter changed, the drawer closed) is aborted.
-    queryFn: async ({ signal }): Promise<RunHistoryItem[]> => (await fetchProjectRuns(projectId, runsRequest(filters), signal)).runs ?? [],
+    queryFn: async ({ signal }: { signal: AbortSignal }): Promise<RunsPage> => {
+      const page = await fetchProjectRuns(projectId, runsRequest(filters), signal);
+      return { runs: page.runs ?? [], hasMore: page.hasMore === true };
+    },
     enabled: enabled && Boolean(projectId),
     // A filter change keeps the last list on screen until the new one lands.
     placeholderData: keepPreviousData,
-  });
+  };
+}
+
+/**
+ * Story 11.7: the runs the filters pick, newest first: one workflow's, or every workflow's when `workflowId` is "" (the
+ * server lists the project's runs then), with whether the server holds more than its first page. Idle while there is
+ * no project, or `enabled` is false. One key shape with useWorkflowRuns, so Monitor filtered to a workflow and that
+ * workflow's drawer share one cache entry.
+ */
+export function useRuns(projectId: string, filters: RunsFilters, enabled = true) {
+  return useQuery(runsQuery(projectId, filters, enabled));
 }
 
 /** The workflow's runs, newest first; idle while there is no project or workflow, or `enabled` is false. */
 export function useWorkflowRuns(projectId: string, filters: RunsFilters, enabled = true) {
-  return useRuns(projectId, filters, enabled && Boolean(filters.workflowId));
+  return useQuery({ ...runsQuery(projectId, filters, enabled && Boolean(filters.workflowId)), select: (page: RunsPage) => page.runs });
 }
 
 /** Marks the project's runs stale, so an open drawer loads them again (a rerun answered, a run started or ended). */
@@ -91,7 +106,10 @@ export function invalidateRunsOnFrame(
   seenRuns.set(projectId, seen);
   const isNew = !seen.has(frame.runId);
   seen.add(frame.runId);
-  if (isNew || frame.runStatus === "succeeded" || frame.runStatus === "failed") invalidateRuns(client, projectId);
+  const ended = frame.runStatus === "succeeded" || frame.runStatus === "failed";
+  if (isNew || ended) invalidateRuns(client, projectId);
+  // Story 11.7: a run's end changes the health's run counts (Monitor's failing workflows), so they stay in step.
+  if (ended) invalidateEnvironmentHealth(client, projectId);
 }
 
 /** Forgets the runs seen for a project, when the page leaves it (its live connection closes). */

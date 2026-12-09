@@ -303,7 +303,8 @@ test.describe("Monitor page (story 11.6)", () => {
     await expect(failingWorkflows.locator("[data-slot=table-row]")).toHaveCount(2, { timeout: 15_000 });
     const billing = failingWorkflows.locator("[data-slot=table-row]").first();
     await expect(billing).toContainText("Billing");
-    await expect(billing).toContainText("2");
+    // The failed-count cell exactly (the row's run id holds digits too).
+    await expect(billing.locator("td").nth(1)).toHaveText("2");
     await expect(page.getByTestId("monitor-failing-runs").locator("[data-slot=table-row]")).toHaveCount(3);
     await checkPage(page);
 

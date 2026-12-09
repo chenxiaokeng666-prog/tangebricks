@@ -75,7 +75,11 @@ export const MONITOR_COPY = {
   logsSoon: "Your app's logs will show here. Until then, the Workflows page's logs drawer shows them.",
   openLogs: "Open logs on Workflows",
   /** The sandbox on the Runs and Failing tabs: the runs API covers Preview and Production. */
-  runsSandbox: "Runs are listed for Preview and Production. Show Preview to see its runs.",
+  runsSandbox: "Runs are listed for Preview and Production. Show Preview to see the project's runs.",
+  /** The runs API keeps no environment on a run yet: Runs and Failing list the project's runs. */
+  projectWide: "Runs from Preview and Production, until runs are kept per environment.",
+  /** Under a runs table when the server holds more than its first page. */
+  latest: (count: number) => `Showing the latest ${count} runs.`,
   /** Story 11.7: the Runs tab. */
   runs: {
     // The runs API lists the project's runs whatever the environment, so the table is not named after one.
@@ -98,7 +102,7 @@ export const MONITOR_COPY = {
   /** Story 11.7: the Failing tab. */
   failing: {
     workflowsLabel: "Failing workflows",
-    workflowsBody: (window: string) => `The workflows with the most failed runs, ${window.toLowerCase()}.`,
+    workflowsBody: (window: string) => `The 5 workflows with the most failed runs, ${window.toLowerCase()}.`,
     runsLabel: "Failed runs",
     runsBody: (window: string) => `The latest failed runs, ${window.toLowerCase()}, newest first.`,
     columns: { workflow: "Workflow", failed: "Failed runs", last: "Last failed run", when: "When", trigger: "Started by", run: "Run" },
@@ -106,6 +110,7 @@ export const MONITOR_COPY = {
     nothingTitle: "Nothing is failing.",
     nothingBody: (window: string) => `No workflow run failed ${window.toLowerCase()}. Runs lists every run.`,
     showAllRuns: "Show all runs",
-    noHealth: "Failing workflows come from a deployed environment's health. They show here once this environment is deployed.",
+    noHealth:
+      "Failing workflows come from a deployed environment's health, so they show here once this environment is deployed. The failed runs below are the project's, from Preview and Production.",
   },
 } as const;

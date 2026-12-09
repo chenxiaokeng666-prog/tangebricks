@@ -17,11 +17,12 @@ import { RUN_STATUS, runAge, triggerWord } from "../_shared/run-words.ts";
 import { ReplayLink, workflowName } from "./runs-face.tsx";
 import type { MonitorLinkContext } from "./runs-face.tsx";
 
-// Story 11.7 (EXPERIENCE.md Monitor; AD-2, AD-7; epic R7): Monitor's Runs tab. The environment's runs from the runs hook
-// (src/data/runs.ts, every workflow's unless one is picked), in the ui Table, newest first, filtered by status,
-// workflow, trigger and time; the filters are the URL's `status`, `workflow`, `trigger` and `since` (a filter change
-// replaces the history entry). Each run links to its replay on the canvas (`/p/$project/workflows/$workflowId?run=`),
-// and a row click opens it too.
+// Story 11.7 (EXPERIENCE.md Monitor; AD-2, AD-7; epic R7): Monitor's Runs tab. The project's runs from the runs hook
+// (src/data/runs.ts, every workflow's unless one is picked; the runs API keeps no environment on a run yet, so they are
+// Preview's and Production's, and the tab says so), in the ui Table, newest first, filtered by status, workflow,
+// trigger and time; the filters are the URL's `status`, `workflow`, `trigger` and `since` (a filter change replaces
+// the history entry). Each run links to its replay on the canvas (`/p/$project/workflows/$workflowId?run=`), and a
+// row click opens it too. When the server holds more than its first page, the table says it shows the latest ones.
 
 const ANY = "any";
 
@@ -42,7 +43,8 @@ export function RunsTab({ context }: { context: MonitorLinkContext }) {
   const navigate = useNavigate();
 
   const query = useRuns(project, { workflowId: workflow, env, status, trigger, since });
-  const runs = query.data ?? [];
+  const runs = query.data?.runs ?? [];
+  const more = query.data?.hasMore === true;
   const failure = query.isError ? describeError(query.error) : null;
   const filtered = Boolean(status || workflow || trigger || since);
 
@@ -132,6 +134,9 @@ export function RunsTab({ context }: { context: MonitorLinkContext }) {
           </Field>
         </div>
       </div>
+      <p data-testid="monitor-runs-project-wide" className="type-caption text-text-secondary">
+        {MONITOR_COPY.projectWide}
+      </p>
       <div data-testid="monitor-runs" data-state={query.isPending ? "loading" : failure ? "error" : runs.length === 0 ? "empty" : "ready"}>
         <Table
           label={MONITOR_COPY.runs.label}
@@ -140,6 +145,7 @@ export function RunsTab({ context }: { context: MonitorLinkContext }) {
           rowId={(run) => run.runId}
           rowLabel={(run) => MONITOR_COPY.runs.runLabel(run.runId)}
           onRowClick={openRun}
+          more={more}
           loading={query.isPending}
           {...(failure
             ? {
@@ -174,6 +180,11 @@ export function RunsTab({ context }: { context: MonitorLinkContext }) {
           }
         />
       </div>
+      {more ? (
+        <p data-testid="monitor-runs-latest" className="type-caption text-text-secondary tabular-nums">
+          {MONITOR_COPY.latest(runs.length)}
+        </p>
+      ) : null}
     </div>
   );
 }

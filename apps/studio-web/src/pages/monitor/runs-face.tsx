@@ -8,7 +8,7 @@ import { Link } from "../../ui/link.tsx";
 /** What a tab needs to list runs and link out of Monitor. */
 export interface MonitorLinkContext {
   project: string;
-  /** The environment the runs are listed for (the runs API covers Preview and Production). */
+  /** The environment in view, sent with the runs request (the runs API lists the project's runs whatever it is, for now). */
   env: "preview" | "production";
   /** Monitor's health window, which Failing lists over. */
   window: MonitorWindow;
