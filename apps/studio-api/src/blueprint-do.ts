@@ -890,6 +890,16 @@ export async function addSandboxDeployTimingColumnsOnce(db: D1Like): Promise<voi
   if (allPresent) sandboxDeployTimingColumnsAdded.add(db);
 }
 
+/** Story 11.15: a user id as studio-api writes it (Better Auth ids and seeded test ids); the socket tag is built from it. */
+const SOCKET_USER_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+
+/** Story 11.15: the close code a removed member's open socket gets (application range, "forbidden"). */
+export const MEMBER_REMOVED_CLOSE_CODE = 4403;
+
+function socketUserTag(userId: string): string {
+  return `user:${userId}`;
+}
+
 export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
   await db.batch([
     db.prepare(
@@ -3252,8 +3262,12 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> implements Inbo
 
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
-      this.ctx.acceptWebSocket(server, [project]);
-      server.serializeAttachment({ project });
+      // Story 11.15: the socket is also tagged with the person it was opened for (studio-api passes the verified caller's
+      // user id), so removing that person from the org can close it. Tags survive hibernation.
+      const socketUserId = url.searchParams.get("userId");
+      const userTagged = socketUserId !== null && SOCKET_USER_ID_PATTERN.test(socketUserId);
+      this.ctx.acceptWebSocket(server, userTagged ? [project, socketUserTag(socketUserId)] : [project]);
+      server.serializeAttachment(userTagged ? { project, userId: socketUserId } : { project });
 
       const current = this.getProjectState(project);
       server.send(
@@ -3393,6 +3407,25 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> implements Inbo
         },
         { status: 200 },
       );
+    }
+
+    // Story 11.15: the person was removed from the project's org, so every socket opened for them closes now.
+    if (request.method === "POST" && url.pathname === "/close-user-sockets") {
+      const body = (await request.json().catch(() => ({}))) as { userId?: unknown };
+      const userId = typeof body.userId === "string" ? body.userId : "";
+      if (!SOCKET_USER_ID_PATTERN.test(userId)) {
+        return Response.json({ error: { code: "VALIDATION_FAILED", message: "Expected a user id" } }, { status: 400 });
+      }
+      let closedCount = 0;
+      for (const ws of this.ctx.getWebSockets(socketUserTag(userId))) {
+        try {
+          ws.close(MEMBER_REMOVED_CLOSE_CODE, "membership removed");
+          closedCount += 1;
+        } catch {
+          // Already closed.
+        }
+      }
+      return Response.json({ ok: true, closedCount }, { status: 200 });
     }
 
     if (request.method === "POST" && url.pathname === "/inbox-broadcast") {

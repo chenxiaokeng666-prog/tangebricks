@@ -5,6 +5,8 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type { D1Like } from "@tangebricks/sdk";
+import { removeMember, writeMemberRole } from "../src/auth.ts";
+import { MEMBER_REMOVED_CLOSE_CODE } from "../src/blueprint-do.ts";
 import { app as studioApp } from "../src/index.ts";
 import type { StudioApiEnv } from "../src/index.ts";
 
@@ -137,6 +139,39 @@ const remove = (caller: Person | { token: string }, orgId: string, userId: strin
 const setRole = (caller: Person | { token: string }, orgId: string, userId: string, newRole: string) =>
   call(`/api/orgs/${orgId}/members/${userId}`, { method: "PATCH", token: caller.token, body: { role: newRole } });
 
+/** Opens a project socket as `caller` and records its close. */
+async function openSocket(caller: { token: string }, project: string) {
+  const res = await studioApp.fetch(
+    new Request(`https://example.test/api/projects/${project}/ws`, { headers: { Upgrade: "websocket", authorization: `Bearer ${caller.token}` } }),
+    TEST_ENV,
+  );
+  expect(res.status).toBe(101);
+  const ws = res.webSocket;
+  if (!ws) throw new Error("Expected a WebSocket on the 101 response");
+  const messages: Array<Record<string, unknown>> = [];
+  let closedState: { code: number; reason: string } | null = null;
+  const closed = new Promise<{ code: number; reason: string }>((resolve) => {
+    ws.addEventListener("close", (event: CloseEvent) => {
+      closedState = { code: event.code, reason: event.reason };
+      resolve(closedState);
+    });
+  });
+  ws.addEventListener("message", (event: MessageEvent) => {
+    messages.push(JSON.parse(typeof event.data === "string" ? event.data : new TextDecoder().decode(event.data as ArrayBuffer)) as Record<string, unknown>);
+  });
+  ws.accept();
+  const nextMessageOfType = async (type: string, timeoutMs = 2000): Promise<Record<string, unknown>> => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const index = messages.findIndex((m) => m.type === type);
+      if (index !== -1) return messages.splice(index, 1)[0]!;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    throw new Error(`No ${type} frame within ${timeoutMs}ms`);
+  };
+  return { ws, closed, isClosed: () => closedState !== null, nextMessageOfType };
+}
+
 describe("Story 11.15: Members API", () => {
   it("lists the org's members with names and roles, none of another org's, and emails only for owners and admins", async () => {
     const w = await world();
@@ -179,7 +214,13 @@ describe("Story 11.15: Members API", () => {
     expect(byToken.status).toBe(403);
     expect(byToken.body.error.code).toBe("FORBIDDEN_TOKEN_CALLER");
     // A malformed org id is refused without writing an audit row for it.
-    expect((await call(`/api/orgs/${"o".repeat(300)}/members`, { token: w.ownerA.token })).status).toBe(403);
+    const badOrg = "o".repeat(300);
+    expect((await call(`/api/orgs/${badOrg}/members`, { token: w.ownerA.token })).status).toBe(403);
+    const badOrgRows = await studioDb
+      .prepare("SELECT COUNT(*) AS n FROM studio_audit_logs WHERE org_id = ? OR (action = 'org.member.list' AND actor_id = ?)")
+      .bind(badOrg, w.ownerA.userId)
+      .first<{ n: number }>();
+    expect(Number(badOrgRows?.n)).toBe(0);
 
     const refusals = (await auditEntries(w.ownerA, w.orgA, "org.member.list")).filter((e) => e.status === "forbidden");
     expect(refusals.map((e) => (e.details as { code: string }).code).sort()).toEqual(["FORBIDDEN_ORG", "FORBIDDEN_TOKEN_CALLER"]);
@@ -196,7 +237,7 @@ describe("Story 11.15: Members API", () => {
 
     const res = await remove(w.ownerA, w.orgA, w.builder.userId);
     expect(res.status, res.text).toBe(200);
-    expect(res.body).toEqual({ ok: true, userId: w.builder.userId, role: "builder", revokedTokenIds: [buildersToken.id] });
+    expect(res.body).toEqual({ ok: true, userId: w.builder.userId, role: "builder", revokedTokenIds: [buildersToken.id], closedSocketCount: 0 });
     expect(await role(w.orgA, w.builder.userId)).toBeNull();
 
     // The session still signs the person in, but org A is gone from it.
@@ -225,8 +266,10 @@ describe("Story 11.15: Members API", () => {
       details: { targetUserId: w.builder.userId, role: "builder", self: false, revokedTokenIds: [buildersToken.id] },
     });
 
-    // Removing them again: not a member any more.
-    await remove(w.ownerA, w.orgA, w.builder.userId);
+    // Removed again after being re-added (their old token stays revoked, nothing new to revoke), then: not a member.
+    const second = await remove(w.ownerA, w.orgA, w.builder.userId);
+    expect(second.status, second.text).toBe(200);
+    expect(second.body).toMatchObject({ ok: true, userId: w.builder.userId, role: "builder", revokedTokenIds: [] });
     const again = await remove(w.ownerA, w.orgA, w.builder.userId);
     expect(again.status).toBe(404);
     expect(again.body.error.code).toBe("MEMBER_NOT_FOUND");
@@ -294,22 +337,130 @@ describe("Story 11.15: Members API", () => {
     expect(lastNow.body.error.code).toBe("ORG_LAST_OWNER");
   });
 
-  it("two owners removing or demoting each other at once leave the org with an owner", async () => {
-    for (const mode of ["demote", "remove"] as const) {
+  it("the guarded writes change no row against stale state: last owner, and a caller who lost their role", async () => {
+    // Each case: the route's checks passed on a state that has since changed (applied here directly), then the guarded
+    // statement runs. It must change nothing and explain why.
+    {
+      // Owners A and B each step down at once; A's demotion landed first. B's own demotion would leave no owner.
       const w = await world();
       await add(w.ownerA, w.orgA, w.admin, "owner");
-      const results = await Promise.all(
-        mode === "demote"
-          ? [setRole(w.ownerA, w.orgA, w.admin.userId, "builder"), setRole(w.admin, w.orgA, w.ownerA.userId, "builder")]
-          : [remove(w.ownerA, w.orgA, w.ownerA.userId), remove(w.admin, w.orgA, w.admin.userId)],
-      );
-      // One wins. The other is refused: as the last owner (409) if both passed the first check, or, for a demotion that
-      // lands second, because its caller is no longer an owner (403).
-      const statuses = results.map((r) => r.status).sort();
-      expect(statuses[0], `${mode}: ${results.map((r) => r.text).join(" | ")}`).toBe(200);
-      expect(mode === "demote" ? [403, 409] : [409]).toContain(statuses[1]);
+      await studioDb.prepare("UPDATE studio_org_members SET role = 'admin' WHERE org_id = ? AND user_id = ?").bind(w.orgA, w.ownerA.userId).run();
+      const res = await writeMemberRole(studioDb, {
+        orgId: w.orgA,
+        userId: w.admin.userId,
+        expectedRole: "owner",
+        newRole: "admin",
+        callerUserId: w.admin.userId,
+      });
+      expect(res.changes).toBe(0);
+      expect(res.refusal?.code).toBe("ORG_LAST_OWNER");
+      const removal = await removeMember(studioDb, { orgId: w.orgA, userId: w.admin.userId, expectedRole: "owner", callerUserId: w.admin.userId });
+      expect(removal).toMatchObject({ changes: 0, revokedTokenIds: [] });
+      expect(removal.refusal?.code).toBe("ORG_LAST_OWNER");
       expect(await owners(w.orgA)).toBe(1);
     }
+    {
+      // Owners A and B remove each other at once; B was removed first, so B's removal of A must not run.
+      const w = await world();
+      await add(w.ownerA, w.orgA, w.admin, "owner");
+      const aToken = await issue(w.ownerA, w.orgA, w.pA);
+      await studioDb.prepare("DELETE FROM studio_org_members WHERE org_id = ? AND user_id = ?").bind(w.orgA, w.admin.userId).run();
+      const removal = await removeMember(studioDb, { orgId: w.orgA, userId: w.ownerA.userId, expectedRole: "owner", callerUserId: w.admin.userId });
+      expect(removal.changes).toBe(0);
+      expect(removal.refusal?.code).toBe("FORBIDDEN_ROLE");
+      expect(await role(w.orgA, w.ownerA.userId)).toBe("owner");
+      // The refused removal revoked nothing in the same batch.
+      expect(await revokedAt(aToken.id)).toBeNull();
+    }
+    {
+      // An admin about to demote a builder was demoted to viewer meanwhile.
+      const w = await world();
+      await studioDb.prepare("UPDATE studio_org_members SET role = 'viewer' WHERE org_id = ? AND user_id = ?").bind(w.orgA, w.admin.userId).run();
+      const res = await writeMemberRole(studioDb, {
+        orgId: w.orgA,
+        userId: w.builder.userId,
+        expectedRole: "builder",
+        newRole: "viewer",
+        callerUserId: w.admin.userId,
+      });
+      expect(res.changes).toBe(0);
+      expect(res.refusal?.code).toBe("FORBIDDEN_ROLE");
+      expect(await role(w.orgA, w.builder.userId)).toBe("builder");
+      // An admin cannot change an owner even at write time: the owner-only rule is in the statement too.
+      await studioDb.prepare("UPDATE studio_org_members SET role = 'admin' WHERE org_id = ? AND user_id = ?").bind(w.orgA, w.admin.userId).run();
+      await add(w.ownerA, w.orgA, w.viewer, "owner");
+      const onOwner = await writeMemberRole(studioDb, {
+        orgId: w.orgA,
+        userId: w.viewer.userId,
+        expectedRole: "owner",
+        newRole: "builder",
+        callerUserId: w.admin.userId,
+      });
+      expect(onOwner.changes).toBe(0);
+      expect(onOwner.refusal?.code).toBe("FORBIDDEN_ROLE");
+    }
+    {
+      // The member's role changed between the check and the write.
+      const w = await world();
+      await studioDb.prepare("UPDATE studio_org_members SET role = 'viewer' WHERE org_id = ? AND user_id = ?").bind(w.orgA, w.builder.userId).run();
+      const res = await writeMemberRole(studioDb, {
+        orgId: w.orgA,
+        userId: w.builder.userId,
+        expectedRole: "builder",
+        newRole: "admin",
+        callerUserId: w.ownerA.userId,
+      });
+      expect(res.changes).toBe(0);
+      expect(res.refusal?.code).toBe("MEMBER_CHANGED");
+      // And the guard lets the right write through.
+      const ok = await writeMemberRole(studioDb, {
+        orgId: w.orgA,
+        userId: w.builder.userId,
+        expectedRole: "viewer",
+        newRole: "admin",
+        callerUserId: w.ownerA.userId,
+      });
+      expect(ok).toEqual({ changes: 1, refusal: null });
+    }
+  });
+
+  it("an admin may demote or remove another admin, never an owner", async () => {
+    const w = await world();
+    const second = await signUp("admin-two");
+    await add(w.ownerA, w.orgA, second, "admin");
+    expect((await setRole(w.admin, w.orgA, second.userId, "builder")).status).toBe(200);
+    await add(w.ownerA, w.orgA, second, "admin");
+    expect((await remove(w.admin, w.orgA, second.userId)).status).toBe(200);
+    expect((await setRole(w.admin, w.orgA, w.ownerA.userId, "admin")).status).toBe(403);
+    expect((await remove(w.admin, w.orgA, w.ownerA.userId)).status).toBe(403);
+  });
+
+  it("closes a removed member's open project socket and leaves other members' sockets open", async () => {
+    const w = await world();
+    const builderSocket = await openSocket(w.builder, w.pA);
+    const viewerSocket = await openSocket(w.viewer, w.pA);
+    // A socket opened by a token acting for the builder closes too.
+    const buildersToken = await issue(w.ownerA, w.orgA, w.pA, w.builder.userId);
+    const tokenSocket = await openSocket({ token: buildersToken.token }, w.pA);
+
+    const res = await remove(w.ownerA, w.orgA, w.builder.userId);
+    expect(res.status, res.text).toBe(200);
+    expect(res.body.closedSocketCount).toBe(2);
+    expect(await builderSocket.closed).toEqual({ code: MEMBER_REMOVED_CLOSE_CODE, reason: "membership removed" });
+    expect(await tokenSocket.closed).toEqual({ code: MEMBER_REMOVED_CLOSE_CODE, reason: "membership removed" });
+
+    // The viewer's socket is still open and still answers.
+    expect(viewerSocket.isClosed()).toBe(false);
+    viewerSocket.ws.send(JSON.stringify({ type: "ping" }));
+    expect(await viewerSocket.nextMessageOfType("pong")).toMatchObject({ type: "pong" });
+    expect(viewerSocket.isClosed()).toBe(false);
+    viewerSocket.ws.close(1000, "test complete");
+
+    // Reconnecting is refused.
+    const again = await call(`/api/projects/${w.pA}/ws`, { token: w.builder.token });
+    expect(again.status).toBe(403);
+    const entry = (await auditEntries(w.ownerA, w.orgA, "org.member.remove")).find((e) => e.status === "succeeded");
+    expect(entry?.details).toMatchObject({ closedSocketCount: 2 });
   });
 
   it("only an owner changes or removes an owner; nobody grants a role above their own; admins manage the rest", async () => {
@@ -407,6 +558,28 @@ describe("Story 11.15: Members API", () => {
     expect(patchRefusals.some((e) => (e.details as { code?: string }).code === "FORBIDDEN_TOKEN_CALLER")).toBe(true);
     const addRefusals = (await auditEntries(w.ownerA, w.orgA, "org.member.add")).filter((e) => e.status === "forbidden");
     expect(addRefusals.some((e) => (e.details as { code?: string }).code === "FORBIDDEN_TOKEN_CALLER")).toBe(true);
+
+    // A builder adding someone is refused and the row names the target by user id (never by email).
+    expect((await call(`/api/orgs/${w.orgA}/members`, { token: w.builder.token, body: { userId: w.ownerB.userId, role: "viewer" } })).status).toBe(403);
+    expect((await call(`/api/orgs/${w.orgA}/members`, { token: w.builder.token, body: { email: w.ownerB.email, role: "viewer" } })).status).toBe(403);
+    const builderAdds = (await auditEntries(w.ownerA, w.orgA, "org.member.add")).filter((e) => e.status === "forbidden" && e.actorId === w.builder.userId);
+    expect(builderAdds.map((e) => e.targetRef).sort()).toEqual([w.ownerB.userId, w.orgA].sort());
+    expect(JSON.stringify(builderAdds).includes(w.ownerB.email)).toBe(false);
+    for (const e of builderAdds) expect(e.details).toMatchObject({ code: "FORBIDDEN_ROLE", callerRole: "builder" });
+
+    // Bodies that are not valid are refused 400 and audited as validation failures, without the body.
+    const badAdd = await call(`/api/orgs/${w.orgA}/members`, { token: w.ownerA.token, body: { email: "not-an-email", role: "boss" } });
+    expect(badAdd.status).toBe(400);
+    expect(badAdd.body.error.code).toBe("INVALID_MEMBER");
+    const badPatch = await call(`/api/orgs/${w.orgA}/members/${w.builder.userId}`, { method: "PATCH", token: w.ownerA.token, body: { role: "boss" } });
+    expect(badPatch.status).toBe(400);
+    expect(badPatch.body.error.code).toBe("INVALID_ROLE");
+    const invalid = [...(await auditEntries(w.ownerA, w.orgA, "org.member.add")), ...(await auditEntries(w.ownerA, w.orgA, "org.member.update_role"))].filter(
+      (e) => e.status === "validation_failed",
+    );
+    expect(invalid.map((e) => (e.details as { code: string }).code).sort()).toEqual(["INVALID_MEMBER", "INVALID_ROLE"]);
+    expect(invalid.find((e) => (e.details as { code: string }).code === "INVALID_ROLE")).toMatchObject({ targetRef: w.builder.userId });
+    expect(JSON.stringify(invalid).includes("not-an-email")).toBe(false);
   });
 
   it("answers a malformed member id with 404 for an allowed caller and keeps it out of the audit log", async () => {
