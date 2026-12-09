@@ -60,7 +60,7 @@ type StudioEnvironment = "preview" | "production" | "sandbox";
 
 /** Story 11.6: the windows the Monitor page's health cards cover (`window`, the last 24 hours when omitted). */
 export const MONITOR_WINDOWS = ["24h", "7d"] as const;
-type MonitorWindow = (typeof MONITOR_WINDOWS)[number];
+export type MonitorWindow = (typeof MONITOR_WINDOWS)[number];
 /** Story 11.6: the Monitor page's tabs (`tab`, Runs when omitted). */
 export const MONITOR_TABS = ["runs", "logs", "failing"] as const;
 export type MonitorTab = (typeof MONITOR_TABS)[number];
@@ -132,6 +132,14 @@ export interface StudioView {
   monitorTab: MonitorTab;
   /** Agents page (story 11.13): which agents show (`show=revoked`, the active ones when omitted). */
   agentsShow: AgentsShow;
+  /**
+   * Monitor's Runs tab (story 11.7): its filters (`status`, `workflow`, `trigger`, `since`; all runs when ""). Written
+   * only on the Runs tab. Kept apart from the Workflows drawer's `runs*` filters, which filter one workflow's runs.
+   */
+  monitorRunsStatus: "" | RunStatusFilter;
+  monitorRunsWorkflow: string;
+  monitorRunsTrigger: "" | RunTriggerFilter;
+  monitorRunsSince: "" | RunSinceFilter;
 }
 
 export const DEFAULT_VIEW: StudioView = {
@@ -163,6 +171,10 @@ export const DEFAULT_VIEW: StudioView = {
   monitorWindow: "24h",
   monitorTab: "runs",
   agentsShow: "active",
+  monitorRunsStatus: "",
+  monitorRunsWorkflow: "",
+  monitorRunsTrigger: "",
+  monitorRunsSince: "",
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -207,6 +219,11 @@ export const monitorSearchSchema = z.object({
   ...commonSearch,
   window: choice(MONITOR_WINDOWS, "24h"),
   tab: choice(MONITOR_TABS, "runs"),
+  // Story 11.7: the Runs tab's filters (only with the Runs tab: correctMonitorSearch).
+  status: choice(RUN_STATUS_FILTERS),
+  workflow: text,
+  trigger: choice(RUN_TRIGGER_FILTERS),
+  since: choice(RUN_SINCE_FILTERS),
 });
 
 /** Story 11.13 (AD-2): the Agents page's view: the environment (the common `env`) and the filter (`show`, active when omitted). */
@@ -477,6 +494,26 @@ export function correctBricksSearch({ location }: { location: { pathname: string
 }
 
 /**
+ * The Monitor route's `beforeLoad` (story 11.7): the Runs tab's filters only on the Runs tab (no dead params), then the
+ * search is corrected as every route's is, with a replace.
+ */
+export function correctMonitorSearch({ location }: { location: { pathname: string; search: unknown } }): void {
+  const raw = (location.search ?? {}) as Record<string, unknown>;
+  const onRuns = raw.tab === undefined || raw.tab === "runs" || !(MONITOR_TABS as readonly unknown[]).includes(raw.tab);
+  if (!onRuns && ["status", "workflow", "trigger", "since"].some((key) => raw[key] !== undefined)) {
+    const rest: Record<string, unknown> = { ...raw };
+    for (const key of ["status", "workflow", "trigger", "since"]) delete rest[key];
+    const view = monitorSearchSchema.parse(rest);
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(view)) if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+    const text = query.toString();
+    const pathname = canonicalPath(location.pathname);
+    throw redirect({ href: text ? `${pathname}?${text}` : pathname, replace: true });
+  }
+  correctSearch(monitorSearchSchema)({ location });
+}
+
+/**
  * The Workflows route's `beforeLoad` (story 9.8): the runs drawer's filters only while the runs drawer is open (no dead
  * params), then the search is corrected as every route's is, with a replace.
  */
@@ -581,6 +618,14 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
   } else if (nav === "monitor") {
     view.monitorWindow = search.window === "7d" ? "7d" : "24h";
     view.monitorTab = search.tab === "logs" || search.tab === "failing" ? search.tab : "runs";
+    // Story 11.7: the Runs tab's filters belong to the Runs tab; on another tab they are not part of the view.
+    const onRuns = view.monitorTab === "runs";
+    const pick = <T extends string>(values: readonly T[], value: string | undefined): "" | T =>
+      onRuns && value !== undefined && (values as readonly string[]).includes(value) ? (value as T) : "";
+    view.monitorRunsStatus = pick(RUN_STATUS_FILTERS, search.status);
+    view.monitorRunsTrigger = pick(RUN_TRIGGER_FILTERS, search.trigger);
+    view.monitorRunsSince = pick(RUN_SINCE_FILTERS, search.since);
+    view.monitorRunsWorkflow = onRuns ? (search.workflow ?? "") : "";
   } else if (nav === "inbox") {
     view.inboxItem = item ?? "";
     view.inboxShow = search.show === "done" ? "done" : "pending";
@@ -697,6 +742,12 @@ export function hrefForState(state: StudioNavigationState): string | null {
     } else if (nav === "monitor") {
       put("window", state.view.monitorWindow !== "24h" ? state.view.monitorWindow : null);
       put("tab", state.view.monitorTab !== "runs" ? state.view.monitorTab : null);
+      // Story 11.7: the Runs tab's filters, only on the Runs tab (no dead params).
+      const onRuns = state.view.monitorTab === "runs";
+      put("status", onRuns ? state.view.monitorRunsStatus : null);
+      put("workflow", onRuns ? state.view.monitorRunsWorkflow : null);
+      put("trigger", onRuns ? state.view.monitorRunsTrigger : null);
+      put("since", onRuns ? state.view.monitorRunsSince : null);
     } else if (nav === "inbox") {
       if (state.view.inboxItem) path = `${base}/inbox/${enc(state.view.inboxItem)}`;
       put("show", state.view.inboxShow === "done" ? "done" : null);

@@ -287,9 +287,24 @@ describe("invalidateRunsOnFrame", () => {
     const spy = vi.spyOn(client, "invalidateQueries");
     invalidateRunsOnFrame(client, "p-frames", { runId: "r1", runStatus: "running" });
     invalidateRunsOnFrame(client, "p-frames", { runId: "r1", runStatus: "running" });
-    invalidateRunsOnFrame(client, "p-frames", { runId: "r1", runStatus: "failed" });
-    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy).toHaveBeenCalledTimes(1);
     expect(spy.mock.calls[0]?.[0]).toEqual({ queryKey: runsKey("p-frames") });
+    invalidateRunsOnFrame(client, "p-frames", { runId: "r1", runStatus: "failed" });
+    expect(spy.mock.calls.filter((call) => JSON.stringify(call[0]) === JSON.stringify({ queryKey: runsKey("p-frames") }))).toHaveLength(2);
+  });
+
+  it("marks the project's health stale when a run ends (story 11.7), not the environments list or another project's", () => {
+    const client = new QueryClient();
+    const health = ["p", "p-frames", "environments", "preview", "health", "24h"];
+    const environments = ["p", "p-frames", "environments"];
+    const other = ["p", "p-other", "environments", "preview", "health", "24h"];
+    for (const key of [health, environments, other]) client.setQueryData(key, {});
+    invalidateRunsOnFrame(client, "p-frames", { runId: "r2", runStatus: "running" });
+    expect(client.getQueryState(health)?.isInvalidated).toBe(false);
+    invalidateRunsOnFrame(client, "p-frames", { runId: "r2", runStatus: "succeeded" });
+    expect(client.getQueryState(health)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(environments)?.isInvalidated).toBe(false);
+    expect(client.getQueryState(other)?.isInvalidated).toBe(false);
   });
 });
 

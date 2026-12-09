@@ -12,7 +12,7 @@ import { Field } from "../../ui/field.tsx";
 import { List } from "../../ui/list-row.tsx";
 import type { ListRowItem, ListSelectHow } from "../../ui/list-row.tsx";
 import { Select } from "../../ui/select.tsx";
-import type { Status } from "../../ui/tag.tsx";
+import { RUN_STATUS, runAge, triggerWord } from "../_shared/run-words.ts";
 
 // Story 9.8 (R8; EXPERIENCE.md Workflows; AD-2, AD-7): the Workflows page's runs drawer. Runs in the header opens it
 // under the canvas (`?drawer=runs`, a push); it lists this workflow's runs from the server (src/data/runs.ts) with their
@@ -21,28 +21,6 @@ import type { Status } from "../../ui/tag.tsx";
 // replay needs the canvas and the inspector in view, so the drawer is a panel beside them, not a modal.
 
 const ANY = "any";
-
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-
-/** "Just now", "5 min ago", "3 h ago", "2 d ago". */
-function runAge(iso: string, now: number): string {
-  const at = Date.parse(iso);
-  if (Number.isNaN(at)) return "";
-  const elapsed = Math.max(0, now - at);
-  if (elapsed < MINUTE) return "Just now";
-  if (elapsed < HOUR) return `${Math.floor(elapsed / MINUTE)} min ago`;
-  if (elapsed < DAY) return `${Math.floor(elapsed / HOUR)} h ago`;
-  return `${Math.floor(elapsed / DAY)} d ago`;
-}
-
-const RUN_STATUS: Record<RunHistoryItem["status"], Status> = { failed: "danger", succeeded: "ok", running: "info", queued: "neutral" };
-
-/** A trigger type in words; an unknown one as the server names it. */
-function triggerWord(triggerType: string): string {
-  return RUNS_COPY.trigger[triggerType] ?? triggerType;
-}
 
 /** The drawer's rows: the status in a word, what happened (the failed step by name), the run's facts, and its age. */
 export function runRows(runs: RunHistoryItem[], workflow: WorkflowDefinition | null, now: number): ListRowItem[] {

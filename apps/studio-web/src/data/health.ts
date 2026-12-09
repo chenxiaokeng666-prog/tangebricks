@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { StudioApiError, fetchEnvironmentHealth } from "../api.ts";
 import type { EnvironmentHealthPayload } from "../api.ts";
 import { ENVIRONMENTS_FRESH_MS } from "./environments.ts";
@@ -18,6 +19,16 @@ export type HealthWindow = "24h" | "7d";
 /** `['p', projectId, 'environments', envName, 'health', window]`. */
 function environmentHealthKey(projectId: string, envName: HealthEnvironment, window: HealthWindow) {
   return ["p", projectId, "environments", envName, "health", window] as const;
+}
+
+/** Story 11.7: marks every health summary of the project stale (a run ended, so its run counts changed). */
+export function invalidateEnvironmentHealth(client: QueryClient, projectId: string): void {
+  void client.invalidateQueries({
+    predicate: (query) => {
+      const key = query.queryKey;
+      return key[0] === "p" && key[1] === projectId && key[2] === "environments" && key[4] === "health";
+    },
+  });
 }
 
 /**
