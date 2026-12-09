@@ -378,7 +378,8 @@ test.describe("Story 7.13: the grouped sidebar", () => {
       `/p/${PROJECT}/workflows`,
       `/p/${PROJECT}/workflows/wf-billing?step=node-pick`,
       `/p/${PROJECT}/workflows/wf-billing?drawer=runs`,
-      `/p/${PROJECT}/workflows/wf-billing?drawer=logs`,
+      // Story 11.8: the logs drawer is Monitor's Logs tab.
+      `/p/${PROJECT}/monitor?tab=logs`,
       `/p/${PROJECT}/connections`,
       `/p/${PROJECT}/history`,
       `/p/${PROJECT}/history/${revision}`,

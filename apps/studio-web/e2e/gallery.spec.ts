@@ -822,7 +822,7 @@ test.describe("design gallery", () => {
     expect(await measureTells(page, "[data-testid=gallery-deploys]")).toEqual([]);
   });
 
-  // Story 11.6: the health card in every state, and the tab bar under content.
+  // Story 11.6: the health card in every state, and the tab bar under content. Story 11.8: the log list.
   test("shows the health card in every state and the tab bar, and passes axe and the tells check", async ({ page }) => {
     await page.goto("/_gallery");
     await expect(page.getByTestId("gallery-monitor")).toBeVisible();
@@ -830,7 +830,12 @@ test.describe("design gallery", () => {
     expect(cells).toEqual([
       ...["plain", "ok", "warn", "danger", "quiet", "loading"].map((state) => `gallery-monitor-health-card-${state}`),
       "gallery-monitor-tab-bar-default",
+      ...["lines", "loading", "empty", "error"].map((state) => `gallery-monitor-log-list-${state}`),
     ]);
+    // The log list: Details opens a line's fields and stack.
+    const lines = page.getByTestId("gallery-monitor-log-list-lines");
+    await lines.getByTestId("log-expand-button-gallery_err").click();
+    await expect(lines.getByTestId("log-details-gallery_err")).toContainText("[REDACTED]");
     await expect(page.getByTestId("gallery-monitor-health-card-danger")).toContainText("Failing");
     const tabs = page.getByTestId("gallery-monitor-tab-bar-default");
     await tabs.getByRole("tab", { name: "Logs" }).click();

@@ -160,14 +160,12 @@ test.describe("Story 6.3 — Structured Logs & Errors Correlated to Runs & Nodes
     });
     expect(ingestRes.status()).toBe(201);
 
-    // 6. Navigate to Workflows -> Open "Logs & Errors" panel
-    await page.getByTestId("sidebar-item-workflows").click();
-    await expect(page.getByTestId("workflow-reactflow-canvas")).toBeVisible();
-
-    await page.getByTestId("open-structured-logs-button").click();
+    // 6. Open Monitor's Logs tab (story 11.8: it replaced the Workflows canvas's "Logs & Errors" drawer)
+    await page.goto("/p/acme-saas/monitor?tab=logs");
     await expect(page.getByTestId("structured-logs-panel")).toBeVisible();
 
-    // 7. Verify all 4 log levels render with icon + text and distinct computed styles
+    // 7. Verify all 4 log levels render as a word with distinct colours (story 11.8: the level is a status tag, its
+    // colour on the tag's status dot, so each badge's colour is read there)
     await expect(page.getByTestId("log-row-log_e2e_debug_01")).toBeVisible();
     await expect(page.getByTestId("log-row-log_e2e_info_01")).toBeVisible();
     await expect(page.getByTestId("log-row-log_e2e_warn_01")).toBeVisible();
@@ -182,19 +180,22 @@ test.describe("Story 6.3 — Structured Logs & Errors Correlated to Runs & Nodes
       if (!panel || !errBadge || !warnBadge || !infoBadge || !debugBadge) {
         return null;
       }
+      const colour = (badge: Element) => window.getComputedStyle(badge.querySelector('[data-slot="status-dot"]') ?? badge).backgroundColor;
       return {
         panelWidth: panel.getBoundingClientRect().width,
-        errColor: window.getComputedStyle(errBadge).color,
-        warnColor: window.getComputedStyle(warnBadge).color,
-        infoColor: window.getComputedStyle(infoBadge).color,
-        debugColor: window.getComputedStyle(debugBadge).color,
-        errBg: window.getComputedStyle(errBadge).backgroundColor,
+        errColor: colour(errBadge),
+        warnColor: colour(warnBadge),
+        infoColor: colour(infoBadge),
+        debugColor: colour(debugBadge),
+        errBg: window.getComputedStyle(errBadge.querySelector('[data-slot="tag"]') ?? errBadge).backgroundColor,
+        words: [errBadge, warnBadge, infoBadge, debugBadge].map((badge) => badge.textContent),
       };
     });
     expect(badgeStyles).not.toBeNull();
     expect(badgeStyles!.panelWidth).toBeGreaterThan(400);
     expect(new Set([badgeStyles!.errColor, badgeStyles!.warnColor, badgeStyles!.infoColor, badgeStyles!.debugColor]).size).toBe(4);
     expect(badgeStyles!.errBg).not.toBe("rgba(0, 0, 0, 0)");
+    expect(badgeStyles!.words).toEqual(["Error", "Warning", "Info", "Debug"]);
 
     // 8. Verify secret redaction in row message and expanded JSON details / stack trace
     const errorRow = page.getByTestId("log-row-log_e2e_error_01");
