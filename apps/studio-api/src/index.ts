@@ -2868,6 +2868,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const stub = getBlueprintStub(c.env, project);
     const targetUrl = new URL("http://blueprint-do/ws");
     targetUrl.searchParams.set("project", project);
+    // Story 11.15: the socket is tagged with the verified caller (for a token, the member it acts for), so removing that
+    // member from the org closes it.
+    targetUrl.searchParams.set("userId", resolved.caller.userId);
     if (sinceRevision !== undefined) {
       targetUrl.searchParams.set("sinceRevision", sinceRevision);
     }

@@ -903,6 +903,199 @@ const UpdateMemberRoleBodySchema = z.object({
   role: RoleInputSchema,
 });
 
+/** Story 11.15: the shape of an org id (`org_<uuid>`, personal and seeded ids); anything else is no org a caller is in. */
+const ORG_ID_PATTERN = /^[A-Za-z0-9_-]{1,160}$/;
+
+/** Story 11.15: the shape of a user id (Better Auth ids and the seeded test ids); a path id outside it is a 404. */
+const MEMBER_USER_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+
+type MemberChangeRefusal =
+  | { status: 403; code: "FORBIDDEN_ROLE"; message: string }
+  | { status: 404; code: "MEMBER_NOT_FOUND"; message: string }
+  | { status: 409; code: "ORG_LAST_OWNER" | "MEMBER_CHANGED"; message: string };
+
+const LAST_OWNER_REFUSAL: MemberChangeRefusal = {
+  status: 409,
+  code: "ORG_LAST_OWNER",
+  message: "An organization needs at least one owner; make another member owner first",
+};
+
+const MEMBER_NOT_FOUND_REFUSAL: MemberChangeRefusal = {
+  status: 404,
+  code: "MEMBER_NOT_FOUND",
+  message: "Target user is not a member of this organization",
+};
+
+async function countOrgOwners(db: D1Like, orgId: string): Promise<number> {
+  const row = await db.prepare("SELECT COUNT(*) AS n FROM studio_org_members WHERE org_id = ? AND role = 'owner'").bind(orgId).first<{ n: number }>();
+  return Number(row?.n ?? 0);
+}
+
+/**
+ * Story 11.15: whether a caller may change (`newRole`) or remove (`newRole` null) a member whose role is `targetRole`.
+ * Only an owner touches an owner or grants owner, so nobody grants a role above their own; the last owner is never
+ * removed or demoted. The write that follows repeats the last-owner check in its WHERE, so a race cannot get past it.
+ */
+async function memberChangeRefusal(
+  db: D1Like,
+  orgId: string,
+  callerRole: StudioOrgRole,
+  targetRole: StudioOrgRole,
+  newRole: StudioOrgRole | null,
+): Promise<MemberChangeRefusal | null> {
+  if (targetRole === "owner" && callerRole !== "owner") {
+    return { status: 403, code: "FORBIDDEN_ROLE", message: "Only an organization owner can change or remove an owner" };
+  }
+  if (newRole === "owner" && callerRole !== "owner") {
+    return { status: 403, code: "FORBIDDEN_ROLE", message: "Only an organization owner can assign the owner role" };
+  }
+  if (targetRole === "owner" && newRole !== "owner" && (await countOrgOwners(db, orgId)) <= 1) {
+    return LAST_OWNER_REFUSAL;
+  }
+  return null;
+}
+
+/** Story 11.15: who may make a member change at write time: only an owner touches an owner or grants owner. */
+function allowedCallerRoles(targetRole: StudioOrgRole, newRole: StudioOrgRole | null): StudioOrgRole[] {
+  return targetRole === "owner" || newRole === "owner" ? ["owner"] : ["owner", "admin"];
+}
+
+/** Story 11.15: the write-time check that the caller still holds one of `roles` in the org (bound as org, caller, roles). */
+function callerStillAllowedSql(roles: readonly StudioOrgRole[]): string {
+  return `EXISTS (SELECT 1 FROM studio_org_members WHERE org_id = ? AND user_id = ? AND role IN (${roles.map(() => "?").join(", ")}))`;
+}
+
+interface MemberWrite {
+  orgId: string;
+  userId: string;
+  expectedRole: StudioOrgRole;
+  callerUserId: string;
+}
+
+/**
+ * Story 11.15: the role change itself, guarded in one statement. It applies only while the member still has
+ * `expectedRole`, the caller still holds a role allowed to make it, and, for an owner, another owner remains. So two
+ * owners demoting each other at once leave one, and a caller demoted meanwhile changes nothing. `changes` is the row
+ * count; a miss is re-read and explained.
+ */
+export async function writeMemberRole(
+  db: D1Like,
+  write: MemberWrite & { newRole: StudioOrgRole },
+): Promise<{ changes: number; refusal: MemberChangeRefusal | null }> {
+  const roles = allowedCallerRoles(write.expectedRole, write.newRole);
+  const res = await db
+    .prepare(
+      `UPDATE studio_org_members SET role = ?
+       WHERE org_id = ? AND user_id = ? AND role = ?
+         AND (? = 'owner' OR role <> 'owner' OR (SELECT COUNT(*) FROM studio_org_members WHERE org_id = ? AND role = 'owner') > 1)
+         AND ${callerStillAllowedSql(roles)}`,
+    )
+    .bind(write.newRole, write.orgId, write.userId, write.expectedRole, write.newRole, write.orgId, write.orgId, write.callerUserId, ...roles)
+    .run();
+  const changes = res.meta.changes;
+  return { changes, refusal: changes > 0 ? null : await explainMemberWriteMiss(db, write, roles) };
+}
+
+/**
+ * Story 11.15: the removal, in one batch (one transaction). The DELETE carries the same guards as a role change. The
+ * revoke runs only if the member is then gone, so a refused removal revokes nothing; it covers the member's own tokens in
+ * the org and the tokens they issued there for anyone. A token's issuer is read from its `org.mcp_token.create` audit
+ * entry, which is written before the token's secret is ever returned and cannot be changed.
+ */
+export async function removeMember(
+  db: D1Like,
+  write: MemberWrite,
+): Promise<{ changes: number; refusal: MemberChangeRefusal | null; revokedTokenIds: string[] }> {
+  const roles = allowedCallerRoles(write.expectedRole, null);
+  const nowIso = new Date().toISOString();
+  const [removed, revoked] = await db.batch([
+    db
+      .prepare(
+        `DELETE FROM studio_org_members
+         WHERE org_id = ? AND user_id = ? AND role = ?
+           AND (role <> 'owner' OR (SELECT COUNT(*) FROM studio_org_members WHERE org_id = ? AND role = 'owner') > 1)
+           AND ${callerStillAllowedSql(roles)}`,
+      )
+      .bind(write.orgId, write.userId, write.expectedRole, write.orgId, write.orgId, write.callerUserId, ...roles),
+    db
+      .prepare(
+        `UPDATE studio_mcp_tokens SET revoked_at = ?
+         WHERE org_id = ? AND revoked_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM studio_org_members WHERE org_id = ? AND user_id = ?)
+           AND (
+             user_id = ?
+             OR id IN (
+               SELECT json_extract(details_json, '$.tokenId') FROM studio_audit_logs
+               WHERE org_id = ? AND action = 'org.mcp_token.create' AND status = 'succeeded' AND actor_type = 'human' AND actor_id = ?
+             )
+           )
+         RETURNING id`,
+      )
+      .bind(nowIso, write.orgId, write.orgId, write.userId, write.userId, write.orgId, write.userId),
+  ]);
+  const changes = removed?.meta.changes ?? 0;
+  if (changes === 0) {
+    return { changes, refusal: await explainMemberWriteMiss(db, write, roles), revokedTokenIds: [] };
+  }
+  const revokedTokenIds = ((revoked?.results ?? []) as Array<{ id: string }>).map((row) => row.id).sort();
+  return { changes, refusal: null, revokedTokenIds };
+}
+
+/**
+ * Story 11.15: why a guarded member write changed nothing: the caller lost the right to make it, the member is gone, the
+ * member is the last owner, or the member changed meanwhile.
+ */
+async function explainMemberWriteMiss(db: D1Like, write: MemberWrite, roles: readonly StudioOrgRole[]): Promise<MemberChangeRefusal> {
+  const caller = await db
+    .prepare("SELECT role FROM studio_org_members WHERE org_id = ? AND user_id = ? LIMIT 1")
+    .bind(write.orgId, write.callerUserId)
+    .first<{ role: StudioOrgRole }>();
+  if (!caller || !roles.includes(caller.role)) {
+    return { status: 403, code: "FORBIDDEN_ROLE", message: "Your role in this organization changed; you can no longer make this change" };
+  }
+  const now = await db
+    .prepare("SELECT role FROM studio_org_members WHERE org_id = ? AND user_id = ? LIMIT 1")
+    .bind(write.orgId, write.userId)
+    .first<{ role: StudioOrgRole }>();
+  if (!now) return MEMBER_NOT_FOUND_REFUSAL;
+  if (now.role === "owner" && write.expectedRole === "owner" && (await countOrgOwners(db, write.orgId)) <= 1) return LAST_OWNER_REFUSAL;
+  return { status: 409, code: "MEMBER_CHANGED", message: "This member changed while the request ran; reload the members and try again" };
+}
+
+/**
+ * Story 11.15: closes the open project sockets of a member just removed from the org, in each of the org's projects (a
+ * socket is tagged with its person when accepted). Runs after the removal has committed; a failure is logged and never
+ * fails the removal. Returns how many sockets closed.
+ */
+async function closeRemovedMemberSockets(env: StudioApiEnv, orgId: string, userId: string): Promise<number> {
+  if (!env.BLUEPRINT_DO) return 0;
+  const namespace = env.BLUEPRINT_DO;
+  try {
+    const rows = await env.STUDIO_DB.prepare("SELECT project_id FROM projects WHERE org_id = ?").bind(orgId).all<{ project_id: string }>();
+    const results = await Promise.allSettled(
+      (rows.results ?? []).map(async ({ project_id: project }) => {
+        const stub = namespace.get(namespace.idFromName(project));
+        const res = await stub.fetch(`http://blueprint-do/close-user-sockets?project=${encodeURIComponent(project)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ userId }),
+        });
+        if (!res.ok) throw new Error(`project ${project}: status ${res.status}`);
+        return Number(((await res.json()) as { closedCount?: unknown }).closedCount ?? 0);
+      }),
+    );
+    let closed = 0;
+    for (const result of results) {
+      if (result.status === "fulfilled") closed += result.value;
+      else console.error("Removed member's sockets not closed:", result.reason instanceof Error ? result.reason.message : result.reason);
+    }
+    return closed;
+  } catch (error) {
+    console.error("Removed member's sockets not closed:", error instanceof Error ? error.message : error);
+    return 0;
+  }
+}
+
 const CreateMcpTokenBodySchema = z.object({
   clientName: z.string().min(1).max(120).optional(),
   client: z.string().min(1).max(120).optional(),
@@ -1440,24 +1633,167 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
     });
   });
 
+  // Story 11.15: the members routes refuse an MCP token whatever its scopes. The refusal is audited in the token's own org,
+  // never in an org the caller named.
+  const refuseTokenOnMembersRoute = async (
+    db: D1Like,
+    caller: StudioCaller,
+    action: string,
+    requestedOrgId: string,
+    targetUserId: string | null,
+    request: Request,
+  ): Promise<{ code: string; message: string } | null> => {
+    const refusal = refuseMcpTokenOnOrgRoute(caller);
+    if (refusal && caller.kind === "mcp_token") {
+      await recordStudioAuditLog(db, {
+        orgId: caller.orgId,
+        actorType: caller.author.type,
+        actorId: caller.author.id,
+        action,
+        status: "forbidden",
+        targetRef: targetUserId,
+        details: {
+          code: "FORBIDDEN_TOKEN_CALLER",
+          tokenId: caller.tokenId,
+          requestedOrgId: ORG_ID_PATTERN.test(requestedOrgId) ? requestedOrgId : null,
+          targetUserId,
+        },
+        request,
+      });
+    }
+    return refusal;
+  };
+
+  // Story 11.15: a refused member change, audited unless the member simply is not there (404).
+  const auditMemberRefusal = async (
+    db: D1Like,
+    caller: StudioCaller,
+    orgId: string,
+    action: string,
+    targetUserId: string,
+    refusal: MemberChangeRefusal,
+    details: Record<string, unknown>,
+    request: Request,
+  ): Promise<void> => {
+    if (refusal.status === 404) return;
+    await recordStudioAuditLog(db, {
+      orgId,
+      actorType: caller.author.type,
+      actorId: caller.author.id,
+      action,
+      status: refusal.status === 403 ? "forbidden" : "refused",
+      targetRef: targetUserId,
+      details: { code: refusal.code, targetUserId, ...details },
+      request,
+    });
+  };
+
+  // Story 11.15: a members request whose body is not valid, audited without the body (it may hold an email).
+  const auditMemberBodyRefusal = async (
+    db: D1Like,
+    caller: StudioCaller,
+    orgId: string,
+    action: string,
+    code: string,
+    targetUserId: string | null,
+    request: Request,
+  ): Promise<void> => {
+    await recordStudioAuditLog(db, {
+      orgId,
+      actorType: caller.author.type,
+      actorId: caller.author.id,
+      action,
+      status: "validation_failed",
+      targetRef: targetUserId,
+      details: { code, targetUserId },
+      request,
+    });
+  };
+
+  // Story 11.15 (R13): the org's members for Settings. Any member sees names and roles; only owners and admins see emails
+  // (epic decision 2026-12-09: members list privacy).
+  router.get("/api/orgs/:orgId/members", async (c) => {
+    const resolved = await resolveStudioCaller(c.env, c.req.raw);
+    if (!resolved.ok) {
+      return c.json({ error: resolved.error }, 401);
+    }
+
+    const orgId = c.req.param("orgId");
+    const db = c.env.STUDIO_DB;
+
+    const tokenRefusal = await refuseTokenOnMembersRoute(db, resolved.caller, "org.member.list", orgId, null, c.req.raw);
+    if (tokenRefusal) {
+      return c.json({ error: tokenRefusal }, 403);
+    }
+
+    const orgIdValid = ORG_ID_PATTERN.test(orgId);
+    const callerMember = orgIdValid
+      ? await db
+          .prepare("SELECT role FROM studio_org_members WHERE org_id = ? AND user_id = ? LIMIT 1")
+          .bind(orgId, resolved.caller.userId)
+          .first<{ role: StudioOrgRole }>()
+      : null;
+    if (!callerMember) {
+      if (orgIdValid) {
+        await recordStudioAuditLog(db, {
+          orgId,
+          actorType: resolved.caller.author.type,
+          actorId: resolved.caller.author.id,
+          action: "org.member.list",
+          status: "forbidden",
+          details: { code: "FORBIDDEN_ORG" },
+          request: c.req.raw,
+        });
+      }
+      return c.json({ error: { code: "FORBIDDEN_ORG", message: "Caller is not a member of this organization" } }, 403);
+    }
+
+    // The email column is read only for a caller who may see it.
+    const showEmail = canManageOrg(callerMember.role);
+    const rows = await db
+      .prepare(
+        `SELECT m.user_id, m.role, m.created_at, u."name" AS name, ${showEmail ? 'u."email"' : "NULL"} AS email
+         FROM studio_org_members m
+         LEFT JOIN "user" u ON u."id" = m.user_id
+         WHERE m.org_id = ?
+         ORDER BY m.created_at ASC, m.user_id ASC`,
+      )
+      .bind(orgId)
+      .all<{ user_id: string; role: StudioOrgRole; created_at: string; name: string | null; email: string | null }>();
+
+    const members = (rows.results ?? []).map((row) => ({
+      userId: row.user_id,
+      name: row.name,
+      ...(showEmail ? { email: row.email } : {}),
+      role: row.role,
+      joinedAt: row.created_at,
+    }));
+    return c.json({ members }, 200);
+  });
+
   router.post("/api/orgs/:orgId/members", async (c) => {
     const resolved = await resolveStudioCaller(c.env, c.req.raw);
     if (!resolved.ok) {
       return c.json({ error: resolved.error }, 401);
     }
 
-    const tokenRefusal = refuseMcpTokenOnOrgRoute(resolved.caller);
+    const orgId = c.req.param("orgId");
+    const db = c.env.STUDIO_DB;
+
+    const tokenRefusal = await refuseTokenOnMembersRoute(db, resolved.caller, "org.member.add", orgId, null, c.req.raw);
     if (tokenRefusal) {
       return c.json({ error: tokenRefusal }, 403);
     }
-
-    const orgId = c.req.param("orgId");
-    const db = c.env.STUDIO_DB;
 
     const callerMember = await db
       .prepare("SELECT role FROM studio_org_members WHERE org_id = ? AND user_id = ? LIMIT 1")
       .bind(orgId, resolved.caller.userId)
       .first<{ role: StudioOrgRole }>();
+
+    // Read once; a refused caller's audit row names the target only by a well-formed user id (never an email).
+    const rawBody: unknown = await c.req.json().catch(() => null);
+    const bodyUserId = (rawBody as { userId?: unknown } | null)?.userId;
+    const auditBodyUserId = typeof bodyUserId === "string" && MEMBER_USER_ID_PATTERN.test(bodyUserId) ? bodyUserId : null;
 
     if (!callerMember || !canManageOrg(callerMember.role)) {
       await recordStudioAuditLog(db, {
@@ -1466,7 +1802,9 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
         actorId: resolved.caller.author.id,
         action: "org.member.add",
         status: "forbidden",
-        details: { callerRole: callerMember?.role ?? null },
+        targetRef: auditBodyUserId,
+        details: { code: "FORBIDDEN_ROLE", targetUserId: auditBodyUserId, callerRole: callerMember?.role ?? null },
+        request: c.req.raw,
       });
       return c.json(
         {
@@ -1479,8 +1817,9 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
       );
     }
 
-    const parsed = UpsertMemberBodySchema.safeParse(await c.req.json().catch(() => null));
+    const parsed = UpsertMemberBodySchema.safeParse(rawBody);
     if (!parsed.success) {
+      await auditMemberBodyRefusal(db, resolved.caller, orgId, "org.member.add", "INVALID_MEMBER", auditBodyUserId, c.req.raw);
       return c.json({ error: { code: "INVALID_MEMBER", issues: parsed.error.issues } }, 400);
     }
 
@@ -1520,18 +1859,85 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
         403,
       );
     }
+
+    // Story 11.15: adding someone who is already a member changes their role, so it takes the role change's guards (only an
+    // owner touches an owner; never the last owner).
+    const existing = await db
+      .prepare("SELECT role, created_at FROM studio_org_members WHERE org_id = ? AND user_id = ? LIMIT 1")
+      .bind(orgId, targetUserId)
+      .first<{ role: StudioOrgRole; created_at: string }>();
+    if (existing) {
+      const refusal =
+        (await memberChangeRefusal(db, orgId, callerMember.role, existing.role, normalizedRole)) ??
+        (existing.role === normalizedRole
+          ? null
+          : (
+              await writeMemberRole(db, {
+                orgId,
+                userId: targetUserId,
+                expectedRole: existing.role,
+                newRole: normalizedRole,
+                callerUserId: resolved.caller.userId,
+              })
+            ).refusal);
+      if (refusal) {
+        await auditMemberRefusal(
+          db,
+          resolved.caller,
+          orgId,
+          "org.member.add",
+          targetUserId,
+          refusal,
+          { currentRole: existing.role, requestedRole: normalizedRole, callerRole: callerMember.role },
+          c.req.raw,
+        );
+        return c.json({ error: { code: refusal.code, message: refusal.message } }, refusal.status);
+      }
+      await recordStudioAuditLog(db, {
+        orgId,
+        actorType: resolved.caller.author.type,
+        actorId: resolved.caller.author.id,
+        action: "org.member.add",
+        status: "succeeded",
+        targetRef: targetUserId,
+        details: { targetUserId, role: normalizedRole, previousRole: existing.role },
+        request: c.req.raw,
+      });
+      const existingPayload = { orgId, userId: targetUserId, role: normalizedRole, createdAt: existing.created_at };
+      return c.json({ member: existingPayload, ...existingPayload }, 201);
+    }
+
     const nowIso = new Date().toISOString();
 
     await cleanupUnusedPersonalOrg(db, targetUserId);
 
-    await db
+    // A member added meanwhile is left as it is (its role changes only through the guarded path above).
+    const inserted = await db
       .prepare(
         `INSERT INTO studio_org_members (org_id, user_id, role, created_at)
          VALUES (?, ?, ?, ?)
-         ON CONFLICT(org_id, user_id) DO UPDATE SET role = excluded.role`,
+         ON CONFLICT(org_id, user_id) DO NOTHING`,
       )
       .bind(orgId, targetUserId, normalizedRole, nowIso)
       .run();
+    if (inserted.meta.changes === 0) {
+      const raced: MemberChangeRefusal = {
+        status: 409,
+        code: "MEMBER_CHANGED",
+        message: "This member changed while the request ran; reload the members and try again",
+      };
+      await auditMemberRefusal(
+        db,
+        resolved.caller,
+        orgId,
+        "org.member.add",
+        targetUserId,
+        raced,
+        { requestedRole: normalizedRole, callerRole: callerMember.role },
+        c.req.raw,
+      );
+      return c.json({ error: { code: raced.code, message: raced.message } }, raced.status);
+    }
 
     await recordStudioAuditLog(db, {
       orgId,
@@ -1558,14 +1964,17 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
       return c.json({ error: resolved.error }, 401);
     }
 
-    const tokenRefusal = refuseMcpTokenOnOrgRoute(resolved.caller);
+    const orgId = c.req.param("orgId");
+    const rawTargetUserId = c.req.param("userId");
+    const db = c.env.STUDIO_DB;
+    // Story 11.15: a path id outside the user id shape cannot be a member; it never reaches the audit log.
+    const targetValid = MEMBER_USER_ID_PATTERN.test(rawTargetUserId);
+    const auditTargetUserId = targetValid ? rawTargetUserId : null;
+
+    const tokenRefusal = await refuseTokenOnMembersRoute(db, resolved.caller, "org.member.update_role", orgId, auditTargetUserId, c.req.raw);
     if (tokenRefusal) {
       return c.json({ error: tokenRefusal }, 403);
     }
-
-    const orgId = c.req.param("orgId");
-    const targetUserId = c.req.param("userId");
-    const db = c.env.STUDIO_DB;
 
     const callerMember = await db
       .prepare("SELECT role FROM studio_org_members WHERE org_id = ? AND user_id = ? LIMIT 1")
@@ -1579,7 +1988,9 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
         actorId: resolved.caller.author.id,
         action: "org.member.update_role",
         status: "forbidden",
-        details: { targetUserId, callerRole: callerMember?.role ?? null },
+        targetRef: auditTargetUserId,
+        details: { targetUserId: auditTargetUserId, callerRole: callerMember?.role ?? null },
+        request: c.req.raw,
       });
       return c.json(
         {
@@ -1594,6 +2005,7 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
 
     const parsed = UpdateMemberRoleBodySchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
+      await auditMemberBodyRefusal(db, resolved.caller, orgId, "org.member.update_role", "INVALID_ROLE", auditTargetUserId, c.req.raw);
       return c.json({ error: { code: "INVALID_ROLE", issues: parsed.error.issues } }, 400);
     }
 
@@ -1605,9 +2017,9 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
         actorId: resolved.caller.author.id,
         action: "org.member.update_role",
         status: "forbidden",
-        targetRef: targetUserId,
+        targetRef: auditTargetUserId,
         details: {
-          targetUserId,
+          targetUserId: auditTargetUserId,
           requestedRole: normalizedRole,
           callerRole: callerMember.role,
         },
@@ -1623,7 +2035,45 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
         403,
       );
     }
-    await db.prepare("UPDATE studio_org_members SET role = ? WHERE org_id = ? AND user_id = ?").bind(normalizedRole, orgId, targetUserId).run();
+
+    // Story 11.15: the target must be a member of this org (another org's member answers as a missing one), only an owner
+    // changes an owner, and the last owner is never demoted.
+    const target = targetValid
+      ? await db
+          .prepare("SELECT role FROM studio_org_members WHERE org_id = ? AND user_id = ? LIMIT 1")
+          .bind(orgId, rawTargetUserId)
+          .first<{ role: StudioOrgRole }>()
+      : null;
+    if (!target) {
+      return c.json({ error: { code: MEMBER_NOT_FOUND_REFUSAL.code, message: MEMBER_NOT_FOUND_REFUSAL.message } }, 404);
+    }
+    const targetUserId = rawTargetUserId;
+    const refusal =
+      (await memberChangeRefusal(db, orgId, callerMember.role, target.role, normalizedRole)) ??
+      (target.role === normalizedRole
+        ? null
+        : (
+            await writeMemberRole(db, {
+              orgId,
+              userId: targetUserId,
+              expectedRole: target.role,
+              newRole: normalizedRole,
+              callerUserId: resolved.caller.userId,
+            })
+          ).refusal);
+    if (refusal) {
+      await auditMemberRefusal(
+        db,
+        resolved.caller,
+        orgId,
+        "org.member.update_role",
+        targetUserId,
+        refusal,
+        { currentRole: target.role, requestedRole: normalizedRole, callerRole: callerMember.role },
+        c.req.raw,
+      );
+      return c.json({ error: { code: refusal.code, message: refusal.message } }, refusal.status);
+    }
 
     await recordStudioAuditLog(db, {
       orgId,
@@ -1631,7 +2081,9 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
       actorId: resolved.caller.author.id,
       action: "org.member.update_role",
       status: "succeeded",
-      details: { targetUserId, role: normalizedRole },
+      targetRef: targetUserId,
+      details: { targetUserId, role: normalizedRole, previousRole: target.role },
+      request: c.req.raw,
     });
 
     const memberPayload = {
@@ -1641,6 +2093,110 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
     };
 
     return c.json({ member: memberPayload, ...memberPayload }, 200);
+  });
+
+  // Story 11.15 (R13): removes a member (owner or admin, signed in, audited). Only an owner removes an owner, and never the
+  // last one. The member's sessions stay valid (a session is the person's, across their orgs), but every request checks
+  // membership, so this org is gone for them at once. Their MCP tokens in this org, and the tokens they issued here for
+  // anyone, are revoked in the same batch as the removal.
+  router.delete("/api/orgs/:orgId/members/:userId", async (c) => {
+    const resolved = await resolveStudioCaller(c.env, c.req.raw);
+    if (!resolved.ok) {
+      return c.json({ error: resolved.error }, 401);
+    }
+
+    const orgId = c.req.param("orgId");
+    const rawTargetUserId = c.req.param("userId");
+    const db = c.env.STUDIO_DB;
+    const targetValid = MEMBER_USER_ID_PATTERN.test(rawTargetUserId);
+    const auditTargetUserId = targetValid ? rawTargetUserId : null;
+
+    const tokenRefusal = await refuseTokenOnMembersRoute(db, resolved.caller, "org.member.remove", orgId, auditTargetUserId, c.req.raw);
+    if (tokenRefusal) {
+      return c.json({ error: tokenRefusal }, 403);
+    }
+
+    const orgIdValid = ORG_ID_PATTERN.test(orgId);
+    const callerMember = orgIdValid
+      ? await db
+          .prepare("SELECT role FROM studio_org_members WHERE org_id = ? AND user_id = ? LIMIT 1")
+          .bind(orgId, resolved.caller.userId)
+          .first<{ role: StudioOrgRole }>()
+      : null;
+    if (!callerMember || !canManageOrg(callerMember.role)) {
+      const code = callerMember ? "FORBIDDEN_ROLE" : "FORBIDDEN_ORG";
+      if (orgIdValid) {
+        await recordStudioAuditLog(db, {
+          orgId,
+          actorType: resolved.caller.author.type,
+          actorId: resolved.caller.author.id,
+          action: "org.member.remove",
+          status: "forbidden",
+          targetRef: auditTargetUserId,
+          details: { code, targetUserId: auditTargetUserId, callerRole: callerMember?.role ?? null },
+          request: c.req.raw,
+        });
+      }
+      return callerMember
+        ? c.json({ error: { code, message: "Only owner or admin can remove organization members" } }, 403)
+        : c.json({ error: { code, message: "Caller is not a member of this organization" } }, 403);
+    }
+
+    const target = targetValid
+      ? await db
+          .prepare("SELECT role FROM studio_org_members WHERE org_id = ? AND user_id = ? LIMIT 1")
+          .bind(orgId, rawTargetUserId)
+          .first<{ role: StudioOrgRole }>()
+      : null;
+    if (!target) {
+      return c.json({ error: { code: MEMBER_NOT_FOUND_REFUSAL.code, message: MEMBER_NOT_FOUND_REFUSAL.message } }, 404);
+    }
+    const targetUserId = rawTargetUserId;
+    const refusal = await memberChangeRefusal(db, orgId, callerMember.role, target.role, null);
+    if (refusal) {
+      await auditMemberRefusal(
+        db,
+        resolved.caller,
+        orgId,
+        "org.member.remove",
+        targetUserId,
+        refusal,
+        { currentRole: target.role, callerRole: callerMember.role },
+        c.req.raw,
+      );
+      return c.json({ error: { code: refusal.code, message: refusal.message } }, refusal.status);
+    }
+
+    const removal = await removeMember(db, { orgId, userId: targetUserId, expectedRole: target.role, callerUserId: resolved.caller.userId });
+    if (removal.refusal) {
+      await auditMemberRefusal(
+        db,
+        resolved.caller,
+        orgId,
+        "org.member.remove",
+        targetUserId,
+        removal.refusal,
+        { currentRole: target.role, callerRole: callerMember.role },
+        c.req.raw,
+      );
+      return c.json({ error: { code: removal.refusal.code, message: removal.refusal.message } }, removal.refusal.status);
+    }
+
+    // The removal has committed; now the member's open project sockets close (failures are logged, never fail this).
+    const closedSocketCount = await closeRemovedMemberSockets(c.env, orgId, targetUserId);
+    const { revokedTokenIds } = removal;
+    await recordStudioAuditLog(db, {
+      orgId,
+      actorType: resolved.caller.author.type,
+      actorId: resolved.caller.author.id,
+      action: "org.member.remove",
+      status: "succeeded",
+      targetRef: targetUserId,
+      details: { targetUserId, role: target.role, self: targetUserId === resolved.caller.userId, revokedTokenIds, closedSocketCount },
+      request: c.req.raw,
+    });
+
+    return c.json({ ok: true, userId: targetUserId, role: target.role, revokedTokenIds, closedSocketCount }, 200);
   });
 
   router.post("/api/orgs/:orgId/mcp-tokens", async (c) => {
