@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { TestStepStructuredError } from "../../api.ts";
 import { errorText } from "../../copy/errors.ts";
 import { STEP_TEST_COPY, WORKFLOW_TEST_COPY } from "../../copy/workflows.ts";
+import { useTestData } from "../../data/test-data.ts";
 import { useStudioStore } from "../../store.ts";
 import type { WorkflowDefinition } from "../../types.ts";
 import { Button } from "../../ui/button.tsx";
@@ -19,6 +20,10 @@ import { DEFAULT_SAMPLE, readJson, testRunSummary, withPathFix } from "./test-ru
 // runs a test). Each step card's dot then shows its result; the popover lists what was not sent (brick steps, checked
 // and described), what was sent for real (steps that reached outside Studio), what didn't run, and each failed step's
 // what, why and fix with a way to that step's Test tab.
+//
+// Story 11.25: a test writes to the project's own test data, apart from the preview, so Test works in a brand-new project
+// with no preview. The first test makes that store: while it does, the popover says "Preparing a test space". The result
+// says it ran on test data.
 
 function StepList({
   testId,
@@ -95,6 +100,8 @@ export function WorkflowTest({ workflow, disabledReason, onShowStep, open: openP
   const executeWorkflowTestRun = useStudioStore((s) => s.executeWorkflowTestRun);
   const isRunningWorkflow = useStudioStore((s) => s.isRunningWorkflow);
   const lastRun = useStudioStore((s) => s.lastTestRunByWorkflow[workflow.id] ?? null);
+  const project = useStudioStore((s) => s.activeProjectId);
+  const orgId = useStudioStore((s) => s.activeOrgId);
   const [ownOpen, setOwnOpen] = useState(false);
   const open = openProp ?? ownOpen;
   const setOpen = (next: boolean) => {
@@ -102,6 +109,10 @@ export function WorkflowTest({ workflow, disabledReason, onShowStep, open: openP
     onOpenChange?.(next);
   };
   const [problem, setProblem] = useState<{ text: string; details?: string } | null>(null);
+  const [testing, setTesting] = useState(false);
+  const testData = useTestData(project, orgId, open && !disabledReason);
+  // The first test of the project makes its test data; until a test has made it, a running test is preparing it.
+  const preparing = testing && testData.data?.exists === false;
   const parsed = readJson(payload);
   const runReason = isRunningWorkflow ? WORKFLOW_TEST_COPY.busy : !parsed.ok ? WORKFLOW_TEST_COPY.fixJson : null;
   const name = (id: string) => {
@@ -128,8 +139,11 @@ export function WorkflowTest({ workflow, disabledReason, onShowStep, open: openP
   const run = async () => {
     if (runReason !== null || !parsed.ok) return;
     setProblem(null);
+    setTesting(true);
     // A test always runs in preview: the server refuses a test in production (REHEARSAL_FORBIDDEN_IN_PRODUCTION).
     const res = await executeWorkflowTestRun(workflow.id, { triggerPayload: parsed.value, mode: "test" });
+    setTesting(false);
+    testData.refresh();
     if (!res.ok) setProblem(res.code ? { text: errorText(res.code), details: `${res.code}: ${res.error}` } : { text: res.error });
   };
 
@@ -184,6 +198,13 @@ export function WorkflowTest({ workflow, disabledReason, onShowStep, open: openP
         >
           {WORKFLOW_TEST_COPY.run}
         </Button>
+        {preparing ? (
+          <div data-testid="workflow-test-preparing" role="status">
+            <Callout variant="info" title={WORKFLOW_TEST_COPY.preparing}>
+              {WORKFLOW_TEST_COPY.preparingBody}
+            </Callout>
+          </div>
+        ) : null}
         {problem ? (
           <div data-testid="workflow-test-request-error">
             <Callout variant="danger" title={problem.text} {...(problem.details ? { details: problem.details } : {})} />
@@ -210,6 +231,11 @@ export function WorkflowTest({ workflow, disabledReason, onShowStep, open: openP
                 {WORKFLOW_TEST_COPY.nothingLeft}
               </Callout>
             )}
+            {lastRun?.dataStore === "test" ? (
+              <p data-testid="workflow-test-data-store" className="type-caption text-text-secondary">
+                {WORKFLOW_TEST_COPY.ranOnTestData}
+              </p>
+            ) : null}
             <StepList
               testId="workflow-test-not-sent"
               title={WORKFLOW_TEST_COPY.notSent}

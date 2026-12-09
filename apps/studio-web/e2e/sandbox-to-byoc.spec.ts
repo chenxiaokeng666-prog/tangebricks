@@ -126,7 +126,7 @@ test.describe("Story 9.3 — Zero-Credential Instant Sandbox Preview & One-Click
     await expect(sandboxLine).toContainText("No sandbox running");
     await closeMenu(page);
 
-    // 8. Story 17: with the sandbox destroyed there is no data store Studio can reach (NOT_CONFIGURED, no STUDIO_DB
+    // 8. Story 17: with the sandbox destroyed there is no data store Studio can reach (PREVIEW_NOT_DEPLOYED, story 11.25; no STUDIO_DB
     // fallback), and the sandbox status is promoted
     const verifyByocData = await page.evaluate(async (slug) => {
       const rowsRes = await fetch(`/api/projects/${encodeURIComponent(slug)}/environments/preview/data/tables/usage_ledgers/rows?workspaceId=ws_e2e_promote`, {
@@ -149,7 +149,7 @@ test.describe("Story 9.3 — Zero-Credential Instant Sandbox Preview & One-Click
     }, projectSlug);
 
     expect(verifyByocData.rowsStatus).toBe(503);
-    expect(verifyByocData.rowsCode).toBe("NOT_CONFIGURED");
+    expect(verifyByocData.rowsCode).toBe("PREVIEW_NOT_DEPLOYED");
     expect(verifyByocData.sandboxStatus).toBe("promoted");
   });
 });

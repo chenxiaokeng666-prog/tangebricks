@@ -74,7 +74,6 @@ import type { RunRecord, StepEvent, TelemetryWebhookPayload, TelemetryWsFrame } 
 export interface StudioApiEnv {
   BLUEPRINT_DO: DurableObjectNamespace;
   STUDIO_DB: D1Like;
-  DB?: D1Like;
   /** Deploy environment switch; "production" refuses placeholder executors (story 0.9). */
   PX_ENVIRONMENT?: string;
   /** "fake" deploys to the in-memory Cloudflare fake (tests only; refused in production). Absent: the real Cloudflare client. */

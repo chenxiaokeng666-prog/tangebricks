@@ -68,6 +68,9 @@ test.describe("Story 6.3 — Structured Logs & Errors Correlated to Runs & Nodes
     });
     expect([200, 201]).toContain(sealRes.status());
 
+    // Story 11.25: a real run writes to the project's preview data store, so the project's preview sandbox is deployed first.
+    const sandboxDeployRes = await page.request.post("/api/projects/acme-saas/sandbox/deploy", { data: {} });
+    expect(sandboxDeployRes.status(), await sandboxDeployRes.text()).toBe(200);
     // 4. Trigger a real failing workflow run on wf-billing (balance 40 < amount 250 on node-charge)
     const runRes = await page.request.post("/api/projects/acme-saas/workflows/wf-billing/runs", {
       data: {

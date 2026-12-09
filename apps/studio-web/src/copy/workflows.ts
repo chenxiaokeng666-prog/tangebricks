@@ -233,6 +233,10 @@ export const WORKFLOW_TEST_COPY = {
   duringReplay: "Exit the replay to test the workflow.",
   duringCompare: "Exit compare to test the workflow.",
   busy: "A test is already running.",
+  // Story 11.25: the first test run makes the project's test data (its own store, apart from the preview).
+  preparing: "Preparing a test space…",
+  preparingBody: "The first test makes a place for test data. It takes a moment.",
+  ranOnTestData: "Ran on test data, apart from your preview. Test data is cleared after 3 days without a test.",
   passed: "The test passed.",
   sentCount: (n: number) => (n === 1 ? "1 step was sent for real" : `${n} steps were sent for real`),
   failed: "The test failed.",

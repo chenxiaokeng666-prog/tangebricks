@@ -39,6 +39,8 @@ import type { RegistryEntry, RegistryViolation } from "../../../test/support/att
 import { app, createStudioApiApp, ensureStudioD1Schema } from "../src/index.ts";
 import type { StudioApiEnv } from "../src/index.ts";
 import knownFailuresFile from "./control-plane-attack.known-failures.json";
+import { DurableSandboxPlatform } from "../src/sandbox-do.ts";
+import type { SandboxDoNamespace } from "../src/sandbox-do.ts";
 import { activateTestSandbox } from "./sandbox-data-store.ts";
 
 const studioEnv = env as unknown as StudioApiEnv;
@@ -672,11 +674,15 @@ const isOrgRoute = (path: string) => path.startsWith("/api/orgs/:orgId");
 const isAdminRoute = (path: string) => path.startsWith("/api/admin/");
 const isMcpRoute = (path: string) => path === "/mcp" || path === "/api/mcp";
 
-/** Every row of every Studio table that carries this project's (or org's) id, as one string: any write shows up. */
+/**
+ * Every row of every Studio table that carries this project's (or org's) id, and the project's test store (story 11.25:
+ * whether it is there and when it was last used), as one string: any write shows up.
+ */
 async function fingerprint(project: string, orgId: string): Promise<string> {
   const parts: string[] = [];
-  const dbs = [studioEnv.STUDIO_DB, studioEnv.DB].filter(Boolean) as Array<StudioApiEnv["STUDIO_DB"]>;
-  for (const db of dbs) {
+  const testStore = await new DurableSandboxPlatform(studioEnv.SANDBOX_DO as unknown as SandboxDoNamespace, project).testStoreStatus();
+  parts.push(`test_store:${JSON.stringify(testStore)}`);
+  for (const db of [studioEnv.STUDIO_DB]) {
     const tables =
       (
         await db
@@ -754,7 +760,7 @@ async function seedConnection(owner: Person, project: string, ref: string): Prom
 
 /** One project's row for a connection ref (connection refs are per project). */
 const pxRow = async (project: string, ref: string): Promise<string> => {
-  const envDb = studioEnv.DB ?? studioEnv.STUDIO_DB;
+  const envDb = studioEnv.STUDIO_DB;
   return JSON.stringify(await envDb.prepare("SELECT * FROM px_connections WHERE project_id = ? AND ref = ?").bind(project, ref).first());
 };
 
@@ -982,7 +988,7 @@ async function runRouteMatrix(): Promise<{ violations: RegistryViolation[]; case
   // CONN_DEFAULT: a connection stored under the 'default' project is never one of P1's.
   {
     const defaultRef = `conn_default_${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
-    const envDb = studioEnv.DB ?? studioEnv.STUDIO_DB;
+    const envDb = studioEnv.STUDIO_DB;
     await envDb
       .prepare(
         `INSERT INTO px_connections (ref, project_id, env_name, workspace_id, app, auth_type, label, scopes_json,

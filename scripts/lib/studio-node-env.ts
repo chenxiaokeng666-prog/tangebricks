@@ -165,7 +165,6 @@ export function createNodeStudioEnv(options: { rootSecret: string; studioDbPath?
   const sandboxes = createNodeSandboxDurableObjectNamespace();
   env = {
     STUDIO_DB: studioDb,
-    DB: studioDb,
     BLUEPRINT_DO: durableObjects.namespace,
     SANDBOX_DO: sandboxes.namespace,
     BETTER_AUTH_SECRET: key(),

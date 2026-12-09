@@ -281,6 +281,13 @@ export const STUDIO_ROUTE_PARITY_RULES: ReadonlyArray<UIRouteParityRule> = [
     rationale: "Inspect hosted sandbox preview deployment status, quota, row count, and TTL",
   },
   {
+    method: "GET",
+    path: "/api/projects/:project/test-data",
+    category: "mapped",
+    mappedTools: ["test_workflow"],
+    rationale: "Status of the project's own test data store, which test_workflow's first test run creates (story 11.25)",
+  },
+  {
     method: "POST",
     path: "/api/projects/:project/sandbox/deploy",
     category: "mapped",

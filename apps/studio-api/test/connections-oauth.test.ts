@@ -10,7 +10,8 @@ import type { StudioApiEnv } from "../src/index.ts";
 
 const rawEnv = env as unknown as StudioApiEnv;
 const studioDb = rawEnv.STUDIO_DB as D1Like;
-const envDb = ((rawEnv as unknown as { DB?: D1Like }).DB ?? studioDb) as D1Like;
+// px_connections lives in STUDIO_DB: Studio reads no other database (story 11.25).
+const envDb = studioDb;
 const PX_CONN_KEY = "studio-api-oauth-test-conn-key-2026";
 
 const BASE_TEST_ENV: StudioApiEnv = {

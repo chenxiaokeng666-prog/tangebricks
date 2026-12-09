@@ -117,3 +117,12 @@ export async function e2eOwnerApi(path: string, body?: unknown, method?: string)
   const res = await api(path, { cookie, ...(body !== undefined ? { body } : {}), ...(method ? { method } : {}) });
   return { status: res.status, body: ((await res.json().catch(() => ({}))) ?? {}) as Record<string, unknown> };
 }
+
+/**
+ * Story 11.25: a real (not test) run writes to the project's preview data store, and Studio has no shared database to
+ * fall back on, so a spec that runs a workflow for real first deploys the project's preview sandbox, as a person would.
+ */
+export async function e2eDeployPreviewSandbox(project: string): Promise<void> {
+  const res = await e2eOwnerApi(`/api/projects/${encodeURIComponent(project)}/sandbox/deploy`, {});
+  if (res.status !== 200) throw new Error(`sandbox deploy of ${project} answered ${res.status}: ${JSON.stringify(res.body)}`);
+}

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { e2eAgentOpsWithReview, e2eProjectToken } from "./project-token.ts";
+import { e2eAgentOpsWithReview, e2eDeployPreviewSandbox, e2eProjectToken } from "./project-token.ts";
 import { pickProject } from "./shell-helpers.ts";
 
 test.describe("Run History drawer, filtering, historical revision replay, and Run Replay inspector (Real Workerd Backend)", () => {
@@ -80,6 +80,8 @@ test.describe("Run History drawer, filtering, historical revision replay, and Ru
     });
     expect(opsR1Res.ok()).toBe(true);
 
+    // Story 11.25: a real run writes to the project's preview data store, so the project's preview sandbox is deployed first.
+    await e2eDeployPreviewSandbox(project);
     // 2. Execute a succeeded run at r1 (`run_e2e_r1`) and a failed webhook run (`run_e2e_r1_fail`) for filtering
     const runR1Res = await request.post(`/api/projects/${project}/workflows/wf_replay_e2e/runs`, {
       headers: authHeaders,

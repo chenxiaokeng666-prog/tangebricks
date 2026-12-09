@@ -1447,6 +1447,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const settingsAtStart: Record<string, string> = Object.fromEntries((wf?.nodes ?? []).map((n) => [n.id, JSON.stringify(n.data ?? {})]));
     const nowIso = new Date().toISOString();
     const optimisticRunId = `run_optimistic_${Date.now()}`;
+    // Story 11.25: what the canvas showed before, so a request that fails takes the queued state back.
+    const telemetryBefore = state.nodeTelemetryByWorkflow[workflowId];
+    const activeRunBefore = state.activeRunIdByWorkflow[workflowId];
 
     // Immediately mark workflow nodes as queued while the run starts
     if (wf && wf.nodes.length > 0) {
@@ -1525,7 +1528,24 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     } catch (err) {
       if (ended(epoch)) return { ok: false, error: SIGNED_OUT };
       const msg = err instanceof Error ? err.message : String(err);
-      set({ isRunningWorkflow: false, mutationError: msg });
+      // Story 11.25: the run never started, so its queued steps and "Started workflow run" are taken back (unless a
+      // newer run already replaced them).
+      set((prev) => {
+        if (prev.activeRunIdByWorkflow[workflowId] !== optimisticRunId) return { isRunningWorkflow: false, mutationError: msg };
+        const nodeTelemetryByWorkflow = { ...prev.nodeTelemetryByWorkflow };
+        const activeRunIdByWorkflow = { ...prev.activeRunIdByWorkflow };
+        if (telemetryBefore === undefined) delete nodeTelemetryByWorkflow[workflowId];
+        else nodeTelemetryByWorkflow[workflowId] = telemetryBefore;
+        if (activeRunBefore === undefined) delete activeRunIdByWorkflow[workflowId];
+        else activeRunIdByWorkflow[workflowId] = activeRunBefore;
+        return {
+          isRunningWorkflow: false,
+          mutationError: msg,
+          nodeTelemetryByWorkflow,
+          activeRunIdByWorkflow,
+          liveAnnouncement: `Workflow run on ${workflowId} didn't start`,
+        };
+      });
       return { ok: false, error: msg, ...(err instanceof StudioApiError ? { code: err.code } : {}) };
     }
   },

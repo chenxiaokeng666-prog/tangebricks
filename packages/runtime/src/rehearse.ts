@@ -96,6 +96,11 @@ export interface RehearseStepOptions {
    * NOT_CONFIGURED executor is tested without running. It checks its inputs and returns what it would do, `sent: false`.
    */
   dryBrickActions?: boolean;
+  /**
+   * Story 11.25, set by the host only: where stored (Case A) connections are read, when that is not the run's app
+   * database `env.DB` (Studio keeps them in its own database, apart from the project's data stores). Default: `env.DB`.
+   */
+  connectionDb?: D1Like;
 }
 
 /** The project a rehearsal's connection lookups are confined to, when known (story 1.17). */
@@ -333,7 +338,9 @@ export async function rehearseStep(rawRequest: StepRehearsalInput, options: Rehe
 
     const connection = <T = Record<string, unknown>>(nameOrSelector: string | ConnectionLookupSelector): T | Promise<T> => {
       const connectionDb =
-        (typeof options.env?.DB === "object" && options.env.DB !== null && "prepare" in options.env.DB ? (options.env.DB as D1Like) : undefined) ?? db;
+        options.connectionDb ??
+        (typeof options.env?.DB === "object" && options.env.DB !== null && "prepare" in options.env.DB ? (options.env.DB as D1Like) : undefined) ??
+        db;
       if (typeof nameOrSelector === "string") {
         const candidate = options.connections?.[nameOrSelector] ?? options.env?.[nameOrSelector];
         if (candidate !== undefined && candidate !== null && typeof candidate === "object") {
@@ -807,6 +814,7 @@ export async function executeWorkflowRun(rawInput: WorkflowRunInput, options: Ex
     payload: request.triggerPayload,
     env: options.env,
     connections: options.connections,
+    ...(options.connectionDb ? { connectionDb: options.connectionDb } : {}),
     ...(effectivePinnedOutputs ? { pinnedOutputs: effectivePinnedOutputs } : {}),
     ...(request.seededOutputs ? { seededOutputs: request.seededOutputs } : {}),
     ...(request.reusedNodeIds ? { reusedNodeIds: new Set(request.reusedNodeIds) } : {}),

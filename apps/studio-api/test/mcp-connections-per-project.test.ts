@@ -12,7 +12,8 @@ import { app as studioApp, ensureStudioD1Schema, type StudioApiEnv } from "../sr
 import { ensureTestProjectToken } from "./project-token.ts";
 
 const studioEnv = env as unknown as StudioApiEnv;
-const db = (env as unknown as { DB: D1Like }).DB;
+// px_connections lives in STUDIO_DB: Studio reads no other database (story 11.25).
+const db = studioEnv.STUDIO_DB as D1Like;
 
 let rpcId = 1;
 
