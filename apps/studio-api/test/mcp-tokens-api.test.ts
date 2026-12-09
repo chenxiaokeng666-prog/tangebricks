@@ -2,9 +2,9 @@
 // a token's scopes in place; both are human-only. A token's last use is written when it resolves, at most once a minute
 // except for its first use. No response ever carries a token or its hash.
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { sha256Hex } from "@tangebricks/assembler";
-import { applyMigration } from "@tangebricks/sdk";
+import { applyMigration, splitStatements } from "@tangebricks/sdk";
 import type { D1Like } from "@tangebricks/sdk";
 import studioAuthOrgsSql from "../migrations/0001_studio_auth_orgs.sql?raw";
 import lastUsedSql from "../migrations/0011_mcp_token_last_used.sql?raw";
@@ -307,19 +307,71 @@ describe("Story 11.12: Agents API", () => {
     expect(entry.scopes).toEqual(["read", "edit"]);
   });
 
-  it("migration 0011 adds last_used_at to the 0001 table, and the runtime schema step accepts it", async () => {
-    await studioDb.prepare("DROP TABLE IF EXISTS studio_mcp_tokens").run();
-    await applyMigration(studioDb, studioAuthOrgsSql);
+  it("audits list refusals and PATCH refusals for non-members, and answers a malformed token id with 404 before any audit", async () => {
+    const w = await world();
+    const agent = await issue(w.ownerA, w.orgA, w.p1, ["read"]);
+    const builder = await signUp("builder");
+    expect((await call(`/api/orgs/${w.orgA}/members`, { token: w.ownerA.token, body: { email: builder.email, role: "builder" } })).status).toBe(201);
+
+    expect((await call(`/api/orgs/${w.orgA}/mcp-tokens`, { token: agent.token })).status).toBe(403);
+    expect((await call(`/api/orgs/${w.orgA}/mcp-tokens`, { token: builder.token })).status).toBe(403);
+    expect((await call(`/api/orgs/${w.orgA}/mcp-tokens`, { token: w.ownerB.token })).status).toBe(403);
+    expect((await call(`/api/orgs/${w.orgA}/mcp-tokens/${agent.id}`, { method: "PATCH", token: w.ownerB.token, body: { scopes: ["read"] } })).status).toBe(403);
+
+    const listRefusals = (await auditEntries(w.ownerA, w.orgA, "org.mcp_token.list")).filter((e) => e.status === "forbidden");
+    expect(listRefusals.map((e) => (e.details as { code: string }).code).sort()).toEqual(["FORBIDDEN_ORG", "FORBIDDEN_ROLE", "FORBIDDEN_TOKEN_CALLER"]);
+    const patchRefusals = (await auditEntries(w.ownerA, w.orgA, "org.mcp_token.update")).filter((e) => e.status === "forbidden");
+    expect(patchRefusals).toHaveLength(1);
+    expect(patchRefusals[0]).toMatchObject({ actorId: w.ownerB.userId, targetRef: agent.id, details: { code: "FORBIDDEN_ORG", tokenId: agent.id } });
+
+    const badIds = ["x".repeat(300), "not-a-token", `mcp_${"a".repeat(200)}`, "mcp_a%20b"];
+    for (const bad of badIds) {
+      // An allowed caller gets the 404.
+      const res = await call(`/api/orgs/${w.orgA}/mcp-tokens/${bad}`, { method: "PATCH", token: w.ownerA.token, body: { scopes: ["read"] } });
+      expect(res.status).toBe(404);
+      expect(res.body.error.code).toBe("MCP_TOKEN_NOT_FOUND");
+      // A refused caller is refused first; its audit row carries no malformed id.
+      expect((await call(`/api/orgs/${w.orgA}/mcp-tokens/${bad}`, { method: "PATCH", token: agent.token, body: { scopes: ["read"] } })).status).toBe(403);
+    }
+    const after = (await auditEntries(w.ownerA, w.orgA, "org.mcp_token.update")).filter((e) => e.status === "forbidden");
+    expect(after).toHaveLength(1 + badIds.length);
+    const auditText = JSON.stringify(after);
+    for (const bad of badIds) expect(auditText.includes(decodeURIComponent(bad))).toBe(false);
+    expect(
+      after.filter((e) => (e.details as { code: string }).code === "FORBIDDEN_TOKEN_CALLER").every((e) => (e.details as { tokenId: unknown }).tokenId === null),
+    ).toBe(true);
+  });
+
+  it("the runtime schema step adds last_used_at to a fresh database and to an old-schema one; migration 0011 is a no-op", async () => {
+    expect(splitStatements(lastUsedSql)).toEqual([]);
     const columns = async () => ((await studioDb.prepare("PRAGMA table_info(studio_mcp_tokens)").all<{ name: string }>()).results ?? []).map((c) => c.name);
-    expect(await columns()).not.toContain("last_used_at");
-    await applyMigration(studioDb, lastUsedSql);
-    expect(await columns()).toContain("last_used_at");
-    await ensureStudioD1Schema(studioDb);
-    expect(await columns()).toEqual(expect.arrayContaining(["project_id", "last_used_at"]));
+    const errors = vi.spyOn(console, "error");
+    try {
+      // Fresh: no table at all.
+      await studioDb.prepare("DROP TABLE IF EXISTS studio_mcp_tokens").run();
+      await ensureStudioD1Schema(studioDb);
+      expect(await columns()).toEqual(expect.arrayContaining(["project_id", "last_used_at"]));
+
+      // Old schema: the table as migration 0001 made it, then every migration up to 0011.
+      await studioDb.prepare("DROP TABLE IF EXISTS studio_mcp_tokens").run();
+      await applyMigration(studioDb, studioAuthOrgsSql);
+      await applyMigration(studioDb, lastUsedSql);
+      expect(await columns()).not.toContain("last_used_at");
+      await ensureStudioD1Schema(studioDb);
+      expect(await columns()).toEqual(expect.arrayContaining(["project_id", "last_used_at"]));
+
+      // Run again: the duplicate column is expected and is not logged.
+      await ensureStudioD1Schema(studioDb);
+      expect(errors.mock.calls.some((args) => String(args[0]).includes("last_used_at"))).toBe(false);
+    } finally {
+      errors.mockRestore();
+    }
   });
 
   it("never sent a token or its hash in any response", async () => {
+    // This check reads what the earlier tests collected; it must not pass vacuously when run alone.
     expect(issuedTokens.length).toBeGreaterThan(0);
+    expect(seenResponses.length).toBeGreaterThan(issuedTokens.length);
     const hashes = await Promise.all(issuedTokens.map((t) => sha256Hex(t)));
     // Issuance answers the plaintext once, by design; every other response must not.
     const issuanceAnswers = new Set(seenResponses.filter((text) => issuedTokens.some((t) => text.includes(`"token":"${t}"`))));

@@ -912,6 +912,9 @@ const CreateMcpTokenBodySchema = z.object({
   scopes: z.union([z.array(z.string().min(1)), z.string().min(1)]).optional(),
 });
 
+/** Story 11.12: the shape of a token id (`mcp_<uuid>`, and the seeded test ids); a path id outside it is a 404. */
+const MCP_TOKEN_ID_PATTERN = /^mcp_[A-Za-z0-9_-]{1,96}$/;
+
 /** Story 11.12: a scope change replaces the token's scopes with one to four of STUDIO_MCP_SCOPES. Nothing else changes. */
 const UpdateMcpTokenBodySchema = z
   .object({
@@ -1883,24 +1886,44 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
       return c.json({ error: resolved.error }, 401);
     }
 
-    const tokenRefusal = refuseMcpTokenOnOrgRoute(resolved.caller);
-    if (tokenRefusal) {
-      return c.json({ error: tokenRefusal }, 403);
-    }
-
     const orgId = c.req.param("orgId");
     const db = c.env.STUDIO_DB;
+
+    const tokenRefusal = refuseMcpTokenOnOrgRoute(resolved.caller);
+    if (tokenRefusal) {
+      // Audited in the token's own org, never in an org the caller named.
+      if (resolved.caller.kind === "mcp_token") {
+        await recordStudioAuditLog(db, {
+          orgId: resolved.caller.orgId,
+          actorType: resolved.caller.author.type,
+          actorId: resolved.caller.author.id,
+          action: "org.mcp_token.list",
+          status: "forbidden",
+          details: { code: "FORBIDDEN_TOKEN_CALLER", tokenId: resolved.caller.tokenId, requestedOrgId: orgId },
+          request: c.req.raw,
+        });
+      }
+      return c.json({ error: tokenRefusal }, 403);
+    }
 
     const callerMember = await db
       .prepare("SELECT role FROM studio_org_members WHERE org_id = ? AND user_id = ? LIMIT 1")
       .bind(orgId, resolved.caller.userId)
       .first<{ role: StudioOrgRole }>();
 
-    if (!callerMember) {
-      return c.json({ error: { code: "FORBIDDEN_ORG", message: "Caller is not a member of this organization" } }, 403);
-    }
-    if (!canManageOrg(callerMember.role)) {
-      return c.json({ error: { code: "FORBIDDEN_ROLE", message: "Only owner or admin can list MCP tokens" } }, 403);
+    if (!callerMember || !canManageOrg(callerMember.role)) {
+      await recordStudioAuditLog(db, {
+        orgId,
+        actorType: resolved.caller.author.type,
+        actorId: resolved.caller.author.id,
+        action: "org.mcp_token.list",
+        status: "forbidden",
+        details: { code: callerMember ? "FORBIDDEN_ROLE" : "FORBIDDEN_ORG", callerRole: callerMember?.role ?? null },
+        request: c.req.raw,
+      });
+      return callerMember
+        ? c.json({ error: { code: "FORBIDDEN_ROLE", message: "Only owner or admin can list MCP tokens" } }, 403)
+        : c.json({ error: { code: "FORBIDDEN_ORG", message: "Caller is not a member of this organization" } }, 403);
     }
 
     const projectFilter = c.req.query("projectId")?.trim();
@@ -1928,6 +1951,11 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
     const tokenId = c.req.param("tokenId");
     const db = c.env.STUDIO_DB;
 
+    // A token id is `mcp_` and a short id. Anything else cannot exist: it never reaches the audit log, and once the
+    // caller is allowed it answers 404 (the caller checks come first, so a refused caller learns nothing from the id).
+    const tokenIdValid = MCP_TOKEN_ID_PATTERN.test(tokenId);
+    const auditTokenId = tokenIdValid ? tokenId : null;
+
     if (resolved.caller.kind === "mcp_token") {
       await recordStudioAuditLog(db, {
         orgId: resolved.caller.orgId,
@@ -1935,8 +1963,8 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
         actorId: resolved.caller.author.id,
         action: "org.mcp_token.update",
         status: "forbidden",
-        targetRef: tokenId,
-        details: { code: "FORBIDDEN_TOKEN_CALLER", tokenId, requestedOrgId: orgId },
+        targetRef: auditTokenId,
+        details: { code: "FORBIDDEN_TOKEN_CALLER", tokenId: auditTokenId, requestedOrgId: orgId },
         request: c.req.raw,
       });
       return c.json(
@@ -1956,6 +1984,16 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
       .first<{ role: StudioOrgRole }>();
 
     if (!callerMember) {
+      await recordStudioAuditLog(db, {
+        orgId,
+        actorType: resolved.caller.author.type,
+        actorId: resolved.caller.author.id,
+        action: "org.mcp_token.update",
+        status: "forbidden",
+        targetRef: auditTokenId,
+        details: { code: "FORBIDDEN_ORG", tokenId: auditTokenId },
+        request: c.req.raw,
+      });
       return c.json({ error: { code: "FORBIDDEN_ORG", message: "Caller is not a member of this organization" } }, 403);
     }
     if (!canManageOrg(callerMember.role)) {
@@ -1965,11 +2003,15 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
         actorId: resolved.caller.author.id,
         action: "org.mcp_token.update",
         status: "forbidden",
-        targetRef: tokenId,
-        details: { tokenId, callerRole: callerMember.role },
+        targetRef: auditTokenId,
+        details: { code: "FORBIDDEN_ROLE", tokenId: auditTokenId, callerRole: callerMember.role },
         request: c.req.raw,
       });
       return c.json({ error: { code: "FORBIDDEN_ROLE", message: "Only owner or admin can change MCP token scopes" } }, 403);
+    }
+
+    if (!tokenIdValid) {
+      return c.json({ error: { code: "MCP_TOKEN_NOT_FOUND", message: "No MCP token with that id in this organization" } }, 404);
     }
 
     const parsed = UpdateMcpTokenBodySchema.safeParse(await c.req.json().catch(() => null));

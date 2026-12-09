@@ -1,7 +1,6 @@
--- Story 11.12: when each MCP token was last used, for the Agents page's "last seen". studio-api writes it when a token
--- resolves: the first use always, then at most once a minute per token (apps/studio-api/src/auth.ts recordMcpTokenUse).
--- Studio's runtime schema step adds the same column to databases it created itself (ensureStudioD1Schema).
+-- Story 11.12: studio_mcp_tokens.last_used_at (when each MCP token was last used, for the Agents page's "last seen").
 --
--- SQLite has no ADD COLUMN IF NOT EXISTS: apply this before the Worker that writes the column is deployed.
-
-ALTER TABLE studio_mcp_tokens ADD COLUMN last_used_at TEXT;
+-- This migration is intentionally a no-op. The column is added by Studio's runtime schema step (ensureStudioD1Schema in
+-- apps/studio-api/src/blueprint-do.ts), as studio_mcp_tokens.project_id is. SQLite has no ADD COLUMN IF NOT EXISTS, so an
+-- ALTER here would fail with a duplicate-column error on any database the Worker reached first, and every later
+-- `wrangler d1 migrations apply` would stop on it. The file keeps the number so the sequence stays intact.

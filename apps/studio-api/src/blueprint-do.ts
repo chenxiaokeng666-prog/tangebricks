@@ -1047,11 +1047,16 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
     .prepare("ALTER TABLE studio_mcp_tokens ADD COLUMN project_id TEXT")
     .run()
     .catch(() => {});
-  // Story 11.12: when each token was last used (migration 0011 adds it to migrated databases).
+  // Story 11.12: when each token was last used. Added here only (migration 0011 is a no-op, see its comment). Only the
+  // duplicate-column answer means the column is there; anything else is logged, since every token call reads it.
   await db
     .prepare("ALTER TABLE studio_mcp_tokens ADD COLUMN last_used_at TEXT")
     .run()
-    .catch(() => {});
+    .catch((error: unknown) => {
+      if (!/duplicate column name/i.test(error instanceof Error ? `${error.message} ${String((error as { cause?: unknown }).cause ?? "")}` : String(error))) {
+        console.error("studio_mcp_tokens.last_used_at column not added:", error instanceof Error ? error.message : error);
+      }
+    });
   // Story 0.21: the shared rate limiter's counters for the custom login and signup (hashed keys only, no workspace).
   // A failure is logged, not thrown: the limiter then fails closed with 503 RATE_LIMIT_UNAVAILABLE on auth routes.
   await applyMigration(db, PX_RATE_LIMITS_DDL).catch((error: unknown) => {
