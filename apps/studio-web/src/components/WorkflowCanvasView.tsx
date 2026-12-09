@@ -1516,6 +1516,17 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
     }
   }, [wirePreviewCheck]);
 
+  // Story 9.12: why Connect Wire is off, said under it (a lock or the role, a save, a missing port, then the ports' check).
+  const wireConnectReason: string | null = isViewer
+    ? ((lock ? canvasLockReason(lock) : readOnlyReason) ?? WIRE_COPY.readOnly)
+    : isMutating
+      ? WIRE_COPY.busy
+      : !wireSourceValue || !wireTargetValue
+        ? WIRE_COPY.pickBoth
+        : wirePreviewCheck && !wirePreviewCheck.ok
+          ? (wirePreviewCheck.reason ?? CONNECT_COPY.cantOther(wireTargetValue.split("::")[0] ?? ""))
+          : null;
+
   const handleWireBarConnect = async () => {
     if (!wireSourceValue || !wireTargetValue || !wirePreviewCheck?.ok) return;
     const [srcNodeId, srcPortId] = wireSourceValue.split("::");
@@ -2206,12 +2217,18 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
           <button
             type="button"
             data-testid="wire-connect-button"
-            disabled={isViewer || isMutating || !wireSourceValue || !wireTargetValue || Boolean(wirePreviewCheck && !wirePreviewCheck.ok)}
+            disabled={wireConnectReason !== null}
+            aria-describedby={wireConnectReason !== null ? "wire-connect-reason" : undefined}
             onClick={() => void handleWireBarConnect()}
             className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-text-primary font-semibold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
           >
             Connect Wire
           </button>
+          {wireConnectReason !== null ? (
+            <span id="wire-connect-reason" data-testid="wire-connect-reason" className="text-xs text-text-muted">
+              {wireConnectReason}
+            </span>
+          ) : null}
         </div>
       )}
 
@@ -2374,14 +2391,14 @@ export interface WorkflowCanvasViewProps {
   /** Story 9.1: the Workflows page's floating header, shown over the canvas. */
   bar?: ReactNode;
   /** Story 9.1: the page's state for a project with no workflows; `newWorkflow` opens the create form below it. */
-  renderEmpty?: (newWorkflow: () => void) => ReactNode;
+  renderEmpty: (newWorkflow: () => void) => ReactNode;
   /** Story 9.5: shown in the middle of an empty workflow's canvas ('Choose a trigger'). */
   emptyCanvas?: ReactNode;
   /** Story 9.8: the replay banner (pages/workflows/replay-banner.tsx), above the canvas. */
   banner?: ReactNode;
 }
 
-export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas, banner }: WorkflowCanvasViewProps = {}) {
+export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas, banner }: WorkflowCanvasViewProps) {
   const projectState = useStudioStore((s) => s.projectState);
   const catalog = useStudioStore((s) => s.catalog);
   const isMutating = useStudioStore((s) => s.isMutating);
@@ -2541,11 +2558,11 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas, banner }: Wo
       )}
 
       {!activeWorkflow ? (
-        (renderEmpty?.(() => {
+        renderEmpty(() => {
           if (isViewer) return;
           setShowNewWorkflowForm(true);
           setNewWorkflowName(`Workflow ${workflows.length + 1}`);
-        }) ?? null)
+        })
       ) : (
         <>
           {/* Accessible Outline View (AC 3) */}
