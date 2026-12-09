@@ -1339,15 +1339,14 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
         targetHandle: edge.targetHandle ?? "in",
         selected: isEdgeSelected,
         animated: (isLitEdge || isAddedEdge || wfTelemetry[edge.target]?.status === "running") && !prefersReducedMotion,
-        ...(isLitEdge ? { className: "step-lit-edge" } : {}),
         ...(itemInfo ? { label: itemInfo.label } : {}),
         style: {
-          stroke: isAddedEdge
-            ? "#10b981"
-            : isTraversed
-              ? "#10b981"
+          // Story 9.12: token colours (an added or traversed wire is ok, a selected one info).
+          stroke:
+            isAddedEdge || isTraversed
+              ? "var(--color-status-ok)"
               : isEdgeSelected
-                ? "#38bdf8"
+                ? "var(--color-status-info)"
                 : isLitEdge
                   ? "var(--color-platinum)"
                   : "var(--color-border-4)",
@@ -1370,7 +1369,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
             selected: false,
             animated: false,
             style: {
-              stroke: "#f43f5e",
+              stroke: "var(--color-status-danger)",
               strokeWidth: 2,
               strokeDasharray: "6 4",
             },
@@ -2031,9 +2030,10 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
 
   return (
     <div className="space-y-2 flex-1 min-w-0">
-      {/* Canvas Toolbar: Node Search and the logs (story 9.12 moves them). Story 9.9: auto-layout, copy, paste, compare and
-          pinned data are in the header's More; Delete Selected is the Delete key. Story 9.10: Fit and zoom are the dock's. */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-surface-raised border border-border">
+      {/* Canvas Toolbar: Node Search (Ctrl+F), the logs and Clear Run Overlay. Story 9.9: auto-layout, copy, paste, compare
+          and pinned data are in the header's More; Delete Selected is the Delete key. Story 9.10: Fit and zoom are the dock's.
+          Story 9.12 kept the strips below (no new-page part does all they do yet) and put their styles on tokens. */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-md bg-surface-raised border border-border">
         <div className="flex flex-wrap items-center gap-2">
           <input
             ref={searchInputRef}
@@ -2064,14 +2064,14 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
               type="button"
               data-testid="clear-workflow-telemetry-button"
               onClick={() => clearWorkflowTelemetry(workflow.id)}
-              className="px-2 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-[11px] text-text-muted"
+              className="px-2 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-xs text-text-muted"
             >
               Clear Run Overlay
             </button>
           )}
         </div>
 
-        <div className="text-[11px] text-text-muted font-mono">
+        <div className="text-xs text-text-muted font-mono">
           {workflow.nodes.length} nodes · {workflow.edges.length} edges
         </div>
       </div>
@@ -2083,7 +2083,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
       {edgeItemCounts.size > 0 && (
         <div
           data-testid="canvas-edge-telemetry-bar"
-          className="flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900/90 border border-emerald-500/30 text-[11px]"
+          className="flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-md bg-slate-900/90 border border-emerald-500/30 text-xs"
         >
           <span className="font-semibold text-text-secondary">Traversed Edges:</span>
           {[...edgeItemCounts.entries()].map(([edgeId, info]) => {
@@ -2094,7 +2094,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
                 data-testid={`edge-item-count-${edgeId}`}
                 data-edge-id={edgeId}
                 data-item-count={String(info.count)}
-                className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono text-[10px]"
+                className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono text-xs"
               >
                 {edgeObj ? `${edgeObj.source} → ${edgeObj.target}: ` : ""}
                 {info.label}
@@ -2169,7 +2169,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
       {workflow.nodes.length >= 2 && (
         <div
           data-testid="canvas-wire-connector"
-          className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-lg bg-surface-raised border border-border text-xs"
+          className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-md bg-surface-raised border border-border text-xs"
         >
           <span className="font-semibold text-text-secondary">Connect Ports:</span>
           <select
@@ -2178,7 +2178,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
             disabled={isViewer || isMutating}
             value={wireSourceValue}
             onChange={(e) => setWireSourceValue(e.target.value)}
-            className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
+            className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
           >
             <option value="">Select source output…</option>
             {sourcePortOptions.map((opt) => (
@@ -2194,7 +2194,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
             disabled={isViewer || isMutating}
             value={wireTargetValue}
             onChange={(e) => setWireTargetValue(e.target.value)}
-            className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-[11px] text-text-primary"
+            className="px-2 py-1 rounded bg-surface-control border border-border-strong font-mono text-xs text-text-primary"
           >
             <option value="">Select target input…</option>
             {targetPortOptions.map((opt) => (
@@ -2208,7 +2208,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
             data-testid="wire-connect-button"
             disabled={isViewer || isMutating || !wireSourceValue || !wireTargetValue || Boolean(wirePreviewCheck && !wirePreviewCheck.ok)}
             onClick={() => void handleWireBarConnect()}
-            className="px-2.5 py-1 rounded bg-accent text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="px-2.5 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border-strong text-text-primary font-semibold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
           >
             Connect Wire
           </button>
@@ -2220,10 +2220,10 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
         <div
           role="alert"
           data-testid="port-validation-error-banner"
-          className="px-3 py-2 rounded-lg bg-rose-950/90 border border-rose-500/60 text-xs text-rose-200 flex items-center justify-between gap-2"
+          className="px-3 py-2 rounded-md bg-rose-950/90 border border-rose-500/60 text-xs text-rose-200 flex items-center justify-between gap-2"
         >
           <span>⚠ {wireValidationError}</span>
-          <button type="button" onClick={() => setWireValidationError(null)} className="text-[11px] font-mono text-rose-300 hover:text-white">
+          <button type="button" onClick={() => setWireValidationError(null)} className="text-xs font-mono text-rose-300 hover:text-white">
             Dismiss
           </button>
         </div>
@@ -2237,9 +2237,8 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
           minHeight: "560px",
           height: "620px",
           width: "100%",
-          backgroundColor: "#090d16",
         }}
-        className="w-full h-full flex-1 min-h-0 rounded-lg border border-border overflow-hidden relative"
+        className="w-full h-full flex-1 min-h-0 rounded-md border border-border bg-surface-0 overflow-hidden relative"
         onFocus={handleFocusInCanvas}
       >
         {overlay ? (
@@ -2301,7 +2300,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
           }}
           proOptions={{ hideAttribution: true }}
         >
-          <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="#1e293b" />
+          <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="var(--color-border-2)" />
           {/* Story 9.10: the zoom cluster and the minimap float bottom-left (EXPERIENCE.md Workflows). */}
           <CanvasDock>
             <DockZoom onFit={handleFitView} />
@@ -2363,7 +2362,7 @@ function InnerWorkflowCanvas({ workflow, layout, isViewer: viewerRole, paletteIt
 
       {/* Structured Logs Bottom Drawer (CP6 Story 6.3): the Monitor stand-in until epic-studio-ship-pages. */}
       {logsDrawerOpen && (
-        <section aria-label="Logs and errors" data-testid="logs-drawer" className="p-3.5 rounded-lg bg-surface-raised border border-border space-y-3 text-xs">
+        <section aria-label="Logs and errors" data-testid="logs-drawer" className="p-3.5 rounded-md bg-surface-raised border border-border space-y-3 text-xs">
           <StructuredLogsPanel project={projectState?.project} />
         </section>
       )}
@@ -2475,8 +2474,9 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas, banner }: Wo
 
   return (
     <div data-testid="view-workflows" className="space-y-4">
-      {/* Create a workflow and the outline view (legacy, until stories 9.10 and 9.12). The workflow switcher, its rename and
-          More (delete, story 9.9) are the page's floating header now; steps are added at the '+' (story 9.6). */}
+      {/* Create a named workflow and the outline view (legacy; story 9.12 kept them: the header's New workflow makes
+          "Workflow N", and the outline lists every step with its wires). The workflow switcher, its rename and More
+          (delete, story 9.9) are the page's floating header; steps are added at the '+' (story 9.6). */}
       <div className="flex flex-wrap items-center justify-end gap-2">
         <button
           type="button"
@@ -2508,7 +2508,7 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas, banner }: Wo
 
       {/* Inline New Workflow Form */}
       {showNewWorkflowForm && (
-        <div data-testid="new-workflow-form" className="p-3 rounded-lg bg-surface-raised border border-accent flex items-center gap-2 text-xs">
+        <div data-testid="new-workflow-form" className="p-3 rounded-md bg-surface-raised border border-accent flex items-center gap-2 text-xs">
           <label htmlFor="new-workflow-name-input" className="font-semibold text-text-secondary">
             Workflow Name:
           </label>
@@ -2541,17 +2541,11 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas, banner }: Wo
       )}
 
       {!activeWorkflow ? (
-        renderEmpty ? (
-          renderEmpty(() => {
-            if (isViewer) return;
-            setShowNewWorkflowForm(true);
-            setNewWorkflowName(`Workflow ${workflows.length + 1}`);
-          })
-        ) : (
-          <div className="p-6 rounded-lg bg-surface-raised border border-border text-center text-xs text-text-muted">
-            No workflows defined in this blueprint yet. Click <span className="font-bold text-accent">+ New Workflow</span> above to create one.
-          </div>
-        )
+        (renderEmpty?.(() => {
+          if (isViewer) return;
+          setShowNewWorkflowForm(true);
+          setNewWorkflowName(`Workflow ${workflows.length + 1}`);
+        }) ?? null)
       ) : (
         <>
           {/* Accessible Outline View (AC 3) */}
@@ -2560,13 +2554,13 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas, banner }: Wo
               role="region"
               aria-label="Workflow Outline"
               data-testid="workflow-outline-region"
-              className="p-4 rounded-lg bg-surface-raised border border-border-strong space-y-3"
+              className="p-4 rounded-md bg-surface-raised border border-border-strong space-y-3"
             >
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-accent">
+                <h3 className="text-xs font-bold text-accent">
                   Workflow Step Outline — {activeWorkflow.name} ({activeWorkflow.nodes.length} steps)
                 </h3>
-                <span className="text-[11px] text-text-muted font-mono">Press Enter to inspect step · Press C to connect ports · Alt+O to toggle</span>
+                <span className="text-xs text-text-muted font-mono">Press Enter to inspect step · Press C to connect ports · Alt+O to toggle</span>
               </div>
               <ol className="space-y-2 text-xs list-decimal list-inside">
                 {activeWorkflow.nodes.map((node, stepIdx) => {
@@ -2638,7 +2632,7 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas, banner }: Wo
                           >
                             {node.label ?? node.id} ({node.id})
                           </button>{" "}
-                          <span className="font-mono text-[11px] text-accent">[{node.type}]</span>
+                          <span className="font-mono text-xs text-accent">[{node.type}]</span>
                         </div>
                         <button
                           type="button"
@@ -2651,12 +2645,12 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas, banner }: Wo
                               }),
                             );
                           }}
-                          className="px-2 py-0.5 rounded bg-surface-control hover:bg-accent/20 border border-border-strong text-[11px] font-mono text-text-secondary hover:text-accent disabled:opacity-40"
+                          className="px-2 py-0.5 rounded bg-surface-control hover:bg-accent/20 border border-border-strong text-xs font-mono text-text-secondary hover:text-accent disabled:opacity-40"
                         >
                           Connect to… (C)
                         </button>
                       </div>
-                      <div className="text-[11px] text-text-muted font-mono mt-1">
+                      <div className="text-xs text-text-muted font-mono mt-1">
                         Upstream: {upstream.length > 0 ? upstream.join(", ") : "none (root)"} · Downstream:{" "}
                         {downstream.length > 0 ? downstream.join(", ") : "none (terminal)"}
                       </div>

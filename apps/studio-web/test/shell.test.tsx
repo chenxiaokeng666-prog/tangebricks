@@ -262,6 +262,33 @@ describe("Story 2.2: Clean-room apps/studio-web scaffold, login flow, and 3-pane
     expect(screen.getByTestId("entity-list-item-projects").getAttribute("aria-selected")).toBe("true");
   });
 
+  it("4c. a workflow still selected off the Workflows page shows a card in the dock that opens it there (story 9.12)", () => {
+    useStudioStore.getState().resetStore({
+      user: { id: "usr_1", email: "asha@example.com", name: "Asha" },
+      orgs: [{ id: "org_1", slug: "acme", name: "Acme", role: "owner" }],
+      activeOrgId: "org_1",
+      projectState: sampleBlueprint,
+      activeNav: "overview",
+    });
+
+    render(<StudioApp />);
+
+    // A workflow selected on Workflows stays selected after the sidebar goes to Overview: the dock names it.
+    act(() => useStudioStore.getState().selectItem({ kind: "workflow", id: "wf-onboarding" }));
+    expect(useStudioStore.getState().activeNav).toBe("overview");
+    const card = screen.getByTestId("inspector-workflow-card");
+    expect(card.textContent).toContain("Workflow");
+    expect(card.textContent).toContain("Workspace Onboarding Flow");
+    expect(screen.queryByTestId("inspector-empty")).toBeNull();
+
+    // Open in Workflows goes to the Workflows page with that workflow selected; the dock is off there.
+    fireEvent.click(within(card).getByRole("button", { name: "Open in Workflows: Workspace Onboarding Flow" }));
+    expect(useStudioStore.getState().activeNav).toBe("workflows");
+    expect(useStudioStore.getState().selection).toEqual({ kind: "workflow", id: "wf-onboarding" });
+    expect(screen.getByTestId("view-workflows")).toBeDefined();
+    expect(screen.queryByTestId("right-dock")).toBeNull();
+  });
+
   it("5. opens Ctrl/Cmd+K Command Palette, searches across pages, bricks, tables, workflows and steps, and navigates + opens Inspector on selection (AC 5, AC 6)", async () => {
     useStudioStore.getState().resetStore({
       user: { id: "usr_1", email: "asha@example.com", name: "Asha" },

@@ -363,7 +363,6 @@ export interface StudioState {
   /** Story 9.8: leaves the replay for the Monitor stand-in (the logs drawer) filtered to the run (a push). */
   openRunInMonitor: (run: { runId: string; workflowId: string }) => void;
 
-  setStepTestResult: (workflowId: string, nodeId: string, result: TestStepResponse) => void;
   runTestStep: (
     workflowId: string,
     nodeId: string,
@@ -1049,15 +1048,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setDirtyTarget: (dirtyTarget) => set({ dirtyTarget }),
 
   setLeaveGuard: (leaveGuard) => set({ leaveGuard }),
-
-  setStepTestResult: (workflowId, nodeId, result) =>
-    set((state) => ({
-      stepTestResults: {
-        ...state.stepTestResults,
-        [`${workflowId}:${nodeId}`]: result,
-        [nodeId]: result,
-      },
-    })),
 
   setUsePinnedData: (enabled) => set({ usePinnedData: enabled }),
 

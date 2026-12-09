@@ -19,7 +19,8 @@
  * went with it (7.7): the new top bar is the token topbar-height, 52px. Story 7.11 removed the aliases no page used any
  * more (success, success-text, info, the base, left-panel-width and canvas-grid spacings, and the matching :root
  * variables); every name left here still has a user in src/components. Story 8.13 removed the violet shades, whose last
- * user was the old pending-approvals panel (replaced by the Inbox in epic 8).
+ * user was the old pending-approvals panel (replaced by the Inbox in epic 8). Story 9.12 removed slate-600 and slate-800,
+ * whose last user was the canvas's old run history drawer (replaced by the runs drawer in story 9.8).
  */
 @theme {
   --color-surface-base: #020617;
@@ -99,9 +100,7 @@
   --color-slate-300: #cbd5e1;
   --color-slate-400: #94a3b8;
   --color-slate-500: #64748b;
-  --color-slate-600: #475569;
   --color-slate-700: #334155;
-  --color-slate-800: #1e293b;
   --color-slate-900: #0f172a;
   --color-slate-950: #020617;
   --color-white: #fff;

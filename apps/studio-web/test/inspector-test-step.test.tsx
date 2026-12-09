@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { TestStepResponse } from "../src/api.ts";
 import { WorkflowsPage } from "../src/pages/workflows/index.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { DEFAULT_CATALOG } from "../src/types.ts";
@@ -82,8 +83,9 @@ describe("Workflows inspector — Test tab (story 9.7)", () => {
   });
 
   test("defaults JSON input to upstream node output or pinned data, runs Test step, toggles JSON and Table/Tree views, and shows duration + Succeeded status chip", async () => {
-    // Seed upstream node's last output in store so step_debit defaults to it
-    useStudioStore.getState().setStepTestResult("wf_order_created", "step_trigger", {
+    // Seed upstream node's last output in store so step_debit defaults to it (as a step test stores it: under
+    // "<workflow>:<step>" and the step id).
+    const upstreamResult: TestStepResponse = {
       ok: true,
       runId: "rehearsal:upstream-1",
       workflowId: "wf_order_created",
@@ -100,7 +102,10 @@ describe("Workflows inspector — Test tab (story 9.7)", () => {
           workspaceId: "ws_acme",
         },
       },
-    });
+    };
+    useStudioStore.setState((s) => ({
+      stepTestResults: { ...s.stepTestResults, "wf_order_created:step_trigger": upstreamResult, step_trigger: upstreamResult },
+    }));
 
     globalThis.fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
       expect(url).toContain("/api/projects/acme-saas/workflows/wf_order_created/nodes/step_debit/test-step");
