@@ -311,6 +311,8 @@ export interface StudioSecretMetadata {
   lastCheckedAt?: string | null;
   createdBy?: string;
   updatedAt: string;
+  /** When a provider sign-in last completed (OAuth connections only; set by the OAuth callback alone). */
+  authorizedAt?: string | null;
 }
 
 export interface StudioConnectionRequest {

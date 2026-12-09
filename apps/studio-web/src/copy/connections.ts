@@ -5,6 +5,8 @@
 /** The words a secret's or a connection's status dot carries. */
 export const STATUS_WORDS = {
   connected: "Connected",
+  /** A typed secret Studio holds: Studio can open it, but nothing has signed in with it. */
+  saved: "Saved",
   expired: "Expired",
   revoked: "Revoked",
   error: "Check failed",
@@ -44,7 +46,9 @@ export const CONNECTIONS_COPY = {
     disconnect: "Disconnect",
     recheckFailed: "The token wasn't checked",
     disconnectTitle: (account: string) => `Disconnect ${account}?`,
-    disconnectBody: "Studio deletes its copy of the token. What you deployed keeps running in your Cloudflare account, and you can delete the token there too.",
+    disconnectBody:
+      "Preview and Production deploys stop for every project in this organization that uses this account, until someone connects a token again. Studio deletes its copy of the token. What you deployed keeps running in your Cloudflare account, and you can delete the token there too.",
+    disconnectProjects: (count: number) => (count === 1 ? "This project can't deploy until then:" : `These ${count} projects can't deploy until then:`),
     disconnectConfirm: "Disconnect",
     disconnectFailed: "The account wasn't disconnected",
   },
@@ -55,11 +59,13 @@ export const CONNECTIONS_COPY = {
     add: "Add secret",
     usedBy: "Used by",
     notUsed: "Not used by a brick or step yet.",
-    test: "Test",
+    /** Studio opens the sealed value; it doesn't call the app the value is for. */
+    test: "Check the saved value",
+    valueRead: (age: string) => `Saved value read ${age}`,
     rotate: "Rotate",
     addValue: "Add value",
     delete: "Delete",
-    testFailed: "The test didn't finish",
+    testFailed: "The check didn't finish",
     emptyTitle: "No secrets yet",
     emptyBody: "Add an API key or a signing secret, and bind its handle to the brick or step that needs it.",
     emptyViewer: "No secrets yet. An owner, admin or builder can add them.",
@@ -107,6 +113,7 @@ export const CONNECTIONS_COPY = {
     delete: "Delete",
     testFailed: "The test didn't finish",
     reauthorizeFailed: "The new sign-in didn't start",
+    reauthorizeNoUrl: "Studio got no address to sign in at. Try again, or delete the connection and connect the app again.",
     emptyTitle: "No apps connected yet",
     emptyBody: "Connect Slack, GitHub or another app, and your steps can use it by its handle.",
     emptyViewer: "No apps connected yet. An owner, admin or builder can connect one.",

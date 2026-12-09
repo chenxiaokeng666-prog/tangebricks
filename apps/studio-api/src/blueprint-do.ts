@@ -1076,6 +1076,16 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
         console.error("deploy_tokens.last_check_json column not added:", error instanceof Error ? error.message : error);
       }
     });
+  // Story 11.10: when a provider sign-in last completed for a connection (set only by the OAuth callback). Added here
+  // only, as last_used_at is (migration 0013 is a no-op for the same reason as 0011).
+  await db
+    .prepare("ALTER TABLE studio_connections_metadata ADD COLUMN authorized_at TEXT")
+    .run()
+    .catch((error: unknown) => {
+      if (!/duplicate column name/i.test(error instanceof Error ? `${error.message} ${String((error as { cause?: unknown }).cause ?? "")}` : String(error))) {
+        console.error("studio_connections_metadata.authorized_at column not added:", error instanceof Error ? error.message : error);
+      }
+    });
   // Story 0.21: the shared rate limiter's counters for the custom login and signup (hashed keys only, no workspace).
   // A failure is logged, not thrown: the limiter then fails closed with 503 RATE_LIMIT_UNAVAILABLE on auth routes.
   await applyMigration(db, PX_RATE_LIMITS_DDL).catch((error: unknown) => {

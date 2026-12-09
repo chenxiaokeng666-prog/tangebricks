@@ -9,12 +9,13 @@ import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorState } from "../../ui/error-state.tsx";
 import { Loading, Skeleton } from "../../ui/skeleton.tsx";
 import { Tag } from "../../ui/tag.tsx";
-import { kindWord, relativeAge, secretFace } from "./secret-face.ts";
+import { kindWord, relativeAge, typedSecretFace } from "./secret-face.ts";
 
 // Story 11.10 (EXPERIENCE.md Connections; DESIGN.md: a status is a dot and a word): the secrets Studio keeps sealed. Each
-// row shows the name and handle, the status, the kind, the last 4 characters, when it was last checked, and the bricks
-// and steps that use it (each opens its brick or step). Test, Rotate (Add value for a handle with no value yet) and Delete
-// are offered to a role that may change secrets; a viewer sees the list and nothing that changes it.
+// row shows the name and handle, the status ("Saved": Studio holds the value; nothing has signed in with it), the kind,
+// the last 4 characters of a long value, when Studio last read the saved value back, and the bricks and steps that use it
+// (each opens its brick or step). "Check the saved value", Rotate (Add value for a handle with no value yet) and Delete are
+// offered to a role that may change secrets; a viewer sees the list and nothing that changes it.
 
 interface SecretsRead {
   data?: StudioSecretMetadata[];
@@ -118,7 +119,7 @@ function SecretRow({
   onOpenTarget,
 }: SecretsSectionProps & { secret: StudioSecretMetadata }) {
   const copy = CONNECTIONS_COPY.secrets;
-  const face = secretFace(secret.status);
+  const face = typedSecretFace(secret.status);
   const missing = secret.status === "missing";
   const checked = relativeAge(secret.lastCheckedAt, now);
   const failure = rowErrors[secret.ref];
@@ -141,7 +142,7 @@ function SecretRow({
                 {secret.keyHint}
               </span>
             )}
-            {checked ? <span className="tabular-nums">{CONNECTIONS_COPY.checked(checked)}</span> : null}
+            {checked ? <span className="tabular-nums">{copy.valueRead(checked)}</span> : null}
           </p>
         </div>
         {gate.allowed ? (

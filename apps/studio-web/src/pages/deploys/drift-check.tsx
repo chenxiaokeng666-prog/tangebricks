@@ -12,10 +12,12 @@ import { Callout } from "../../ui/callout.tsx";
 import { Tag } from "../../ui/tag.tsx";
 
 // Story 11.10: the drift check of one environment, moved from the legacy Connections view to the Deploys page's Preview
-// and Production cards. It shows what the environments answer recorded (in sync or drift, the code and graph flags,
-// the changes made outside Studio) and "Check drift" asks Cloudflare again; the answer is recorded by the API, so the
-// environments query and the shell's deploy state load again. Checking needs the `deploy` permission (the legacy button
-// had no gate; checking writes the recorded report, so a viewer reads it and doesn't run it).
+// and Production cards. "Check drift" asks Cloudflare whether the environment still matches what Studio deployed, and
+// the card shows that answer (in sync or drift, the code and graph flags, the changes made outside Studio). The check
+// records nothing: the environments answer works drift out again each time it loads, so after a check the environments
+// query and the shell's deploy state (the environment chip's drift line) load again to match. Before a check the card
+// shows the environments answer's report if it has one, else "Not checked yet"; it never says "In sync" without one. Checking only reads, but it is offered to roles that may deploy, on
+// purpose: it calls Cloudflare with the deploy token, and only those roles can act on drift (redeploy or roll back).
 
 export interface DriftCheckProps {
   env: "preview" | "production";
@@ -43,8 +45,9 @@ export function DriftCheck({ env, record }: DriftCheckProps) {
   if (!record) return null;
 
   const deployed = record.deployedRev !== null && record.deployedRev !== undefined;
-  const drift = record.driftReport;
-  const inSync = drift ? drift.inSync : true;
+  // The last check's answer for this project, else what the environments answer carries.
+  const checked = check.data && check.data.project === projectId ? check.data.driftReport : undefined;
+  const drift = checked ?? record.driftReport ?? null;
   const blueprint = drift?.blueprintDrift;
   const outOfBand = drift?.outOfBandDrift ?? [];
   const failure = check.isError ? describeError(check.error) : null;
@@ -57,7 +60,13 @@ export function DriftCheck({ env, record }: DriftCheckProps) {
     <div data-testid={`env-drift-${env}`} className="flex min-w-0 flex-col gap-2 pt-2">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span data-testid={`env-drift-status-${env}`} className="flex shrink-0">
-          {deployed ? <Tag status={inSync ? "ok" : "warn"}>{inSync ? copy.inSync : copy.driftFound}</Tag> : <Tag status="neutral">{copy.notDeployed}</Tag>}
+          {!deployed ? (
+            <Tag status="neutral">{copy.notDeployed}</Tag>
+          ) : !drift ? (
+            <Tag status="neutral">{copy.notChecked}</Tag>
+          ) : (
+            <Tag status={drift.inSync ? "ok" : "warn"}>{drift.inSync ? copy.inSync : copy.driftFound}</Tag>
+          )}
         </span>
         {gate.allowed ? (
           <Button size="dense" variant="ghost" icon={ArrowsClockwiseIcon} loading={check.isPending} data-testid={`check-drift-button-${env}`} onClick={run}>

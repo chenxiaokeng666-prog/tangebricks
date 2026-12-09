@@ -56,9 +56,25 @@ export function bindOptions(
   return options;
 }
 
-/** The catalog's apps that sign in with OAuth, by id, in name order. */
+function isHttpsUrl(value: string | undefined): boolean {
+  if (!value) return false;
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The catalog's apps that sign in with OAuth, by id, in name order: only those with an https authorize and token URL,
+ * the same test studio-api's sign-in start applies, so no app is offered that the server would refuse.
+ */
 export function oauthApps(integrations: StudioIntegrationsCatalog): string[] {
   return Object.keys(integrations)
-    .filter((app) => integrations[app]?.manifest.auth?.type === "oauth2")
+    .filter((app) => {
+      const auth = integrations[app]?.manifest.auth;
+      if (auth?.type !== "oauth2") return false;
+      return isHttpsUrl(auth.authorizeUrl ?? auth.oauth2?.authorizeUrl) && isHttpsUrl(auth.tokenUrl ?? auth.oauth2?.tokenUrl);
+    })
     .sort((a, b) => a.localeCompare(b));
 }

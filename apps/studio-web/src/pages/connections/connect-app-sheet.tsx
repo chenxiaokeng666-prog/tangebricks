@@ -20,8 +20,8 @@ export type ConnectStep =
       authorizeUrl: string;
       reauthorize: boolean;
       checked: "no" | "waiting" | "connected";
-      /** A re-authorize: the connection's `updatedAt` before it, so only a newer sign-in counts. */
-      since?: string;
+      /** The server's time when this sign-in began: only a sign-in the API records after it (`authorizedAt`) counts. */
+      startedAt: string;
     };
 
 export interface ConnectAppSheetProps {

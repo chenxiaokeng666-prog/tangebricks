@@ -110,6 +110,9 @@ export function useSecrets(projectId: string | null) {
 export function useSaveSecret(projectId: string | null) {
   const client = useQueryClient();
   return useMutation({
+    // The variables hold the typed value: the mutation leaves the cache as soon as nothing observes it, and the page
+    // resets it once the sheet closes, so the value is kept no longer than the sheet that shows it.
+    gcTime: 0,
     mutationFn: async (input: UpsertSecretInput): Promise<StudioSecretMetadata> => {
       const res = await useStudioStore.getState().upsertSecret(input);
       if (!res.ok) {

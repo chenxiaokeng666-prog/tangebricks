@@ -81,7 +81,7 @@ test.describe("Connections & Secrets Center, Inline Inspector Secret Creation, a
 
     await expect(page.getByTestId("secret-row-sec_core_auth_e2e")).toBeVisible();
     await expect(page.getByTestId("secret-key-hint-sec_core_auth_e2e")).toHaveText("••••9941");
-    await expect(page.getByTestId("secret-status-sec_core_auth_e2e")).toHaveText("Connected");
+    await expect(page.getByTestId("secret-status-sec_core_auth_e2e")).toHaveText("Saved");
 
     // 7. Click "Used by" target on `sec_core_auth_e2e` -> jumps to Bricks view & selects `core-auth`
     await page.getByTestId("secret-used-by-target-sec_core_auth_e2e-core-auth").click();

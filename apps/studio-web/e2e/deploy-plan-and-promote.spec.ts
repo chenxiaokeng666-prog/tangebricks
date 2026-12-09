@@ -72,7 +72,18 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     // 11.10: Connections no longer holds the environment cards or the legacy plan's buttons)
     await page.getByTestId("sidebar-item-deploys").click();
     await expect(page.getByTestId("view-deploys")).toBeVisible();
+    // The plan the sheet asks for, to check each queue, workflow and schedule it lists is shown (the legacy plan's
+    // queue, cron and workflow cards).
+    const firstPlanResponse = page.waitForResponse((res) => res.request().method() === "POST" && res.url().endsWith("/environments/preview/plan"));
     await page.getByTestId("deploys-env-deploy-preview").click();
+    const firstPlan = (await (await firstPlanResponse).json()) as {
+      queues: Array<{ queueName: string; action: string }>;
+      workflows: Array<{ workflowName: string; action: string }>;
+      cronTriggers: { currentCrons: string[]; nextCrons: string[] };
+    };
+    expect(Array.isArray(firstPlan.queues)).toBe(true);
+    expect(Array.isArray(firstPlan.workflows)).toBe(true);
+    expect(Array.isArray(firstPlan.cronTriggers?.nextCrons)).toBe(true);
     const sheet = page.getByTestId("deploy-plan-sheet");
     await expect(sheet).toHaveAttribute("data-env", "preview", { timeout: 15_000 });
     await expect(sheet).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
@@ -92,6 +103,19 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     const planRegion = page.getByRole("region", { name: "The deploy plan" });
     await expect(planRegion).toContainText("App code");
     await expect(planRegion).toContainText("Database");
+    // Queues, workflows and schedules: each one the plan creates is a row, under its kind
+    for (const queue of firstPlan.queues.filter((q) => q.action === "create")) {
+      await expect(planRegion).toContainText("Queue");
+      await expect(planRegion).toContainText(queue.queueName);
+    }
+    for (const workflow of firstPlan.workflows.filter((w) => w.action === "create")) {
+      await expect(planRegion).toContainText("Workflow");
+      await expect(planRegion).toContainText(workflow.workflowName);
+    }
+    for (const cron of firstPlan.cronTriggers.nextCrons) {
+      await expect(planRegion).toContainText("Schedule");
+      await expect(planRegion).toContainText(cron);
+    }
 
     // The SQL preview of a pending D1 migration, in a code well
     await expect(planRegion.getByLabel(/^SQL of /).first()).toContainText("CREATE TABLE");
@@ -171,6 +195,8 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     await expect(sheet).toHaveAttribute("data-env", "preview", { timeout: 15_000 });
     const handoff = page.getByTestId("deploy-plan-full-plan-callout");
     await expect(handoff).toContainText("This deploy deletes data.");
+    // The sheet never deploys a data-deleting plan itself: its Deploy stays off until the full plan's confirm
+    await expect(sheetDeploy).toBeDisabled();
     await handoff.getByRole("button", { name: "Open the full plan" }).click();
     await expect(sheet).toHaveCount(0);
 

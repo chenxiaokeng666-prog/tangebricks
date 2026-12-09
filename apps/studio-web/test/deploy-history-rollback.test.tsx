@@ -514,30 +514,40 @@ describe("the drift check on the Deploys page", () => {
     globalThis.fetch = originalFetch;
   });
 
-  it("shows the recorded drift, and Check drift asks again and tells the shell", async () => {
+  it("shows the recorded drift; with no report it says Not checked yet, and Check drift shows the answer it gets", async () => {
     signIn("owner");
     const sent: string[] = [];
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       sent.push(`${init?.method ?? "GET"} ${String(input)}`);
-      return new Response(JSON.stringify({ ok: true, driftReport: drifted.driftReport, environment: drifted }), {
+      return new Response(JSON.stringify({ ok: true, project: "drift-ui-app", envName: "preview", driftReport: drifted.driftReport, environment: drifted }), {
         status: 200,
         headers: { "content-type": "application/json" },
       });
     }) as typeof fetch;
     const updated = vi.fn();
     window.addEventListener("studio:environments-updated", updated);
-    renderCheck(drifted);
-
+    const { unmount } = renderCheck(drifted);
     expect(screen.getByTestId("env-drift-status-preview").textContent).toBe("Drift found");
     expect(screen.getByTestId("blueprint-drift-summary-preview").textContent).toContain("Deployed r2, latest r3");
     expect(screen.getByTestId("blueprint-code-drift-badge-preview")).toBeTruthy();
     expect(screen.getByTestId("blueprint-graph-drift-badge-preview")).toBeTruthy();
     expect(screen.getByTestId("out-of-band-drift-list-preview")).toBeTruthy();
     expect(screen.getByTestId("out-of-band-drift-item-preview-0").textContent).toContain("hash mismatch");
+    unmount();
 
+    // No report yet: never "In sync" without an answer.
+    renderCheck({ ...drifted, driftReport: undefined });
+    expect(screen.getByTestId("env-drift-status-preview").textContent).toBe("Not checked yet");
+    expect(screen.queryByTestId("out-of-band-drift-list-preview")).toBeNull();
+
+    // The check records nothing: the card shows the answer the check returned.
     fireEvent.click(screen.getByTestId("check-drift-button-preview"));
-    await waitFor(() => expect(updated).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId("env-drift-status-preview").textContent).toBe("Drift found"));
+    expect(screen.getByTestId("out-of-band-drift-item-preview-0").textContent).toContain("hash mismatch");
+    expect(screen.getByTestId("blueprint-code-drift-badge-preview")).toBeTruthy();
     expect(sent).toContain("POST /api/projects/drift-ui-app/environments/preview/check-drift");
+    // The shell's deploy state loads again, so the environment chip's drift line matches
+    expect(updated).toHaveBeenCalled();
     window.removeEventListener("studio:environments-updated", updated);
   });
 

@@ -282,12 +282,20 @@ describe("Connections & Secrets Center UI & Inline Inspector Secret Creation", (
           state: "st_2",
           authorizationUrl: "https://github.example/authorize?state=st_2",
           status: "connected",
+          serverTime: "2026-04-18T04:00:00Z",
         });
       }
       const start = url.pathname.match(/^\/api\/projects\/vault-ui-proj\/connections\/oauth\/([^/]+)\/start$/);
       if (start && method === "POST") {
         const ref = typeof body?.ref === "string" ? body.ref : `sec_${start[1]}_oauth`;
-        return json({ ok: true, app: start[1], ref, state: "st_1", authorizeUrl: `https://${start[1]}.example/authorize?state=st_1` });
+        return json({
+          ok: true,
+          app: start[1],
+          ref,
+          state: "st_1",
+          authorizeUrl: `https://${start[1]}.example/authorize?state=st_1`,
+          serverTime: "2026-04-18T04:00:00Z",
+        });
       }
       return new Promise<Response>(() => {});
     });

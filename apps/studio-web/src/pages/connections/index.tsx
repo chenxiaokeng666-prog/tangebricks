@@ -1,6 +1,6 @@
 import { DownloadSimpleIcon, LockSimpleIcon } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState } from "react";
-import { downloadProjectOpenApiSpec, getProjectOpenApiUrl } from "../../api.ts";
+import { StudioApiError, downloadProjectOpenApiSpec, getProjectOpenApiUrl } from "../../api.ts";
 import type { CloudflareTokenMetadataSummary, UpsertSecretInput } from "../../api.ts";
 import { ConnectionsView, openConnectCloudflare } from "../../components/ConnectionsView.tsx";
 import { CONNECTIONS_COPY } from "../../copy/connections.ts";
@@ -67,6 +67,7 @@ export function ConnectionsPage() {
   const catalog = useStudioStore((s) => s.catalog);
   const integrations = useStudioStore((s) => s.integrations);
   const selectItem = useStudioStore((s) => s.selectItem);
+  const orgProjects = useStudioStore((s) => s.projects);
   const now = useNow();
 
   // AD-13: what the page offers; every sheet and dialog asks again where it opens.
@@ -129,7 +130,12 @@ export function ConnectionsPage() {
   };
   const submitSecret = (input: UpsertSecretInput) => {
     if (!allowedNow("manage_secrets")) return;
-    saveSecret.mutate(input, { onSuccess: () => setSecretSheet(null) });
+    saveSecret.mutate(input, {
+      onSuccess: () => {
+        setSecretSheet(null);
+        saveSecret.reset();
+      },
+    });
   };
   const runSecretTest = (secret: StudioSecretMetadata) => {
     if (!allowedNow("manage_secrets")) return;
@@ -161,8 +167,7 @@ export function ConnectionsPage() {
       { app, ...(ref ? { ref } : {}) },
       {
         onSuccess: (started) => {
-          // An app connected before under the same handle counts only once the API lists a newer sign-in.
-          const existing = connections.data?.connections.find((c) => c.ref === started.ref);
+          // The app counts as connected only once the API records a sign-in after this one began (see checkAgain).
           setConnectStep({
             kind: "waiting",
             app,
@@ -170,7 +175,7 @@ export function ConnectionsPage() {
             authorizeUrl: started.authorizeUrl,
             reauthorize: false,
             checked: "no",
-            ...(existing ? { since: existing.updatedAt } : {}),
+            startedAt: started.serverTime,
           });
         },
         onError: (error) => setConnectFailure({ title: CONNECTIONS_COPY.connectSheet.startFailed, error: describeError(error) }),
@@ -194,9 +199,7 @@ export function ConnectionsPage() {
       }
       setConnectFailure(null);
       const row = result.data?.connections.find((c) => c.ref === waitingFor);
-      // A re-authorized connection is listed before and after: it counts once the API lists a newer sign-in.
-      const fresh = connectStep.since === undefined || (row !== undefined && row.updatedAt !== connectStep.since);
-      const done = row !== undefined && (row.status === "connected" || row.status === "valid") && fresh;
+      const done = row !== undefined && (row.status === "connected" || row.status === "valid") && signedInSince(row, connectStep.startedAt);
       setConnectStep((step) => (step?.kind === "waiting" && step.ref === waitingFor ? { ...step, checked: done ? "connected" : "waiting" } : step));
     } finally {
       setChecking(false);
@@ -215,7 +218,17 @@ export function ConnectionsPage() {
     setConnectionErrors(({ [connection.ref]: _cleared, ...rest }) => rest);
     reauthorize.mutate(connection.ref, {
       onSuccess: (answer) => {
-        if (!answer.authorizeUrl) return;
+        if (!answer.authorizeUrl || !answer.serverTime) {
+          // Nothing to sign in at, or no time to check a new sign-in against: say so on the row instead of doing nothing.
+          setConnectionErrors((prev) => ({
+            ...prev,
+            [connection.ref]: {
+              title: CONNECTIONS_COPY.apps.reauthorizeFailed,
+              error: describeError(new StudioApiError(0, "REQUEST_FAILED", CONNECTIONS_COPY.apps.reauthorizeNoUrl)),
+            },
+          }));
+          return;
+        }
         setConnectFailure(null);
         setConnectStep({
           kind: "waiting",
@@ -224,7 +237,7 @@ export function ConnectionsPage() {
           authorizeUrl: answer.authorizeUrl,
           reauthorize: true,
           checked: "no",
-          since: connection.updatedAt,
+          startedAt: answer.serverTime,
         });
       },
       onError: (error) =>
@@ -382,7 +395,10 @@ export function ConnectionsPage() {
           saving={saveSecret.isPending}
           failure={described(saveSecret.error)}
           onSave={submitSecret}
-          onClose={() => setSecretSheet(null)}
+          onClose={() => {
+            setSecretSheet(null);
+            saveSecret.reset();
+          }}
         />
       ) : null}
 
@@ -437,12 +453,42 @@ export function ConnectionsPage() {
             </ul>
           </div>
         ) : null}
+        {confirming?.kind === "cloudflare" ? (
+          <CloudflareDisconnectImpact projects={orgProjects.filter((p) => p.orgId === confirming.token.orgId).map((p) => p.project)} />
+        ) : null}
       </ConnectionsConfirm>
 
       {/* The legacy Connect Cloudflare wizard, until story 11.11 */}
       <ConnectionsView />
     </div>
   );
+}
+
+/** The organization's projects that deploy with the account (the org's token serves every one of them). */
+function CloudflareDisconnectImpact({ projects }: { projects: string[] }) {
+  if (projects.length === 0) return null;
+  return (
+    <div data-testid="cloudflare-disconnect-impact" className="flex min-w-0 flex-col gap-2">
+      <p className="type-body text-text-secondary">{CONNECTIONS_COPY.cloudflare.disconnectProjects(projects.length)}</p>
+      <ul className="flex min-w-0 flex-col gap-1">
+        {projects.map((project) => (
+          <li key={project} className="type-mono text-text-primary">
+            {project}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * Whether the API records a provider sign-in on this connection after `startedAt` (the server's time when this sign-in
+ * began). Only the OAuth callback sets `authorizedAt`, so a Test, a rotation or an earlier sign-in never counts.
+ */
+function signedInSince(row: Pick<StudioSecretMetadata, "authorizedAt">, startedAt: string): boolean {
+  const authorized = row.authorizedAt ? Date.parse(row.authorizedAt) : Number.NaN;
+  const started = Date.parse(startedAt);
+  return Number.isFinite(authorized) && Number.isFinite(started) && authorized > started;
 }
 
 function confirmText(

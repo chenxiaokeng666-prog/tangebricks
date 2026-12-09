@@ -82,7 +82,8 @@ test.describe("Connections page (story 11.10)", () => {
     const row = page.getByTestId("secret-row-sec_core_auth_secret");
     await expect(row).toBeVisible();
     await expect(page.getByTestId("secret-key-hint-sec_core_auth_secret")).toHaveText("••••4417");
-    await expect(page.getByTestId("secret-status-sec_core_auth_secret")).toHaveText("Connected");
+    // A typed secret is "Saved": Studio holds it, nothing has signed in with it
+    await expect(page.getByTestId("secret-status-sec_core_auth_secret")).toHaveText("Saved");
     await expect(page.getByTestId("secret-used-by-target-sec_core_auth_secret-core-auth")).toHaveText("Brick core-auth");
 
     // Rotate: the handle stays, the key hint follows the new value
@@ -92,10 +93,12 @@ test.describe("Connections page (story 11.10)", () => {
     await page.getByTestId("secret-sheet-submit").click();
     await expect(page.getByTestId("secret-key-hint-sec_core_auth_secret")).toHaveText("••••9902");
 
-    // Test it: the status the API answers
+    // Check the saved value: Studio reads it back; the status stays "Saved", never "Connected"
+    await expect(page.getByTestId("secret-test-sec_core_auth_secret")).toHaveText("Check the saved value");
     await page.getByTestId("secret-test-sec_core_auth_secret").click();
-    await expect(page.getByTestId("secret-status-sec_core_auth_secret")).toHaveText("Connected");
-    await expect(row).toContainText("Checked just now");
+    await expect(row).toContainText("Saved value read just now");
+    await expect(page.getByTestId("secret-status-sec_core_auth_secret")).toHaveText("Saved");
+    await expect(row).not.toContainText("Connected");
 
     // Connect Slack with OAuth: the sheet waits until the API lists the connection
     await page.getByTestId("connect-app-button").click();
@@ -117,6 +120,13 @@ test.describe("Connections page (story 11.10)", () => {
 
     await page.getByTestId("oauth-check-again").click();
     await expect(page.getByTestId("oauth-connected")).toContainText("Slack is connected");
+    // The callback alone recorded the sign-in, after the start
+    const listed = await page.evaluate(async (slug) => {
+      const res = await fetch(`/api/projects/${slug}/connections`, { credentials: "include" });
+      const body = (await res.json()) as { connections: Array<{ ref: string; authorizedAt: string | null }> };
+      return body.connections.find((c) => c.ref === "sec_slack_oauth")?.authorizedAt ?? null;
+    }, project);
+    expect(listed).toBeTruthy();
     await page.getByTestId("oauth-done").click();
     await expect(page.getByTestId("connect-app-sheet")).toHaveCount(0);
     await expect(page.getByTestId("app-connection-status-sec_slack_oauth")).toHaveText("Connected");

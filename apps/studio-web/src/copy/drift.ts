@@ -3,6 +3,7 @@
 export const DRIFT_COPY = {
   check: "Check drift",
   notDeployed: "Not deployed yet",
+  notChecked: "Not checked yet",
   inSync: "In sync",
   driftFound: "Drift found",
   revisions: (deployed: number | null, current: number | null) =>

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { STATUS_WORDS } from "../src/copy/connections.ts";
 import { bindOptions, oauthApps } from "../src/pages/connections/bind-options.ts";
 import { ConnectionsPage } from "../src/pages/connections/index.tsx";
-import { isValidHandle, secretFace, suggestedHandle } from "../src/pages/connections/secret-face.ts";
+import { isValidHandle, secretFace, suggestedHandle, typedSecretFace } from "../src/pages/connections/secret-face.ts";
 import { useStudioStore } from "../src/store.ts";
 import type { StudioSecretMetadata } from "../src/types.ts";
 import { DEFAULT_CATALOG, DEFAULT_INTEGRATIONS, applyStudioOps } from "../src/types.ts";
@@ -76,6 +76,10 @@ const slackConnection = (over: Partial<StudioSecretMetadata> = {}): StudioSecret
   ...over,
 });
 
+/** The server's time when a sign-in starts (start and reauthorize answer it), and a sign-in the callback recorded after. */
+const SIGN_IN_STARTED = "2026-12-10T08:00:00.000Z";
+const SIGNED_IN_AFTER = "2026-12-10T08:00:05.000Z";
+
 const CF_TOKEN = {
   tokenRef: "tok_1",
   orgId: "org_1",
@@ -95,6 +99,8 @@ interface Server {
   requests: unknown[];
   activeToken: typeof CF_TOKEN | null;
   refuse: Partial<Record<"secrets" | "connections" | "environments" | "save" | "deleteSecret" | "test" | "start" | "reauthorize" | "recheck", number>>;
+  /** What reauthorize answers as the sign-in address (null: none). */
+  reauthorizeUrl?: string | null;
   sent: Array<{ method: string; path: string; body: unknown }>;
 }
 let server: Server;
@@ -158,6 +164,7 @@ function installServer() {
         state: "st_1",
         authorizationUrl: `https://${app}.example/authorize?state=st_1`,
         authorizeUrl: `https://${app}.example/authorize?state=st_1`,
+        serverTime: SIGN_IN_STARTED,
       });
     }
     const test = path.match(new RegExp(`^${base}/connections/([^/]+)/test$`));
@@ -179,8 +186,9 @@ function installServer() {
         ref: decodeURIComponent(reauth[1]!),
         app: "slack",
         state: "st_2",
-        authorizationUrl: "https://slack.example/authorize?state=st_2",
+        authorizationUrl: server.reauthorizeUrl === undefined ? "https://slack.example/authorize?state=st_2" : server.reauthorizeUrl,
         status: "connected",
+        serverTime: SIGN_IN_STARTED,
       });
     }
     const delConn = path.match(new RegExp(`^${base}/connections/([^/]+)$`));
@@ -259,9 +267,12 @@ describe("the Connections page", () => {
 
     await screen.findByTestId("secret-row-sec_stripe_wh");
     expect(screen.getByTestId("view-connections")).toBeTruthy();
-    expect(screen.getByTestId("secret-status-sec_stripe_wh").textContent).toBe("Connected");
+    // A typed secret is "Saved" (Studio holds it; nothing signed in with it), and its check reads the saved value back.
+    expect(screen.getByTestId("secret-status-sec_stripe_wh").textContent).toBe("Saved");
     expect(screen.getByTestId("secret-key-hint-sec_stripe_wh").textContent).toBe("••••9182");
-    expect(screen.getByTestId("secret-row-sec_stripe_wh").textContent).toContain("Checked 5 min ago");
+    expect(screen.getByTestId("secret-row-sec_stripe_wh").textContent).toContain("Saved value read 5 min ago");
+    expect(screen.getByTestId("secret-row-sec_stripe_wh").textContent).not.toMatch(/Connected|Checked/);
+    expect(screen.getByTestId("secret-test-sec_stripe_wh").textContent).toBe("Check the saved value");
     // The OAuth connection is an app connection, not a secret.
     expect(screen.queryByTestId("secret-row-sec_slack_oauth")).toBeNull();
     await screen.findByTestId("app-connection-row-sec_slack_oauth");
@@ -316,7 +327,7 @@ describe("the Connections page", () => {
     await waitFor(() => expect(screen.queryByTestId("secret-sheet")).toBeNull());
     await screen.findByTestId("secret-row-sec_resend_api_key");
     expect(screen.getByTestId("secret-key-hint-sec_resend_api_key").textContent).toBe("••••8842");
-    expect(screen.getByTestId("secret-status-sec_resend_api_key").textContent).toBe("Connected");
+    expect(screen.getByTestId("secret-status-sec_resend_api_key").textContent).toBe("Saved");
     expect(document.body.innerHTML).not.toContain("re_live_secret_value_8842");
     const posted = server.sent.find((r) => r.method === "POST" && r.path.endsWith("/secrets"))!.body as { ref: string; label: string; kind: string };
     expect(posted).toMatchObject({ ref: "sec_resend_api_key", label: "Resend API Key", kind: "api_key", createOnly: true });
@@ -389,7 +400,7 @@ describe("the Connections page", () => {
     renderPage();
     fireEvent.click(await screen.findByTestId("secret-test-sec_stripe_wh"));
     await waitFor(() => expect(screen.getByTestId("secret-status-sec_stripe_wh").textContent).toBe("Expired"));
-    expect(screen.getByTestId("secret-row-sec_stripe_wh").textContent).toContain("Checked just now");
+    expect(screen.getByTestId("secret-row-sec_stripe_wh").textContent).toContain("Saved value read just now");
 
     server.refuse.test = 404;
     fireEvent.click(screen.getByTestId("secret-test-sec_billing_api"));
@@ -415,8 +426,14 @@ describe("the Connections page", () => {
     fireEvent.click(screen.getByTestId("oauth-check-again"));
     expect((await screen.findByTestId("oauth-still-waiting")).textContent).toContain("Slack isn't connected yet");
 
-    // The callback ran: the API lists it now.
-    server.connections = [slackConnection()];
+    // Listed, but with no sign-in after this one began (a typed value under the handle): still waiting.
+    server.connections = [slackConnection({ authorizedAt: null })];
+    fireEvent.click(screen.getByTestId("oauth-check-again"));
+    await waitFor(() => expect(screen.getByTestId("oauth-still-waiting")).toBeTruthy());
+    expect(screen.queryByTestId("oauth-connected")).toBeNull();
+
+    // The callback ran: the API lists a sign-in later than the start.
+    server.connections = [slackConnection({ authorizedAt: SIGNED_IN_AFTER })];
     fireEvent.click(screen.getByTestId("oauth-check-again"));
     expect((await screen.findByTestId("oauth-connected")).textContent).toContain("Slack is connected");
     fireEvent.click(screen.getByTestId("oauth-done"));
@@ -425,7 +442,7 @@ describe("the Connections page", () => {
   });
 
   it("connecting an app already connected under the same handle waits for a newer sign-in", async () => {
-    server.connections = [slackConnection()];
+    server.connections = [slackConnection({ authorizedAt: "2026-12-09T08:00:00.000Z" })];
     renderPage();
     await screen.findByTestId("app-connection-row-sec_slack_oauth");
     fireEvent.click(await screen.findByTestId("connect-app-button"));
@@ -434,7 +451,13 @@ describe("the Connections page", () => {
     fireEvent.click(screen.getByTestId("oauth-check-again"));
     expect((await screen.findByTestId("oauth-still-waiting")).textContent).toContain("Slack isn't connected yet");
 
-    server.connections = [{ ...slackConnection(), updatedAt: "2026-12-10T09:00:00.000Z" }];
+    // A change that isn't a sign-in (updatedAt moves, authorizedAt doesn't) still doesn't count.
+    server.connections = [slackConnection({ authorizedAt: "2026-12-09T08:00:00.000Z", updatedAt: "2026-12-10T09:00:00.000Z" })];
+    fireEvent.click(screen.getByTestId("oauth-check-again"));
+    await waitFor(() => expect(server.sent.filter((r) => r.method === "GET" && r.path.endsWith("/connections")).length).toBeGreaterThan(2));
+    expect(screen.queryByTestId("oauth-connected")).toBeNull();
+
+    server.connections = [slackConnection({ authorizedAt: SIGNED_IN_AFTER })];
     fireEvent.click(screen.getByTestId("oauth-check-again"));
     expect((await screen.findByTestId("oauth-connected")).textContent).toContain("Slack is connected");
   });
@@ -486,6 +509,35 @@ describe("the Connections page", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0]!);
     await waitFor(() => expect(screen.queryByTestId("connect-app-sheet")).toBeNull());
 
+    // A Test run while the re-authorization waits marks the connection checked (and Connected), but it is no sign-in:
+    // "Check again" still waits.
+    server.connections = [slackConnection({ authorizedAt: "2026-12-09T08:00:00.000Z" })];
+    fireEvent.click(screen.getByTestId("app-connection-reauthorize-sec_slack_oauth"));
+    await screen.findByTestId("oauth-continue-link");
+    server.connections = [
+      slackConnection({
+        authorizedAt: "2026-12-09T08:00:00.000Z",
+        status: "connected",
+        lastCheckedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }),
+    ];
+    fireEvent.click(screen.getByTestId("oauth-check-again"));
+    await screen.findByTestId("oauth-still-waiting");
+    expect(screen.queryByTestId("oauth-connected")).toBeNull();
+    server.connections = [slackConnection({ authorizedAt: SIGNED_IN_AFTER })];
+    fireEvent.click(screen.getByTestId("oauth-check-again"));
+    expect((await screen.findByTestId("oauth-connected")).textContent).toContain("Slack is connected");
+    fireEvent.click(screen.getByTestId("oauth-done"));
+    await waitFor(() => expect(screen.queryByTestId("connect-app-sheet")).toBeNull());
+
+    // An answer with no address to sign in at says so on the row.
+    server.reauthorizeUrl = null;
+    fireEvent.click(screen.getByTestId("app-connection-reauthorize-sec_slack_oauth"));
+    expect((await screen.findByTestId("app-connection-error-sec_slack_oauth")).textContent).toContain("Studio got no address to sign in at");
+    expect(screen.queryByTestId("connect-app-sheet")).toBeNull();
+    server.reauthorizeUrl = undefined;
+
     server.refuse.reauthorize = 404;
     fireEvent.click(screen.getByTestId("app-connection-reauthorize-sec_slack_oauth"));
     expect((await screen.findByTestId("app-connection-error-sec_slack_oauth")).textContent).toContain("The new sign-in didn't start");
@@ -495,6 +547,27 @@ describe("the Connections page", () => {
     fireEvent.click(screen.getByTestId("confirm-delete-connection"));
     await waitFor(() => expect(screen.queryByTestId("app-connection-row-sec_slack_oauth")).toBeNull());
     expect(server.sent.some((r) => r.method === "DELETE" && r.path.endsWith("/connections/sec_slack_oauth"))).toBe(true);
+  });
+
+  it("says Disconnect stops every project in the organization from deploying, and names them", async () => {
+    server.activeToken = CF_TOKEN;
+    useStudioStore.setState({
+      projects: [
+        { project: PROJECT, orgId: "org_1", revision: 1, semanticHash: "h1", updatedAt: iso(0) },
+        { project: "billing-app", orgId: "org_1", revision: 3, semanticHash: "h2", updatedAt: iso(0) },
+        { project: "elsewhere", orgId: "org_2", revision: 1, semanticHash: "h3", updatedAt: iso(0) },
+      ],
+    });
+    renderPage();
+    fireEvent.click(await screen.findByTestId("cloudflare-disconnect-button"));
+    await screen.findByTestId("cloudflare-disconnect-dialog");
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("Preview and Production deploys stop for every project in this organization that uses this account");
+    const impact = within(dialog).getByTestId("cloudflare-disconnect-impact");
+    expect(impact.textContent).toContain("These 2 projects can't deploy until then:");
+    expect(impact.textContent).toContain(PROJECT);
+    expect(impact.textContent).toContain("billing-app");
+    expect(impact.textContent).not.toContain("elsewhere");
   });
 
   it("shows the Cloudflare account's Re-check refusal inline", async () => {
@@ -587,6 +660,11 @@ describe("the Connections page's faces", () => {
     expect(secretFace("revoked")).toEqual({ status: "danger", word: "Revoked" });
     expect(secretFace("error")).toEqual({ status: "danger", word: "Check failed" });
     expect(secretFace("missing")).toEqual({ status: "warn", word: "No value yet" });
+    // A typed secret is never "Connected": Studio holds it, nothing has signed in with it.
+    expect(typedSecretFace("valid")).toEqual({ status: "ok", word: STATUS_WORDS.saved });
+    expect(typedSecretFace("connected")).toEqual({ status: "ok", word: "Saved" });
+    expect(typedSecretFace("expired")).toEqual({ status: "warn", word: "Expired" });
+    expect(typedSecretFace("missing")).toEqual({ status: "warn", word: "No value yet" });
   });
 
   it("suggests and checks handles", () => {
@@ -607,5 +685,10 @@ describe("the Connections page's faces", () => {
     );
     expect(bindOptions(null, DEFAULT_CATALOG)).toEqual([]);
     expect(oauthApps(DEFAULT_INTEGRATIONS)).toEqual(["discord", "github", "google", "slack", "stripe"]);
+    // Only apps with an https authorize and token URL are offered, as studio-api's sign-in start requires.
+    const slack = DEFAULT_INTEGRATIONS.slack!;
+    const without = { ...slack, manifest: { ...slack.manifest, auth: { ...slack.manifest.auth, authorizeUrl: undefined, oauth2: undefined } } };
+    const plainHttp = { ...slack, manifest: { ...slack.manifest, auth: { ...slack.manifest.auth, tokenUrl: "http://slack.example/token" } } };
+    expect(oauthApps({ slack, nourl: without, plain: plainHttp })).toEqual(["slack"]);
   });
 });

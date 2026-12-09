@@ -504,6 +504,19 @@ export interface ConnectionReauthorizeResult {
   /** Where to sign in again; the server answers `authorizationUrl` (older answers `authorizeUrl`). */
   authorizeUrl?: string;
   state?: string;
+  /** The server's time when the new sign-in began; it is done once the connection's `authorizedAt` is later. */
+  serverTime?: string;
+}
+
+/** A sign-in URL Studio sends a person to: https, or http only to localhost. */
+function isSignInUrl(value: string | undefined): value is string {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || (url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1"));
+  } catch {
+    return false;
+  }
 }
 
 export async function reauthorizeProjectConnection(
@@ -520,12 +533,16 @@ export async function reauthorizeProjectConnection(
   if (!res.ok) throw await connectionsError(res, "Connection re-authorization failed");
   const data = (await res.json()) as ConnectionReauthorizeResult & { authorizationUrl?: string };
   const authorizeUrl = data.authorizationUrl ?? data.authorizeUrl;
+  if (authorizeUrl !== undefined && !isSignInUrl(authorizeUrl)) {
+    throw new StudioApiError(0, "REQUEST_FAILED", "The sign-in address Studio got back isn't a secure one");
+  }
   return {
     ok: data.ok,
     ref: data.ref,
     status: data.status,
     ...(authorizeUrl ? { authorizeUrl } : {}),
     ...(data.state ? { state: data.state } : {}),
+    ...(data.serverTime ? { serverTime: data.serverTime } : {}),
   };
 }
 
@@ -533,8 +550,10 @@ export interface OAuthStartResult {
   /** The handle the connection is saved under once the sign-in finishes. */
   ref: string;
   state: string;
-  /** Where the person signs in to the app. */
+  /** Where the person signs in to the app: https (http only to localhost). */
   authorizeUrl: string;
+  /** The server's time when the sign-in began; the connection counts once its `authorizedAt` is later. */
+  serverTime: string;
 }
 
 /** Story 11.10: starts an app's OAuth sign-in for the project (`POST .../connections/oauth/:app/start`). */
@@ -546,8 +565,21 @@ export async function startProjectOAuth(project: string, app: string, options: {
     body: JSON.stringify({ ...(options.ref ? { ref: options.ref } : {}), ...(options.orgId ? { orgId: options.orgId } : {}) }),
   });
   if (!res.ok) throw await connectionsError(res, "Couldn't start the sign-in");
-  const data = (await res.json()) as { ref?: string; connectionRef?: string; state?: string; authorizeUrl?: string; authorizationUrl?: string };
-  return { ref: data.ref ?? data.connectionRef ?? options.ref ?? "", state: data.state ?? "", authorizeUrl: data.authorizeUrl ?? data.authorizationUrl ?? "" };
+  const data = (await res.json()) as {
+    ref?: string;
+    connectionRef?: string;
+    state?: string;
+    authorizeUrl?: string;
+    authorizationUrl?: string;
+    serverTime?: string;
+  };
+  const ref = data.ref ?? data.connectionRef ?? options.ref ?? "";
+  const authorizeUrl = data.authorizeUrl ?? data.authorizationUrl;
+  // An answer with no handle, no secure sign-in address or no start time can't be followed or checked: it is a failure.
+  if (!ref || !isSignInUrl(authorizeUrl) || !data.serverTime) {
+    throw new StudioApiError(0, "REQUEST_FAILED", "The sign-in didn't start: Studio's answer was incomplete");
+  }
+  return { ref, state: data.state ?? "", authorizeUrl, serverTime: data.serverTime };
 }
 
 /** Story 11.10: deletes one of the project's connections (`DELETE .../connections/:ref`). */
@@ -2009,7 +2041,10 @@ export async function promoteEnvironmentDeployment(
   };
 }
 
-/** Asks Cloudflare whether an environment still matches what Studio deployed; Studio records the answer. */
+/**
+ * Asks Cloudflare whether an environment still matches what Studio deployed. The answer is returned only: Studio
+ * records nothing (the environments list works drift out again each time it loads).
+ */
 export async function checkProjectEnvironmentDrift(
   project: string,
   envName: "preview" | "production",

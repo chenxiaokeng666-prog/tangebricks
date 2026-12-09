@@ -30,6 +30,15 @@ export function secretFace(status: StudioSecretStatus | string): Face {
   }
 }
 
+/**
+ * A typed secret's status. Studio can only open the sealed value (nothing signs in with it), so a held value is "Saved",
+ * never "Connected"; the other statuses read as they do for a connection.
+ */
+export function typedSecretFace(status: StudioSecretStatus | string): Face {
+  if (status === "valid" || status === "connected") return { status: "ok", word: STATUS_WORDS.saved };
+  return secretFace(status);
+}
+
 /** The Cloudflare token's status, or "Not connected" without one. */
 export function cloudflareFace(token: Pick<CloudflareTokenMetadataSummary, "status"> | null | undefined): Face {
   if (!token) return { status: "neutral", word: STATUS_WORDS.notConnected };

@@ -2,12 +2,15 @@ import { expect, test } from "@playwright/test";
 import { currentProject, newProject, pickProject } from "./shell-helpers.ts";
 import { holdAcmeCloudflareTokens, releaseAcmeCloudflareTokens } from "./acme-cloudflare-tokens.ts";
 
-/** The project's Cloudflare targets as the environments API (what the Deploys page reads) lists them. */
+/**
+ * The project's Cloudflare targets as the environments API (what the Deploys page reads) lists them: each environment
+ * and its target kind (`preview:byoc`).
+ */
 async function cloudflareTargets(page: import("@playwright/test").Page, slug: string): Promise<string[]> {
   return page.evaluate(async (project) => {
     const res = await fetch(`/api/projects/${project}/environments`, { credentials: "include" });
-    const body = (await res.json()) as { environments?: Array<{ envName: string }> };
-    return (body.environments ?? []).map((e) => e.envName).sort();
+    const body = (await res.json()) as { environments?: Array<{ envName: string; target?: { type?: string } }> };
+    return (body.environments ?? []).map((e) => `${e.envName}:${e.target?.type ?? "none"}`).sort();
   }, slug);
 }
 
@@ -89,8 +92,8 @@ test.describe("Story 5.2: Guided Connect Cloudflare Wizard & Per-Permission Veri
     await expect(page.getByTestId("cloudflare-connected-account-name")).toHaveText("Acme BYOC Production");
     // The environments' targets are on the Deploys page now (story 11.1); Connections shows the account and the token.
     await expect(page.getByTestId("cloudflare-connected-token-hint")).toHaveText("••••8842");
-    // preview and production targets were created for the project, as the environments API lists them
-    await expect.poll(() => cloudflareTargets(page, projectSlug)).toEqual(["preview", "production"]);
+    // preview and production byoc targets were created for the project, as the environments API lists them
+    await expect.poll(() => cloudflareTargets(page, projectSlug)).toEqual(["preview:byoc", "production:byoc"]);
 
     // Verify computed styles on the connected status: a status dot beside a readable word
     const badgeStyles = await page.getByTestId("cloudflare-connection-status").evaluate((el) => {
@@ -114,7 +117,7 @@ test.describe("Story 5.2: Guided Connect Cloudflare Wizard & Per-Permission Veri
     await expect(page.getByTestId("view-deploys")).toBeVisible();
     await expect(page.getByTestId("deploys-env-card-preview")).toBeVisible();
     await expect(page.getByTestId("deploys-env-card-production")).toBeVisible();
-    expect(await cloudflareTargets(page, projectSlug)).toEqual(["preview", "production"]);
+    expect(await cloudflareTargets(page, projectSlug)).toEqual(["preview:byoc", "production:byoc"]);
 
     // 8. Verify zero plaintext token leakage in DOM
     const domHtml = await page.content();

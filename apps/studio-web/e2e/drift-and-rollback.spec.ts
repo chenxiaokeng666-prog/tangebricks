@@ -304,6 +304,8 @@ test.describe("Epic 5 Story 5.5 — Environment Drift Detection & One-Click Roll
     // 6. Confirm rollback in modal
     await modal.getByTestId("confirm-rollback-button").click();
     await expect(modal.getByTestId("rollback-success-banner")).toContainText(`Rolled back to r${dep1.revision}`);
+    // The new deployment is recorded as rolled back from the live one (v2)
+    await expect(modal.getByTestId("rollback-success-banner")).toContainText(`rolled back from ${dep2.deployId}`);
     await modal.getByTestId("cancel-rollback-button").click();
 
     // 7. Verify v3 deployment is recorded with rollbackFromDeploymentId: v2, the environment chip returns to Preview · r<dep1.revision>, and v1 buildHash is active
