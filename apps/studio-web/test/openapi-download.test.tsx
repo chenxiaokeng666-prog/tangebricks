@@ -1,8 +1,19 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { ConnectionsView } from "../src/components/ConnectionsView.tsx";
 import { DeployPlanModal } from "../src/components/DeployPlanModal.tsx";
+import { ConnectionsPage } from "../src/pages/connections/index.tsx";
 import { useStudioStore } from "../src/store.ts";
+
+/** Story 11.10: the Connections page, which holds the button in its header. */
+function renderConnections() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <ConnectionsPage />
+    </QueryClientProvider>,
+  );
+}
 
 describe("Story 10.5 — Studio Web Download OpenAPI 3.1 Spec button", () => {
   beforeEach(() => {
@@ -51,7 +62,7 @@ describe("Story 10.5 — Studio Web Download OpenAPI 3.1 Spec button", () => {
       return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
     });
 
-    render(<ConnectionsView />);
+    renderConnections();
 
     const btn = screen.getByTestId("download-openapi-btn");
     expect(btn.getAttribute("data-openapi-url")).toBe("/api/projects/invoice-flow/openapi.json?rev=3");
@@ -61,7 +72,7 @@ describe("Story 10.5 — Studio Web Download OpenAPI 3.1 Spec button", () => {
     });
   });
 
-  test("renders Download OpenAPI 3.1 Spec button in DeployPlanModal and ConnectionsView", async () => {
+  test("renders Download OpenAPI 3.1 Spec button in DeployPlanModal and the Connections page", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes("/connections/requests")) {
@@ -104,7 +115,7 @@ describe("Story 10.5 — Studio Web Download OpenAPI 3.1 Spec button", () => {
 
     unmount();
 
-    render(<ConnectionsView />);
+    renderConnections();
     const cardBtn = screen.getByTestId("download-openapi-btn");
     expect(cardBtn).toBeDefined();
   });

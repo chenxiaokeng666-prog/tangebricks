@@ -35,7 +35,6 @@ import { useProjectLoad } from "../useProjectLoad.ts";
 import { useOpenDeployListener } from "../shell/open-deploy.ts";
 import { ENVIRONMENTS_UPDATED_EVENT, fetchEnvironments } from "../data/environments.ts";
 import { ConnectedProjectsView } from "./ConnectedProjectsView.tsx";
-import { ConnectionsView } from "./ConnectionsView.tsx";
 import { DeployPlanModal } from "./DeployPlanModal.tsx";
 import { DeployPlanSheet } from "../pages/deploys/plan-sheet.tsx";
 import type { SheetEnvironment } from "../pages/deploys/plan-sheet.tsx";
@@ -44,6 +43,7 @@ import { UpgradeReviewDialog } from "./UpgradeReview.tsx";
 import { HistoryAndLedgerView } from "./HistoryAndLedgerView.tsx";
 import { RightDock } from "./RightDock.tsx";
 import { BricksPage } from "../pages/bricks/index.tsx";
+import { ConnectionsPage } from "../pages/connections/index.tsx";
 import { DataPage } from "../pages/data/index.tsx";
 import { DeploysPage } from "../pages/deploys/index.tsx";
 import { MonitorPage } from "../pages/monitor/index.tsx";
@@ -79,8 +79,6 @@ export interface StudioShellProps {
 /** One page of the legacy shell, as a route renders it into the shell's main area (story 7.8). */
 export function StudioPageView({ nav }: { nav: StudioNavTab }) {
   switch (nav) {
-    case "connections":
-      return <ConnectionsView />;
     case "connected":
       return <ConnectedProjectsView />;
     case "bricks":
@@ -90,12 +88,14 @@ export function StudioPageView({ nav }: { nav: StudioNavTab }) {
     case "inbox":
     case "workflows":
     case "deploys":
+    case "connections":
     case "monitor":
     case "agents":
       // Story 8.1: the Inbox is a new page (src/pages/inbox), which its route renders itself; so is History (story 8.7,
       // src/pages/history), Overview (story 8.8, src/pages/overview), Workflows (story 9.1, src/pages/workflows),
-      // Bricks (story 10.1, src/pages/bricks), Data (story 10.7, src/pages/data), Deploys (story 11.1, src/pages/deploys)
-      // Monitor (story 11.6, src/pages/monitor) and Agents (story 11.13, src/pages/agents).
+      // Bricks (story 10.1, src/pages/bricks), Data (story 10.7, src/pages/data), Deploys (story 11.1, src/pages/deploys),
+      // Monitor (story 11.6, src/pages/monitor), Connections (story 11.10, src/pages/connections) and Agents (story 11.13,
+      // src/pages/agents).
       return null;
   }
 }
@@ -748,7 +748,8 @@ export function StudioShell({ children }: StudioShellProps = {}) {
                   // Story 11.13: the Agents page (src/pages/agents), on the store's filter.
                   <AgentsPage />
                 ) : activeNav === "connections" ? (
-                  <ConnectionsView />
+                  // Story 11.10: the Connections page (src/pages/connections).
+                  <ConnectionsPage />
                 ) : activeNav === "connected" ? (
                   <ConnectedProjectsView />
                 ) : (
@@ -759,7 +760,12 @@ export function StudioShell({ children }: StudioShellProps = {}) {
 
             {/* Collapsible Right Dock. The Workflows page (story 9.3) and the Bricks page (story 10.4) have their own
                 inspectors, so the dock stays off there; elsewhere it holds conflicts, workflows and revisions. */}
-            {activeNav === "workflows" || activeNav === "bricks" || activeNav === "deploys" || activeNav === "monitor" || activeNav === "agents" ? null : (
+            {activeNav === "workflows" ||
+            activeNav === "bricks" ||
+            activeNav === "deploys" ||
+            activeNav === "monitor" ||
+            activeNav === "connections" ||
+            activeNav === "agents" ? null : (
               <RightDock />
             )}
           </div>

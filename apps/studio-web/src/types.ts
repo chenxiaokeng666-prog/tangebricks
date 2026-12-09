@@ -299,6 +299,8 @@ export interface StudioSecretMetadata {
   kind: StudioSecretKind;
   label: string;
   appOrBrick: string;
+  /** The app a connection belongs to, as the connections API names it (the secrets API calls it `appOrBrick`). */
+  app?: string;
   envScope: string;
   keyHint: string;
   status: StudioSecretStatus;
@@ -309,6 +311,8 @@ export interface StudioSecretMetadata {
   lastCheckedAt?: string | null;
   createdBy?: string;
   updatedAt: string;
+  /** When a provider sign-in last completed (OAuth connections only; set by the OAuth callback alone). */
+  authorizedAt?: string | null;
 }
 
 export interface StudioConnectionRequest {

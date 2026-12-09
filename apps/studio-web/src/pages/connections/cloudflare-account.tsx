@@ -1,0 +1,151 @@
+import { ArrowsClockwiseIcon, CloudIcon, PlugsConnectedIcon } from "@phosphor-icons/react";
+import type { CloudflareTokenMetadataSummary } from "../../api.ts";
+import { CONNECTIONS_COPY } from "../../copy/connections.ts";
+import type { DescribedError } from "../../copy/errors.ts";
+import type { Permission } from "../../data/permissions.ts";
+import { Button } from "../../ui/button.tsx";
+import { Callout } from "../../ui/callout.tsx";
+import { Card } from "../../ui/card.tsx";
+import { ErrorState } from "../../ui/error-state.tsx";
+import { Tag } from "../../ui/tag.tsx";
+import { cloudflareFace, relativeAge } from "./secret-face.ts";
+
+// Story 11.10 (EXPERIENCE.md Connections): the Cloudflare account the project deploys to, from the environments answer's
+// active token: the account's name and id, the token's last 4 characters and its status. Re-check asks Cloudflare
+// again; Replace token and Connect Cloudflare open the legacy connect wizard (until story 11.11 replaces it); Disconnect
+// asks first. All four ask the role helper for `manage_connections`.
+
+interface CloudflareRead {
+  token: CloudflareTokenMetadataSummary | null;
+  isPending: boolean;
+  isError: boolean;
+  error: DescribedError | null;
+  isFetching: boolean;
+  refetch: () => void;
+}
+
+export interface CloudflareAccountSectionProps {
+  read: CloudflareRead;
+  gate: Permission;
+  now: number;
+  rechecking: boolean;
+  recheckFailure: DescribedError | null;
+  onConnect: () => void;
+  onRecheck: (token: CloudflareTokenMetadataSummary) => void;
+  onReplace: (token: CloudflareTokenMetadataSummary) => void;
+  onDisconnect: (token: CloudflareTokenMetadataSummary) => void;
+}
+
+export function CloudflareAccountSection({
+  read,
+  gate,
+  now,
+  rechecking,
+  recheckFailure,
+  onConnect,
+  onRecheck,
+  onReplace,
+  onDisconnect,
+}: CloudflareAccountSectionProps) {
+  const copy = CONNECTIONS_COPY.cloudflare;
+  if (read.isPending) {
+    return (
+      <section aria-label={copy.heading} data-testid="cloudflare-account" data-state="loading" className="flex min-w-0 flex-col">
+        <Card title={copy.heading} loading headingLevel={2} />
+      </section>
+    );
+  }
+  if (read.isError) {
+    return (
+      <section aria-labelledby="connections-cloudflare-heading" data-testid="cloudflare-account" data-state="error" className="flex min-w-0 flex-col gap-3">
+        <h2 id="connections-cloudflare-heading" className="type-h2 text-text-primary">
+          {copy.heading}
+        </h2>
+        <div className="rounded-md elev-sunk px-4 py-6">
+          <ErrorState
+            sentence={read.error?.text ?? ""}
+            onRetry={read.refetch}
+            retrying={read.isFetching}
+            {...(read.error?.details ? { details: read.error.details } : {})}
+          />
+        </div>
+      </section>
+    );
+  }
+
+  const token = read.token;
+  const face = cloudflareFace(token);
+  const checked = token ? relativeAge(token.lastVerifiedAt, now) : "";
+  return (
+    <section
+      aria-labelledby="connections-cloudflare-heading"
+      data-testid="cloudflare-account"
+      data-state={token ? "connected" : "not-connected"}
+      className="flex min-w-0 flex-col gap-4 rounded-md p-4 elev-1"
+    >
+      <div className="flex min-w-0 items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="flex min-w-0 items-center gap-2">
+            <CloudIcon size={16} aria-hidden="true" className="shrink-0 text-text-muted" />
+            <h2 id="connections-cloudflare-heading" className="truncate type-h2 text-text-primary">
+              {copy.heading}
+            </h2>
+            <span data-testid="cloudflare-connection-status" className="flex shrink-0">
+              <Tag status={face.status}>{face.word}</Tag>
+            </span>
+          </div>
+          <p className="type-body text-text-secondary">{token ? copy.intro : `${copy.intro} ${copy.notConnectedBody}`}</p>
+        </div>
+        {gate.allowed ? (
+          token ? (
+            <div className="flex shrink-0 items-center gap-2">
+              <Button data-testid="cloudflare-recheck-button" icon={ArrowsClockwiseIcon} loading={rechecking} onClick={() => onRecheck(token)}>
+                {copy.recheck}
+              </Button>
+              <Button data-testid="cloudflare-replace-token-button" onClick={() => onReplace(token)}>
+                {copy.replace}
+              </Button>
+              <Button variant="ghost" data-testid="cloudflare-disconnect-button" onClick={() => onDisconnect(token)}>
+                {copy.disconnect}
+              </Button>
+            </div>
+          ) : (
+            <Button variant="primary" data-testid="connect-cloudflare-button" icon={PlugsConnectedIcon} onClick={onConnect}>
+              {copy.connect}
+            </Button>
+          )
+        ) : null}
+      </div>
+      {token ? (
+        <dl className="grid min-w-0 grid-cols-3 gap-4 rounded elev-sunk p-3">
+          <div className="flex min-w-0 flex-col gap-1">
+            <dt className="type-caption text-text-muted">{copy.account}</dt>
+            <dd data-testid="cloudflare-connected-account-name" className="truncate type-body text-text-primary">
+              {token.accountName}
+            </dd>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1">
+            <dt className="type-caption text-text-muted">{copy.accountId}</dt>
+            <dd data-testid="cloudflare-connected-account-id" className="truncate type-mono text-text-primary">
+              {token.accountId}
+            </dd>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1">
+            <dt className="type-caption text-text-muted">{copy.token}</dt>
+            <dd className="flex min-w-0 flex-wrap items-baseline gap-x-3 type-mono text-text-primary">
+              <span data-testid="cloudflare-connected-token-hint">{`••••${token.tokenLast4}`}</span>
+              {checked ? <span className="type-caption text-text-secondary tabular-nums">{CONNECTIONS_COPY.checked(checked)}</span> : null}
+            </dd>
+          </div>
+        </dl>
+      ) : null}
+      {recheckFailure ? (
+        <div role="alert" data-testid="cloudflare-recheck-error">
+          <Callout variant="danger" title={copy.recheckFailed} {...(recheckFailure.details ? { details: recheckFailure.details } : {})}>
+            {recheckFailure.text}
+          </Callout>
+        </div>
+      ) : null}
+    </section>
+  );
+}

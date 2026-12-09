@@ -1,6 +1,7 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ConnectionsView } from "../src/components/ConnectionsView.tsx";
+import { ConnectionsPage } from "../src/pages/connections/index.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { PRESET_BLUEPRINTS } from "../src/types.ts";
 
@@ -22,6 +23,8 @@ describe("Story 5.2 — Connect Cloudflare Wizard Modal & Deploy Target Card (ap
 
   it("renders BYOC explanation, opens Connect Cloudflare wizard, displays missing-permission diagnostics with Fix in Cloudflare & Re-check, and transitions to Connected state with preview/production badges on valid token", async () => {
     const funnelSteps: string[] = [];
+    // Story 11.10: the page's Cloudflare summary is the environments answer's active token, as the server keeps it.
+    let activeToken: Record<string, unknown> | null = null;
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -34,7 +37,7 @@ describe("Story 5.2 — Connect Cloudflare Wizard Modal & Deploy Target Card (ap
           JSON.stringify({
             project: "acme-billing",
             orgId: "org_acme",
-            activeToken: null,
+            activeToken,
             environments: [],
           }),
           { status: 200 },
@@ -125,6 +128,17 @@ describe("Story 5.2 — Connect Cloudflare Wizard Modal & Deploy Target Card (ap
           );
         }
 
+        activeToken = {
+          tokenRef: "tok_0192b8e4-5a6c-7f12-8b3d-0123456789ab",
+          orgId: "org_acme",
+          accountId: "abcdef0123456789abcdef0123456789",
+          accountName: "Acme Production",
+          tokenLast4: "7788",
+          scopes: ["Account Settings: Read", "Workers Scripts: Edit", "D1: Edit", "Queues: Edit"],
+          status: "active",
+          createdAt: "2026-10-30T00:00:00.000Z",
+          lastVerifiedAt: "2026-10-30T00:00:00.000Z",
+        };
         return new Response(
           JSON.stringify({
             ok: true,
@@ -227,6 +241,7 @@ describe("Story 5.2 — Connect Cloudflare Wizard Modal & Deploy Target Card (ap
       }
 
       if (url.includes("/cloudflare-tokens/tok_") && init?.method === "DELETE") {
+        activeToken = null;
         return new Response(
           JSON.stringify({
             ok: true,
@@ -243,12 +258,17 @@ describe("Story 5.2 — Connect Cloudflare Wizard Modal & Deploy Target Card (ap
       return new Response(JSON.stringify({}), { status: 200 });
     });
 
-    render(<ConnectionsView />);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ConnectionsPage />
+      </QueryClientProvider>,
+    );
 
-    expect(screen.getByTestId("cloudflare-byoc-explanation").textContent).toBe("Your backend runs in your own Cloudflare account. We never host it.");
-    expect(screen.getByTestId("cloudflare-connection-status").textContent).toContain("Not connected");
+    await waitFor(() => expect(screen.getByTestId("cloudflare-connection-status").textContent).toBe("Not connected"));
+    expect(screen.getByTestId("cloudflare-account").textContent).toContain("Your app runs in your own Cloudflare account. Studio never hosts it.");
 
-    // Open Connect Cloudflare wizard
+    // Open Connect Cloudflare wizard (the legacy wizard, until story 11.11)
     fireEvent.click(screen.getByTestId("connect-cloudflare-button"));
     expect(screen.getByTestId("connect-cloudflare-modal")).toBeDefined();
     expect(screen.getByTestId("cf-wizard-explanation").textContent).toBe("Your backend runs in your own Cloudflare account. We never host it.");
@@ -281,19 +301,20 @@ describe("Story 5.2 — Connect Cloudflare Wizard Modal & Deploy Target Card (ap
       expect(screen.queryByTestId("connect-cloudflare-modal")).toBeNull();
     });
 
-    // Connected card shows account name, preview & production badges, Replace token & Disconnect
-    expect(screen.getByTestId("cloudflare-connected-account-name").textContent).toBe("Acme Production");
-    expect(screen.getByTestId("cloudflare-env-badge-preview").textContent).toContain("preview");
-    expect(screen.getByTestId("cloudflare-env-badge-production").textContent).toContain("production");
+    // The summary reads the account the environments answer now lists: name, id, token hint, status word
+    await waitFor(() => expect(screen.getByTestId("cloudflare-connected-account-name").textContent).toBe("Acme Production"));
+    expect(screen.getByTestId("cloudflare-connection-status").textContent).toBe("Connected");
+    expect(screen.getByTestId("cloudflare-connected-account-id").textContent).toBe("abcdef0123456789abcdef0123456789");
+    expect(screen.getByTestId("cloudflare-connected-token-hint").textContent).toBe("••••7788");
 
-    // Disconnect flow explains that deployed Workers keep running in user's Cloudflare account
+    // Disconnect asks first, and says the deployed Workers keep running in the user's Cloudflare account
     fireEvent.click(screen.getByTestId("cloudflare-disconnect-button"));
-    const confirmPanel = screen.getByTestId("cloudflare-disconnect-confirm-panel");
-    expect(confirmPanel.textContent).toContain("keep running in your Cloudflare account");
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("keeps running in your Cloudflare account");
 
     fireEvent.click(screen.getByTestId("cloudflare-confirm-disconnect-button"));
     await waitFor(() => {
-      expect(screen.getByTestId("cloudflare-connection-status").textContent).toContain("Not connected");
+      expect(screen.getByTestId("cloudflare-connection-status").textContent).toBe("Not connected");
     });
 
     expect(funnelSteps).toContain("wizard_opened");
