@@ -413,7 +413,8 @@ CREATE TABLE IF NOT EXISTS studio_mcp_tokens (
   scopes TEXT NOT NULL,
   revoked_at TEXT,
   created_at TEXT NOT NULL,
-  project_id TEXT
+  project_id TEXT,
+  last_used_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS studio_audit_log (
@@ -911,7 +912,7 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
       "CREATE TABLE IF NOT EXISTS studio_org_members (org_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'builder', 'viewer')), created_at TEXT NOT NULL, PRIMARY KEY (org_id, user_id))",
     ),
     db.prepare(
-      "CREATE TABLE IF NOT EXISTS studio_mcp_tokens (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, user_id TEXT NOT NULL, client_name TEXT NOT NULL, token_hash TEXT UNIQUE NOT NULL, scopes TEXT NOT NULL, revoked_at TEXT, created_at TEXT NOT NULL, project_id TEXT)",
+      "CREATE TABLE IF NOT EXISTS studio_mcp_tokens (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, user_id TEXT NOT NULL, client_name TEXT NOT NULL, token_hash TEXT UNIQUE NOT NULL, scopes TEXT NOT NULL, revoked_at TEXT, created_at TEXT NOT NULL, project_id TEXT, last_used_at TEXT)",
     ),
     db.prepare(
       "CREATE TABLE IF NOT EXISTS studio_audit_log (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, project_id TEXT, actor_type TEXT NOT NULL, actor_id TEXT NOT NULL, action TEXT NOT NULL, status TEXT NOT NULL, details_json TEXT, created_at TEXT NOT NULL)",
@@ -1044,6 +1045,11 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
   // without a project are refused by resolveStudioCaller.
   await db
     .prepare("ALTER TABLE studio_mcp_tokens ADD COLUMN project_id TEXT")
+    .run()
+    .catch(() => {});
+  // Story 11.12: when each token was last used (migration 0011 adds it to migrated databases).
+  await db
+    .prepare("ALTER TABLE studio_mcp_tokens ADD COLUMN last_used_at TEXT")
     .run()
     .catch(() => {});
   // Story 0.21: the shared rate limiter's counters for the custom login and signup (hashed keys only, no workspace).
