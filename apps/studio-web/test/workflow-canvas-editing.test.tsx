@@ -243,6 +243,63 @@ describe("Editable Workflow Canvas, Step Picker, and Typed Port Validation", () 
     });
   });
 
+  it("2b. story 9.12: a disabled Connect Wire says why under it, linked by aria-describedby", () => {
+    installBackendFetchHandler();
+    useStudioStore.getState().resetStore({
+      user: { id: "usr_1", email: "alice@example.com", name: "Alice" },
+      orgs: [{ id: "org_1", slug: "acme", name: "Acme", role: "owner" }],
+      activeOrgId: "org_1",
+      activeProjectId: "wf-editing-demo",
+      projectState: {
+        ...emptyWorkflowBlueprint,
+        workflows: [
+          {
+            id: "wf-ports",
+            name: "Port Validation Flow",
+            trigger: { kind: "manual" },
+            nodes: [
+              { id: "node-webhook-1", type: "core.webhook", label: "Inbound Webhook", data: { method: "post" } },
+              { id: "node-math-2", type: "core.math", label: "Math Expression", data: { operation: "add" } },
+              { id: "node-loop-3", type: "core.loop", label: "Loop Over Items", data: { maxIterations: 100 } },
+              { id: "node-field-map-4", type: "core.field_map", label: "Field Map", data: { includeUnmapped: false } },
+            ],
+            edges: [],
+          },
+        ],
+      },
+      activeNav: "workflows",
+      currentRevision: 1,
+    });
+
+    render(<StudioApp />);
+    const button = screen.getByTestId("wire-connect-button") as HTMLButtonElement;
+    const reasonOf = () => {
+      const id = button.getAttribute("aria-describedby");
+      return id ? (document.getElementById(id)?.textContent ?? null) : null;
+    };
+
+    // Nothing picked: off, and says what to do.
+    expect(button.disabled).toBe(true);
+    expect(reasonOf()).toBe("Pick a source and a target.");
+
+    // Only a source: still off for the same reason.
+    fireEvent.change(screen.getByTestId("wire-source-select"), { target: { value: "node-math-2::out" } });
+    expect(button.disabled).toBe(true);
+    expect(reasonOf()).toBe("Pick a source and a target.");
+
+    // Ports that can't connect: off, with the check's reason.
+    fireEvent.change(screen.getByTestId("wire-target-select"), { target: { value: "node-loop-3::in" } });
+    expect(button.disabled).toBe(true);
+    expect(reasonOf()).toContain("Cannot connect number output to array input");
+
+    // Ports that can: on, and no reason.
+    fireEvent.change(screen.getByTestId("wire-source-select"), { target: { value: "node-webhook-1::out" } });
+    fireEvent.change(screen.getByTestId("wire-target-select"), { target: { value: "node-field-map-4::in" } });
+    expect(button.disabled).toBe(false);
+    expect(button.hasAttribute("aria-describedby")).toBe(false);
+    expect(screen.queryByTestId("wire-connect-reason")).toBeNull();
+  });
+
   it("3. supports copy/paste with offset coordinates, delete with one-click Undo toast, and auto-layout preserving semanticHash", async () => {
     installBackendFetchHandler();
     useStudioStore.getState().resetStore({

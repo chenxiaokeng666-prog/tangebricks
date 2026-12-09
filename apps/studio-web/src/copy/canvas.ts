@@ -76,4 +76,8 @@ export const CONNECT_COPY = {
 
 export const WIRE_COPY = {
   remove: (from: string, to: string) => `Remove the wire from ${from} to ${to}`,
+  // Story 9.12: why the legacy wire bar's Connect Wire is off (shown under it, linked by aria-describedby).
+  pickBoth: "Pick a source and a target.",
+  busy: "Another change is still saving.",
+  readOnly: "This workflow can't be changed here.",
 } as const;

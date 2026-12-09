@@ -40,6 +40,16 @@ export function triggerTagText(kind: string | undefined): string {
   }
 }
 
+// Story 9.12: a workflow still selected after leaving Workflows. The dock names it and opens it on the Workflows page,
+// which holds its steps, settings and runs (the table card of story 10.12 does the same for Data).
+export const DOCK_WORKFLOW_COPY = {
+  kind: "Workflow",
+  body: "Its steps, settings and runs are on the Workflows page.",
+  open: "Open in Workflows",
+  // Starts with the visible words, so the accessible name contains the label (axe label-content-name-mismatch).
+  openLabel: (name: string) => `Open in Workflows: ${name}`,
+} as const;
+
 export const WORKFLOWS_COPY = {
   barLabel: "Workflow",
   switcherHeading: "Workflows",
@@ -195,7 +205,6 @@ export const STEP_TEST_COPY = {
     input: "Recorded input",
     output: "Recorded output",
     rerun: "Rerun from this step",
-    rerunHelp: "Runs the workflow again from this step, reusing the recorded output of the steps before it.",
     testRun: "A test run can't be rerun. Start a new test from Test.",
     busy: "A run is already in progress.",
     resolvedBy: (runId: string) => `Resolved by retry ${runId}`,
@@ -351,7 +360,6 @@ export const MORE_COPY = {
   runRealConfirmTitle: (n: number) => (n === 1 ? "1 step will really send" : `${n} steps will really send`),
   runRealConfirmBody: "The workflow runs for real, in preview, and reaches outside Studio from these steps:",
   runRealConfirm: "Run and send",
-  runRealDone: (status: string) => `The run ${status}.`,
   delete: "Delete workflow",
   deleteDuringReplay: "Exit the replay to delete this workflow.",
   deleteDuringCompare: "Exit compare to delete this workflow.",

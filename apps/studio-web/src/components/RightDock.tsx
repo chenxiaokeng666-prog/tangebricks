@@ -1,5 +1,6 @@
 import { ArrowRightIcon, CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react";
 import { DOCK_TABLE_COPY } from "../copy/data.ts";
+import { DOCK_WORKFLOW_COPY } from "../copy/workflows.ts";
 import { useStudioStore } from "../store.ts";
 import { Button } from "../ui/button.tsx";
 import { SameObjectConflictCard } from "./HistoryAndLedgerView.tsx";
@@ -39,19 +40,28 @@ export function RightDock() {
     if (selection.kind === "workflow") {
       const wf = projectState?.workflows.find((w) => w.id === selection.id);
       if (!wf) return <div className="text-xs text-text-muted">Workflow not found.</div>;
+      // Story 9.12: a workflow's steps, settings and runs are on the Workflows page (its inspector replaced this dock
+      // there, story 9.3), so the dock names it and opens it there, as the table card does for Data.
       return (
-        <div data-testid="inspector-workflow-detail" className="space-y-3 text-xs">
-          <h3 className="text-sm font-bold text-text-primary">{wf.name}</h3>
-          <div className="font-mono text-[11px] text-text-muted">ID: {wf.id}</div>
-          <div className="text-text-secondary">
-            Nodes: {wf.nodes.length} · Edges: {wf.edges.length}
+        <div data-testid="inspector-workflow-card" className="flex min-w-0 flex-col gap-2 rounded-md elev-1 p-3">
+          <span className="type-label text-text-secondary">{DOCK_WORKFLOW_COPY.kind}</span>
+          <span className="type-body text-text-primary break-all">{wf.name}</span>
+          <p className="type-body text-text-secondary">{DOCK_WORKFLOW_COPY.body}</p>
+          <div>
+            <Button
+              variant="secondary"
+              size="dense"
+              icon={ArrowRightIcon}
+              aria-label={DOCK_WORKFLOW_COPY.openLabel(wf.name)}
+              data-testid="inspector-workflow-open"
+              onClick={() => selectItem({ kind: "workflow", id: wf.id }, "workflows")}
+            >
+              {DOCK_WORKFLOW_COPY.open}
+            </Button>
           </div>
         </div>
       );
     }
-
-    // Story 9.3: a step's inspector is the Workflows page's own (src/pages/workflows/inspector.tsx); the shell does not
-    // mount this dock there.
 
     if (selection.kind === "revision") {
       const rev = revisions.find((r) => String(r.revision) === selection.id);

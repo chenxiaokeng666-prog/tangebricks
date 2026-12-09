@@ -98,7 +98,7 @@ describe("WorkflowCanvasView — Live Telemetry Node Overlays, Edge Item Counts 
   });
 
   test("renders live WebSocket telemetry transitions (queued -> running -> succeeded/skipped/failed), edge item counts, and respects prefers-reduced-motion: reduce", async () => {
-    render(<WorkflowCanvasView />);
+    render(<WorkflowCanvasView renderEmpty={() => null} />);
 
     // 1. Emit queued frames for all 4 nodes
     act(() => {
