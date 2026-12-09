@@ -60,6 +60,8 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   INVALID_MEMBER: { sentence: "The member details aren't valid.", fix: "Check the email and the role." },
   MEMBER_NOT_FOUND: { sentence: "That person isn't a member of this organization.", fix: "Reload the members list." },
   INVALID_ROLE: { sentence: "That role doesn't exist.", fix: "Choose owner, admin, builder or viewer." },
+  ORG_LAST_OWNER: { sentence: "An organization needs at least one owner.", fix: "Make another member an owner first." },
+  MEMBER_CHANGED: { sentence: "Someone changed this member at the same time.", fix: "Reload the members list and try again." },
 
   // Agent (MCP) tokens
   INVALID_MCP_TOKEN: AGENT_TOKEN,
