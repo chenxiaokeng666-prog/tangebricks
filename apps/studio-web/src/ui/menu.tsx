@@ -2,7 +2,7 @@ import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { CheckIcon } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
 import { Fragment, useId, useRef } from "react";
-import type { ReactElement } from "react";
+import type { MouseEvent as ReactMouseEvent, ReactElement } from "react";
 import { POPUP_MOTION, cn } from "./lib/utils.ts";
 import { StatusDot } from "./tag.tsx";
 import type { Status } from "./tag.tsx";
@@ -88,6 +88,16 @@ const ITEM_CLASS = cn(
 
 const GROUP_LABEL_CLASS = "px-2 pt-1.5 pb-1 type-caption text-text-muted";
 
+/**
+ * Hovering highlights an item only when the pointer really moves. Chrome sends a mousemove with no movement to a pointer
+ * resting where a menu opens or animates in; Base UI treats that as a hover (it skips it only on WebKit), so the item
+ * under a parked pointer took the highlight, and focus, from the item the keyboard had reached (End then Enter ran the
+ * wrong item). Skipping Base UI's handler for such a move keeps the keyboard's place; any real movement still hovers.
+ */
+function ignoreStationaryPointer(event: ReactMouseEvent & { preventBaseUIHandler?: () => void }) {
+  if (event.movementX === 0 && event.movementY === 0) event.preventBaseUIHandler?.();
+}
+
 /** The label, the optional description (with its status dot) and the optional disabled reason of an item. */
 function ItemText({
   label,
@@ -131,6 +141,7 @@ function Item({ item }: { item: MenuAction }) {
         data-testid={testId}
         checked={checked}
         onCheckedChange={() => onSelect?.()}
+        onMouseMove={ignoreStationaryPointer}
         closeOnClick
         disabled={Boolean(disabledReason)}
         aria-describedby={disabledReason ? reasonId : undefined}
@@ -151,6 +162,7 @@ function Item({ item }: { item: MenuAction }) {
       data-testid={testId}
       disabled={Boolean(disabledReason)}
       onClick={onSelect}
+      onMouseMove={ignoreStationaryPointer}
       data-danger={danger || undefined}
       aria-describedby={disabledReason ? reasonId : undefined}
       className={ITEM_CLASS}
@@ -169,6 +181,7 @@ function RadioOption({ option }: { option: MenuRadioOption }) {
     <MenuPrimitive.RadioItem
       value={value}
       closeOnClick
+      onMouseMove={ignoreStationaryPointer}
       data-testid={testId}
       disabled={Boolean(disabledReason)}
       aria-describedby={disabledReason ? reasonId : undefined}

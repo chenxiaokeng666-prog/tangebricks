@@ -1268,11 +1268,20 @@ test.describe("Workflows page (story 9.1)", () => {
     await expect(switcher).toContainText("Paid orders");
     await expect(page.getByTestId("step-inspector")).toHaveAttribute("data-step", "trigger");
 
-    // By keyboard: Rename is the menu's last item.
+    // By keyboard: Rename is the menu's last item. The menu opens on its first item (the current workflow).
     await switcher.focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("menu")).toBeVisible();
+    const firstItem = page.getByRole("menu").getByRole("menuitemradio").first();
+    await expect(firstItem).toBeFocused();
+    // A pointer resting over the menu (here, on the first item) gets mousemoves with no movement from Chrome when the menu
+    // opens or animates in; those must not take the keyboard's place (the CI flake: End reached Rename, then a stationary
+    // move highlighted the item under the pointer). Park the pointer there, press End, then send such a move.
+    const firstBox = (await firstItem.boundingBox())!;
+    await page.mouse.move(firstBox.x + firstBox.width / 2, firstBox.y + firstBox.height / 2);
+    await expect(firstItem).toBeFocused();
     await page.keyboard.press("End");
+    await expect(page.getByTestId("workflow-rename")).toBeFocused();
+    await page.mouse.move(firstBox.x + firstBox.width / 2, firstBox.y + firstBox.height / 2);
     await expect(page.getByTestId("workflow-rename")).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(field).toBeFocused();
