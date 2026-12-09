@@ -1,11 +1,11 @@
 import { splitStatements } from "@tangebricks/sdk";
 import type { D1Like } from "@tangebricks/sdk";
 
-// Story 11.25: the one path that applies a project's data schema (its entity tables and its bricks' migrations, as
-// describeProjectEnvironmentData lists them) to one of the project's own data stores: the preview sandbox's database
-// (applied by Studio) and the test store (applied inside its Durable Object). Each schema entry runs once per store and is
-// recorded there by its content hash, so a migration that is not idempotent (a column rename, a data update) never runs
-// twice; a failure is an error with a code, never swallowed.
+// Story 11.25: the path that applies a project's data schema (the app's migrations, as describeProjectEnvironmentData lists
+// them) to its test store, inside the test store's Durable Object. Each schema entry runs once per store and is recorded
+// there by its content hash, so a migration that is not idempotent (a column rename, a data update) never runs twice; a
+// failure is an error with a code, never swallowed. A preview store is migrated through its sandbox platform's ledger
+// instead (index.ts), the one its deploys write.
 
 /** The table in a project data store that records which schema entries have been applied. */
 export const SCHEMA_APPLIED_TABLE = "_px_schema_applied";
@@ -47,14 +47,6 @@ export async function projectDataSchemaHash(schemaSql: readonly string[]): Promi
   return sha256Hex(JSON.stringify(schemaSql));
 }
 
-const CREATED_TABLE = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`[]?([A-Za-z_][A-Za-z0-9_]*)/gi;
-
-function tablesCreatedBy(schemaSql: readonly string[]): Set<string> {
-  const names = new Set<string>();
-  for (const sqlText of schemaSql) for (const match of sqlText.matchAll(CREATED_TABLE)) names.add(match[1]!.toLowerCase());
-  return names;
-}
-
 function describeError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   const cause = error instanceof Error && error.cause !== undefined ? ` (${String((error.cause as { message?: unknown })?.message ?? error.cause)})` : "";
@@ -68,67 +60,58 @@ function withoutComments(statement: string): string {
     .trim();
 }
 
-/** An entry that only creates what is missing (CREATE ... IF NOT EXISTS): running it again changes nothing. */
-function isCreateOnly(sqlText: string): boolean {
-  return splitStatements(sqlText)
+/** An entry that only creates what is missing (every statement CREATE ... IF NOT EXISTS): running it again changes nothing. */
+function isCreateOnlySchemaEntry(sqlText: string): boolean {
+  const statements = splitStatements(sqlText)
     .map(withoutComments)
-    .filter((statement) => statement !== "")
-    .every((statement) => /^CREATE\s+(?:UNIQUE\s+)?(?:TABLE|INDEX|VIEW|TRIGGER)\s+IF\s+NOT\s+EXISTS\b/i.test(statement));
+    .filter((statement) => statement !== "");
+  return statements.length > 0 && statements.every((statement) => /^CREATE\s+(?:UNIQUE\s+)?(?:TABLE|INDEX)\s+IF\s+NOT\s+EXISTS\b/i.test(statement));
 }
 
-/** A deploy that already ran this migration: re-running it finds its column or table there. */
-const ALREADY_APPLIED = /duplicate column name|already exists/i;
+/**
+ * Applies only the create-only entries (no record: running them again changes nothing, and every CREATE a deploy emits is
+ * IF NOT EXISTS too, so neither side can trip on the other). Each entry is one batch. For a preview store whose blueprint
+ * does not assemble (its deploy runs no migrations); a failure is ProjectDataSchemaError.
+ */
+export async function applyCreateOnlySchema(db: D1Like, schemaSql: readonly string[]): Promise<number> {
+  let applied = 0;
+  for (const [index, sqlText] of schemaSql.entries()) {
+    if (!isCreateOnlySchemaEntry(sqlText)) continue;
+    const statements = splitStatements(sqlText).filter((statement) => withoutComments(statement) !== "");
+    try {
+      await db.batch(statements.map((statement) => db.prepare(statement)));
+    } catch (error) {
+      throw new ProjectDataSchemaError(`Schema entry ${index + 1} of ${schemaSql.length} failed: ${describeError(error)}`);
+    }
+    applied += 1;
+  }
+  return applied;
+}
 
 /**
  * Applies the schema entries the store has not recorded yet, in order. Each entry runs as one batch (one transaction)
  * with its own record, so an entry that fails part way leaves nothing of itself behind and is tried whole next time; the
- * first failure throws ProjectDataSchemaError. A store whose tables were created before this record existed (a preview
- * sandbox's deploy has just applied the same migrations) is adopted once: a create-only entry is run (it only adds what
- * is missing; an error is logged), any other entry (a rename, a data copy, an update) is recorded without running,
- * because the store already ran it and running it twice would change data.
- *
- * A preview store is also migrated by its deploys, which keep their own record (keyed by migration name, not by this
- * hash). So an entry that is not create-only and fails because its column or table is already there (a brick added and
- * redeployed: the deploy ran its ALTER first) is the deploy's work: it is recorded as applied, not re-run and not an
- * error. Every other failure is surfaced.
+ * first failure throws ProjectDataSchemaError. Used for the test store only (story 11.25): a preview store's schema
+ * ledger is its sandbox platform's, which its deploys write (applyPreviewDataSchema in index.ts), so no preview store
+ * ever has two.
  */
-export async function applyProjectDataSchema(db: D1Like, schemaSql: readonly string[]): Promise<{ applied: number; adopted: boolean }> {
-  const tracked = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").bind(SCHEMA_APPLIED_TABLE).first<{ name: string }>();
-  let adopt = false;
-  if (!tracked) {
-    const wanted = tablesCreatedBy(schemaSql);
-    const existing = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>();
-    adopt = (existing.results ?? []).some((row) => wanted.has(String(row.name).toLowerCase()));
-    await db.prepare(`CREATE TABLE IF NOT EXISTS ${SCHEMA_APPLIED_TABLE} (hash TEXT PRIMARY KEY, applied_at TEXT NOT NULL)`).run();
-  }
+export async function applyProjectDataSchema(db: D1Like, schemaSql: readonly string[]): Promise<{ applied: number }> {
+  await db.prepare(`CREATE TABLE IF NOT EXISTS ${SCHEMA_APPLIED_TABLE} (hash TEXT PRIMARY KEY, applied_at TEXT NOT NULL)`).run();
   const done = new Set(((await db.prepare(`SELECT hash FROM ${SCHEMA_APPLIED_TABLE}`).all<{ hash: string }>()).results ?? []).map((r) => r.hash));
   let applied = 0;
   for (const [index, sqlText] of schemaSql.entries()) {
     const hash = await sha256Hex(sqlText);
     if (done.has(hash)) continue;
-    const record = () => db.prepare(`INSERT OR IGNORE INTO ${SCHEMA_APPLIED_TABLE} (hash, applied_at) VALUES (?, ?)`).bind(hash, new Date().toISOString());
-    const createOnly = isCreateOnly(sqlText);
-    if (adopt && !createOnly) {
-      await record().run();
-    } else {
-      const statements = splitStatements(sqlText).filter((statement) => withoutComments(statement) !== "");
-      try {
-        // The entry and its record in one transaction: all of it, or none of it.
-        await db.batch([...statements.map((statement) => db.prepare(statement)), record()]);
-      } catch (error) {
-        if (adopt) {
-          console.warn(JSON.stringify({ event: "data_schema.adopt_failed", entry: index + 1, error: describeError(error) }));
-        } else if (!createOnly && ALREADY_APPLIED.test(describeError(error))) {
-          console.log(JSON.stringify({ event: "data_schema.already_applied", entry: index + 1, error: describeError(error) }));
-        } else {
-          throw new ProjectDataSchemaError(`Schema entry ${index + 1} of ${schemaSql.length} failed: ${describeError(error)}`);
-        }
-        await record().run();
-      }
+    const statements = splitStatements(sqlText).filter((statement) => withoutComments(statement) !== "");
+    const record = db.prepare(`INSERT OR IGNORE INTO ${SCHEMA_APPLIED_TABLE} (hash, applied_at) VALUES (?, ?)`).bind(hash, new Date().toISOString());
+    try {
+      // The entry and its record in one transaction: all of it, or none of it.
+      await db.batch([...statements.map((statement) => db.prepare(statement)), record]);
+    } catch (error) {
+      throw new ProjectDataSchemaError(`Schema entry ${index + 1} of ${schemaSql.length} failed: ${describeError(error)}`);
     }
     done.add(hash);
     applied += 1;
   }
-  if (adopt) console.log(JSON.stringify({ event: "data_schema.adopted", entries: schemaSql.length }));
-  return { applied, adopted: adopt };
+  return { applied };
 }

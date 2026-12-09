@@ -109,9 +109,10 @@ import type { StudioAuditLogInput, StudioAuthSession, StudioAuthUser, StudioCall
 import { BlueprintDO, STUDIO_API_MIGRATION_SQL, ensureStudioD1Schema, generateBatchSummary } from "./blueprint-do.ts";
 import { DurableSandboxPlatform, SandboxDO, TEST_STORE_SANDBOX_ID, selectSandboxPlatform } from "./sandbox-do.ts";
 import type { ProjectDataStoreKind, SandboxDoNamespace, TestStoreStatus } from "./sandbox-do.ts";
-import { ProjectDataSchemaError, ProjectDataStoreError, applyProjectDataSchema } from "./project-data-schema.ts";
+import { ProjectDataSchemaError, ProjectDataStoreError, applyCreateOnlySchema } from "./project-data-schema.ts";
 import { defaultSandboxIdFor } from "./project-purge.ts";
 import type { SandboxPlatform } from "../../../packages/deploy/src/sandbox-dispatcher.ts";
+import { migrationKey } from "../../../packages/deploy/src/migration-key.ts";
 import type {
   AcceptProposalInput,
   ApplyBatchOutcome,
@@ -13553,8 +13554,10 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         if (liveProvisionedSandbox) {
           const schemaStep = reporter.begin("data_schema", "data_schema", applyResult.databaseName);
           schemaStep.start(clock());
+          // Story 11.25: the deploy above ran the build's migrations through the platform's ledger; this only finds what that
+          // ledger still lacks (nothing, after a deploy of the same build), so it never runs a migration twice.
           const dataDescription = await describeProjectEnvironmentData(c.env, project);
-          await applyProjectEnvironmentDataSchema(liveProvisionedSandbox.rawD1, dataDescription);
+          await applyPreviewDataSchema(c.env, project, sandboxId, dataDescription);
           const statements = dataDescription.schemaSql.length;
           reporter.finish(
             schemaStep.stepOrder,
@@ -15455,31 +15458,49 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     secretColumns: string[];
     entityTables: Set<string>;
     schemaSql: string[];
+    /**
+     * Story 11.25: the app's migrations as its build emits them (name, SQL, hash), in order; null when the blueprint does
+     * not assemble. A preview store is migrated with these through the sandbox platform's own ledger, the one its deploys
+     * use, so a deploy and a run never apply the same migration twice.
+     */
+    migrations: Array<{ name: string; sql: string; sha256: string }> | null;
     /** Story 11.25: false when the blueprint could not be read, so schemaSql is empty from an error, not from the app. */
     stateRead: boolean;
   }
 
-  /** Story 11.25: assembled schemas by project and blueprint version, so a run or a read does not assemble again. */
-  const assembledSchemaCache = new Map<string, string[] | null>();
+  interface AssembledSchema {
+    schemaSql: string[];
+    migrations: Array<{ name: string; sql: string; sha256: string }>;
+  }
 
-  /** The blueprint's app migrations, in the build's order, each create made IF NOT EXISTS; null when it does not assemble. */
-  function assembledSchemaSqlFor(project: string, current: ProjectStatePayload): string[] | null {
+  /** Story 11.25: assembled schemas by project and blueprint version, so a run or a read does not assemble again. */
+  const assembledSchemaCache = new Map<string, AssembledSchema | null>();
+
+  /**
+   * The blueprint's app migrations in the build's order: as the deploy emits them (for a preview store, through the
+   * platform's ledger), and each create made IF NOT EXISTS (for the test store); null when it does not assemble.
+   */
+  async function assembledSchemaFor(project: string, current: ProjectStatePayload): Promise<AssembledSchema | null> {
     const key = `${project}:${current.revision}:${current.semanticHash}`;
     const cached = assembledSchemaCache.get(key);
     if (cached !== undefined) return cached;
-    let schema: string[] | null = null;
+    let schema: AssembledSchema | null = null;
     try {
       const assembled = assemble(toAssemblerBlueprint(current.state), catalogForState(catalog, current.state));
       if (assembled.ok) {
-        schema = Object.entries(assembled.files)
+        const files = Object.entries(assembled.files)
           .filter(([path]) => path.startsWith("migrations/") && path.endsWith(".sql"))
-          .sort(([a], [b]) => a.localeCompare(b))
-          .map(([, sqlText]) =>
+          .sort(([a], [b]) => a.localeCompare(b));
+        schema = { schemaSql: [], migrations: [] };
+        for (const [path, sqlText] of files) {
+          schema.migrations.push({ name: path.replace(/^migrations\//, ""), sql: sqlText, sha256: await sha256Hex(sqlText) });
+          schema.schemaSql.push(
             sqlText
               .replace(/CREATE TABLE\s+(?!IF\s+NOT\s+EXISTS)/gi, "CREATE TABLE IF NOT EXISTS ")
               .replace(/CREATE INDEX\s+(?!IF\s+NOT\s+EXISTS)/gi, "CREATE INDEX IF NOT EXISTS ")
               .replace(/CREATE UNIQUE INDEX\s+(?!IF\s+NOT\s+EXISTS)/gi, "CREATE UNIQUE INDEX IF NOT EXISTS "),
           );
+        }
       }
     } catch {
       schema = null;
@@ -15493,6 +15514,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const declaredEntities: string[] = [];
     const entityTables = new Set<string>();
     const schemaSql: string[] = [];
+    let migrations: ProjectEnvironmentDataDescription["migrations"] = null;
     let stateRead = false;
     const secretColumns = new Set<string>([
       "password",
@@ -15580,8 +15602,11 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         // Story 11.25: the app's migrations as its build has them (the assembler's order, with the shell's own tables), so
         // a test store and a deployed preview store of one blueprint end with the same schema. A blueprint that does not
         // assemble keeps the list above.
-        const assembledSchema = assembledSchemaSqlFor(project, current);
-        if (assembledSchema) schemaSql.splice(0, schemaSql.length, ...assembledSchema);
+        const assembledSchema = await assembledSchemaFor(project, current);
+        if (assembledSchema) {
+          schemaSql.splice(0, schemaSql.length, ...assembledSchema.schemaSql);
+          migrations = assembledSchema.migrations;
+        }
       }
     } catch {
       // Ignore blueprint state lookup errors when project has no DO state yet
@@ -15592,16 +15617,49 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       secretColumns: [...secretColumns],
       entityTables,
       schemaSql,
+      migrations,
       stateRead,
     };
   }
 
   /**
-   * Runs the project's schema against one of the project's own data stores, through the one schema-apply path (story
-   * 11.25: each entry once, a failure is DATA_SCHEMA_APPLY_FAILED). Never called with STUDIO_DB.
+   * Story 11.25: brings a preview sandbox's database up to the app's migrations. A preview store has one schema ledger,
+   * the sandbox platform's (keyed by migrationKey), which its deploys write: Studio applies only what that ledger lacks,
+   * through the platform's own applyMigration, which records it there. So a deploy after a run, or a run after a deploy,
+   * finds the other's work recorded and never runs a migration twice. A blueprint that does not assemble has no
+   * migrations a deploy could run either, so only its create-only entries are applied (see below). A failure is
+   * DATA_SCHEMA_APPLY_FAILED. Never STUDIO_DB.
    */
-  async function applyProjectEnvironmentDataSchema(targetDataDb: D1Like, description: ProjectEnvironmentDataDescription): Promise<void> {
-    await applyProjectDataSchema(targetDataDb, description.schemaSql);
+  async function applyPreviewDataSchema(
+    env: StudioApiEnv,
+    project: string,
+    sandboxId: string,
+    description: ProjectEnvironmentDataDescription,
+  ): Promise<number> {
+    const platform = studioSandboxPlatformFor(env, project);
+    if (!description.migrations) {
+      // No build, so its deploy ran no app migrations: only the create-only entries (entity tables, bricks' first
+      // tables) are applied. They keep no ledger because running them again changes nothing, and every CREATE a later
+      // build's migrations run is IF NOT EXISTS too. Anything else (an ALTER) waits for a blueprint that assembles.
+      console.log(JSON.stringify({ event: "data_schema.preview_not_assembled", project, sandboxId }));
+      const bindings = await platform.getDatabaseBindings(sandboxId);
+      if (!bindings) return 0;
+      return applyCreateOnlySchema(bindings.rawD1, description.schemaSql);
+    }
+    const record = await platform.getDatabase(sandboxId);
+    const applied = new Set((record?.appliedMigrations ?? []).map((m) => migrationKey(m.name)));
+    let count = 0;
+    for (const migration of description.migrations) {
+      if (applied.has(migrationKey(migration.name))) continue;
+      try {
+        await platform.applyMigration(sandboxId, migration);
+      } catch (error) {
+        if (error instanceof SandboxGuardrailError) throw error;
+        throw new ProjectDataSchemaError(`Migration ${migration.name} failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      count += 1;
+    }
+    return count;
   }
 
   /**
@@ -15685,7 +15743,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
   ): Promise<{ kind: ProjectDataStoreKind; d1: D1Like } | null> {
     const store = await resolveProjectDataStore(env, db, project, orgId, kind);
     if (!store) return null;
-    if (store.kind === "preview") await applyProjectEnvironmentDataSchema(store.rawD1, await describeProjectEnvironmentData(env, project));
+    if (store.kind === "preview") await applyPreviewDataSchema(env, project, store.sandboxId, await describeProjectEnvironmentData(env, project));
     return { kind: store.kind, d1: store.d1 };
   }
 
@@ -15742,7 +15800,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       return projectDataStoreNotConfigured(params.project, params.envName);
     }
     const description = await describeProjectEnvironmentData(params.env, params.project);
-    await applyProjectEnvironmentDataSchema(dataStore.rawD1, description);
+    if (dataStore.kind === "preview") await applyPreviewDataSchema(params.env, params.project, dataStore.sandboxId, description);
     const targetDataDb: D1Like = dataStore.d1;
     const { declaredEntities, secretColumns } = description;
 
@@ -16324,7 +16382,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     if (!dataStore) {
       return projectDataStoreNotConfigured(project, parsedEnvName.data);
     }
-    await applyProjectEnvironmentDataSchema(dataStore.rawD1, description);
+    if (dataStore.kind === "preview") await applyPreviewDataSchema(c.env, project, dataStore.sandboxId, description);
 
     let insertedCount = 0;
     for (const [tableName, rows] of Object.entries(mergedTables)) {

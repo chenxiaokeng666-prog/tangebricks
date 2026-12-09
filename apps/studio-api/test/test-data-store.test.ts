@@ -14,7 +14,8 @@
 //   one blueprint           -> a test store and a deployed preview store have identical schemas
 //   isolation               -> each project has its own store; a purge deletes it; `test` is reserved as a sandbox id
 //   real preview run        -> 503 PREVIEW_NOT_DEPLOYED without a sandbox
-//   redeploy + ALTER        -> a deploy's own ADD COLUMN is recorded by Studio, never run twice (review finding 1)
+//   redeploy + ALTER        -> one ledger per preview store (the platform's): run-then-redeploy and redeploy-then-run
+//                              both work, each migration recorded once (review finding 1, and its CI follow-up)
 //   one entry, one batch    -> a failing statement leaves nothing of its entry; a retry applies it (finding 2)
 //   unreadable blueprint    -> the store is used as it is or refused with a code, never rebuilt empty (finding 4)
 //   legacy `test` sandbox   -> a coded 409 for a test run; the sandbox still redeploys (finding 5)
@@ -385,7 +386,6 @@ describe("Story 11.25: test runs write to the project's own test store", () => {
     const sandboxId = `sbx-mig-${crypto.randomUUID().slice(0, 8)}`;
     const preview = new DurableSandboxPlatform(namespace, p.project);
     const db = await preview.ensureDatabase(sandboxId);
-    await db.rawD1.prepare(`CREATE TABLE ${SCHEMA_APPLIED_TABLE} (hash TEXT PRIMARY KEY, applied_at TEXT NOT NULL)`).run();
     await db.rawD1.prepare("CREATE TABLE squatter (id TEXT)").run();
     await db.rawD1.prepare("CREATE INDEX ent_orders ON squatter (id)").run();
     await studioDb
@@ -422,7 +422,10 @@ describe("Story 11.25: test runs write to the project's own test store", () => {
     expect(await testStoreRows(p.project)).toBe(1);
 
     const testDb = (await new DurableSandboxPlatform(namespace, p.project).getDatabaseBindings(TEST_STORE_SANDBOX_ID))!.rawD1;
-    expect(await schemaOf(testDb)).toEqual(await schemaOf(previewDb));
+    // The test store's own record of applied entries is its bookkeeping, not the app's schema.
+    const { [SCHEMA_APPLIED_TABLE]: testRecord, ...testSchema } = await schemaOf(testDb);
+    expect(testRecord).toBeDefined();
+    expect(testSchema).toEqual(await schemaOf(previewDb));
   });
 
   it("each project has its own test store, and a project purge deletes it", async () => {
@@ -463,37 +466,42 @@ describe("Story 11.25: test runs write to the project's own test store", () => {
     expect(await testStoreRows(p.project)).toBe(1);
   });
 
-  it("a preview redeployed with a brick whose migration adds a column still runs: Studio records the deploy's ALTER, never runs it twice", async () => {
-    const p = await brandNewProject("redeploy");
-    await bindAuthSecrets(p);
-    const first = await call(`/api/projects/${p.project}/sandbox/deploy`, { token: p.token, headers: p.headers, body: { orgId: p.orgId } });
-    expect(first.status, first.text).toBe(200);
-    expect((await realRun(p)).status).toBe(200);
+  for (const order of ["a run, then a redeploy", "a redeploy, then a run"] as const) {
+    it(`a preview store has one schema ledger, its platform's: a brick whose migration adds a column works after ${order}`, async () => {
+      const p = await brandNewProject(order.startsWith("a run") ? "run-first" : "deploy-first");
+      await bindAuthSecrets(p);
+      const deploy = () => call(`/api/projects/${p.project}/sandbox/deploy`, { token: p.token, headers: p.headers, body: { orgId: p.orgId } });
+      const first = await deploy();
+      expect(first.status, first.text).toBe(200);
+      const sandboxId = first.body.sandboxId as string;
+      expect((await realRun(p)).status).toBe(200);
 
-    // cron-alarms' 0002 is ALTER TABLE ... ADD COLUMN: the redeploy runs it before Studio's next run sees it.
-    const added = await call(`/api/projects/${p.project}/ops`, {
-      token: p.token,
-      headers: p.headers,
-      body: { ops: [{ opId: "r-cron", type: "enable_brick", brickId: "cron-alarms", config: {} }] },
+      // cron-alarms' 0002 is ALTER TABLE ... ADD COLUMN, which fails if it runs twice.
+      const added = await call(`/api/projects/${p.project}/ops`, {
+        token: p.token,
+        headers: p.headers,
+        body: { ops: [{ opId: "r-cron", type: "enable_brick", brickId: "cron-alarms", config: {} }] },
+      });
+      expect(added.status, added.text).toBe(200);
+      const steps = order === "a run, then a redeploy" ? (["run", "deploy"] as const) : (["deploy", "run"] as const);
+      for (const step of steps) {
+        const res = step === "run" ? await realRun(p) : await deploy();
+        expect(res.status, `${step}: ${res.text}`).toBe(200);
+      }
+      expect((await realRun(p)).status).toBe(200);
+      expect((await deploy()).status).toBe(200);
+
+      const platform = new DurableSandboxPlatform(namespace, p.project);
+      const previewDb = (await platform.getDatabaseBindings(sandboxId))!.rawD1;
+      const columns = ((await previewDb.prepare("PRAGMA table_info(cron_schedules)").all<{ name: string }>()).results ?? []).map((c) => c.name);
+      expect(columns).toEqual(expect.arrayContaining(["catch_up", "max_catch_up"]));
+      // Recorded once, in the platform's ledger, whoever ran it; Studio keeps no second ledger in a preview store.
+      const applied = ((await platform.getDatabase(sandboxId))?.appliedMigrations ?? []).map((m) => m.name.replace(/^\d+_/, ""));
+      expect(applied.filter((key) => key === "cron-alarms__0002_catch_up.sql")).toHaveLength(1);
+      expect(new Set(applied).size).toBe(applied.length);
+      expect(await hasTable(previewDb, SCHEMA_APPLIED_TABLE)).toBe(false);
     });
-    expect(added.status, added.text).toBe(200);
-    // The deploy applies the migration, then Studio's schema pass over the same store finds its column there.
-    const logs: string[] = [];
-    vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => void logs.push(args.map(String).join(" ")));
-    const second = await call(`/api/projects/${p.project}/sandbox/deploy`, { token: p.token, headers: p.headers, body: { orgId: p.orgId } });
-    expect(second.status, second.text).toBe(200);
-    expect(second.body.sandboxId).toBe(first.body.sandboxId);
-    const after = await realRun(p);
-    expect(after.status, after.text).toBe(200);
-    expect(logs.some((l) => l.includes('"data_schema.already_applied"') && l.includes("duplicate column"))).toBe(true);
-    // And the next run finds it recorded: nothing is tried again.
-    logs.length = 0;
-    expect((await realRun(p)).status).toBe(200);
-    expect(logs.some((l) => l.includes('"data_schema.already_applied"'))).toBe(false);
-    const previewDb = (await new DurableSandboxPlatform(namespace, p.project).getDatabaseBindings(second.body.sandboxId as string))!.rawD1;
-    const columns = ((await previewDb.prepare("PRAGMA table_info(cron_schedules)").all<{ name: string }>()).results ?? []).map((c) => c.name);
-    expect(columns).toEqual(expect.arrayContaining(["catch_up", "max_catch_up"]));
-  });
+  }
 
   it("each schema entry is one transaction: a failing second statement leaves nothing of the entry, and a retry applies it", async () => {
     const project = `tds-atomic-${crypto.randomUUID().slice(0, 8)}`;
