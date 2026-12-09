@@ -11,6 +11,7 @@ import { ensureStudioD1Schema } from "./blueprint-do.ts";
 import type { AuthorAttribution, StudioApiEnv } from "./blueprint-do.ts";
 import { recordStudioOnboardingEvent } from "./security/token-vault.ts";
 import { instantiateStarterTemplateForProject } from "./templates.ts";
+import { emitAgentConnected } from "./agent-events.ts";
 import { recordProjectTemplate } from "./template-sample-data.ts";
 import { hasLeftoverProjectState, purgeDeletedProjects, purgeProjectState, recordProjectPurgeFailure, retryPendingProjectPurges } from "./project-purge.ts";
 import type { PurgeProjectStateOptions } from "./project-purge.ts";
@@ -370,7 +371,11 @@ export async function resolveStudioCaller(
         };
       }
 
-      await recordMcpTokenUse(db, mcpTokenRow.id, mcpTokenRow.last_used_at);
+      const use = await recordMcpTokenUse(db, mcpTokenRow.id, mcpTokenRow.last_used_at);
+      // Story 11.24: the first use only (the null-to-set UPDATE changed the row), so a race sends one frame.
+      if (use === "first") {
+        await emitAgentConnected(env, mcpTokenRow.project_id, { orgId: mcpTokenRow.org_id, id: mcpTokenRow.id, name: mcpTokenRow.client_name });
+      }
 
       // Only the fixed scope list counts; anything else stored on an old row (`*`, `write`) grants nothing.
       const scopes = parseTokenScopes(mcpTokenRow.scopes).filter(isStudioMcpScope);
