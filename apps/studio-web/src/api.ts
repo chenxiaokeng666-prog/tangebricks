@@ -1767,6 +1767,10 @@ interface StudioActionErrorPayload {
   requiredMigrationNames?: string[];
   refusals?: UpgradeRefusalPayload[];
   requiresAcknowledgement?: string[];
+  /** Story 11.5: a rollback whose code went back while its data restore failed or is unknown. */
+  codeRolledBack?: boolean;
+  dataRestored?: boolean | "unknown";
+  deployId?: string;
 }
 
 /** Story 6.2: a refused plan, with the refusal's code and, for an unacknowledged major, its per-brick details. */
@@ -2159,6 +2163,10 @@ export type RollbackExecutionResponse =
         message: string;
         refusals?: UpgradeRefusalPayload[];
         requiresAcknowledgement?: string[];
+        /** Story 11.5: the code went back, but the data restore failed (false) or its outcome is unknown. */
+        codeRolledBack?: boolean;
+        dataRestored?: boolean | "unknown";
+        deployId?: string;
       };
       plan?: DeployPlanPayload;
       rollback?: RollbackReviewPayload;
@@ -2177,6 +2185,8 @@ export async function rollbackProjectEnvironment(
     orgId?: string;
     /** Story 6.2: the major brick upgrades a roll forward acknowledges (`<brick>@<major>`). */
     acknowledgeUpgrades?: string[];
+    /** Story 11.5: the deploy the dry run showed as live; a newer one live now is refused (ROLLBACK_LIVE_CHANGED). */
+    expectedCurrentDeploymentId?: string | null;
   },
 ): Promise<RollbackExecutionResponse> {
   const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/rollback`, {
@@ -2200,6 +2210,9 @@ export async function rollbackProjectEnvironment(
       message: errObj.message ?? "Rollback failed",
       ...(errObj.refusals ? { refusals: errObj.refusals } : {}),
       ...(errObj.requiresAcknowledgement ? { requiresAcknowledgement: errObj.requiresAcknowledgement } : {}),
+      ...(errObj.codeRolledBack === true ? { codeRolledBack: true } : {}),
+      ...(errObj.dataRestored !== undefined ? { dataRestored: errObj.dataRestored } : {}),
+      ...(errObj.deployId ? { deployId: errObj.deployId } : {}),
     },
     plan: data.plan as DeployPlanPayload | undefined,
     ...(data.rollback ? { rollback: data.rollback as RollbackReviewPayload } : {}),

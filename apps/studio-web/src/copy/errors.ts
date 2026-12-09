@@ -174,10 +174,26 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   INVALID_ENVIRONMENT_NAME: { sentence: "That environment doesn't exist.", fix: "Choose production, preview or sandbox." },
   INVALID_ROLLBACK_BODY: BAD_REQUEST,
   ROLLBACK_TARGET_OTHER_ENVIRONMENT: { sentence: "That deploy belongs to another environment.", fix: "Pick a deploy from this environment's history." },
+  ROLLBACK_NEEDS_DATA_RESTORE: {
+    sentence: "The code can't go back on its own: a database change since that deploy isn't one the older code can run on.",
+    fix: "Restore the data too, or deploy a fix forward.",
+  },
+  ROLLBACK_TARGET_NEEDS_MIGRATIONS: {
+    sentence: "That deploy needs database changes this environment doesn't have.",
+    fix: "Deploy that revision forward instead.",
+  },
+  DATA_RESTORE_CONFIRMATION_REQUIRED: { sentence: "Restoring the data needs the environment's name typed to confirm.", fix: "Type it, then roll back again." },
   NO_RESTORE_POINT: { sentence: "There's no saved copy of the data from that deploy.", fix: "Roll back the code only." },
   RESTORE_POINT_EXPIRED: { sentence: "The saved copy of the data from that deploy has expired.", fix: "Roll back the code only." },
   DATA_RESTORE_FAILED: { sentence: "The data couldn't be restored.", fix: "The code rollback stands; try restoring the data again." },
-  DATA_RESTORE_STATE_UNKNOWN: { sentence: "Studio can't tell whether the data was restored.", fix: "Check the data in Data before trying again." },
+  DATA_RESTORE_STATE_UNKNOWN: {
+    sentence: "The code was rolled back, but Studio can't tell whether the data was restored.",
+    fix: "Run the rollback's dry run again: it reads the database back. Check the data in Data before trying again.",
+  },
+  ROLLBACK_LIVE_CHANGED: {
+    sentence: "Another deploy went live since this rollback's dry run.",
+    fix: "Run the dry run again to see what the rollback undoes now.",
+  },
   NO_TARGET: { sentence: "There's nothing to roll back to.", fix: "Deploy at least twice before rolling back." },
   COPY_SAMPLE_DATA_REMOVED: { sentence: "Copying sample data is no longer offered.", fix: "Move the app without it." },
 
