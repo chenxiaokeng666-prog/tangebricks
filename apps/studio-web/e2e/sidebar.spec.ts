@@ -30,7 +30,7 @@ const ITEMS = [
   "connected-apps",
   "settings",
 ] as const;
-const STAND_INS = ["deploys", "monitor", "agents", "settings"];
+const STAND_INS = ["monitor", "agents", "settings"];
 
 // Every sidebar state the gallery shows (src/pages/gallery/shell.tsx).
 const GALLERY_STATES = ["expanded", "collapsed", "count-0", "count-120", "collapsed-120", "connections", "connected-apps"];
@@ -183,7 +183,7 @@ test.describe("Story 7.13: the grouped sidebar", () => {
       workflows: { path: new RegExp(`^/p/${PROJECT}/workflows`), search: { drawer: null }, current: "sidebar-item-workflows" },
       inbox: { path: new RegExp(`^/p/${PROJECT}/inbox$`), current: "sidebar-item-inbox" },
       history: { path: new RegExp(`^/p/${PROJECT}/history`), current: "sidebar-item-history" },
-      deploys: { path: new RegExp(`^/p/${PROJECT}/connections$`), current: "sidebar-item-connections" },
+      deploys: { path: new RegExp(`^/p/${PROJECT}/deploys$`), current: "sidebar-item-deploys" },
       monitor: { path: new RegExp(`^/p/${PROJECT}/workflows`), search: { drawer: "logs" }, current: "sidebar-item-workflows" },
       connections: { path: new RegExp(`^/p/${PROJECT}/connections$`), current: "sidebar-item-connections" },
       agents: { path: new RegExp(`^/p/${PROJECT}/overview$`), current: "sidebar-item-overview" },

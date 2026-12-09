@@ -23,8 +23,8 @@ describe("sidebar items", () => {
     expect(byGroup("review")).toEqual(["Inbox", "History"]);
     expect(byGroup("ship")).toEqual(["Deploys", "Monitor", "Connections", "Agents", "Connected apps"]);
     expect(byGroup("pinned")).toEqual(["Settings"]);
-    // Story 8.1: Inbox has its own page now
-    expect(SIDEBAR_ITEMS.filter((i) => i.page === null).map((i) => i.id)).toEqual(["deploys", "monitor", "agents", "settings"]);
+    // Story 8.1: Inbox has its own page now; story 11.1: so has Deploys
+    expect(SIDEBAR_ITEMS.filter((i) => i.page === null).map((i) => i.id)).toEqual(["monitor", "agents", "settings"]);
   });
 
   it("links each item to its page, and each stand-in to the nearest existing view", () => {
@@ -41,8 +41,8 @@ describe("sidebar items", () => {
     expect(to("connections")).toEqual({ to: "/p/$project/connections", params: project, search: {} });
     expect(to("connected-apps")).toEqual({ to: "/o/$org/connected", params: { org: "org_acme" }, search: {} });
     expect(to("inbox")).toEqual({ to: "/p/$project/inbox", params: project, search: {} });
+    expect(to("deploys")).toEqual({ to: "/p/$project/deploys", params: project, search: {} });
     // stand-ins
-    expect(to("deploys")).toEqual({ to: "/p/$project/connections", params: project, search: {} });
     expect(to("monitor")).toEqual({ to: "/p/$project/workflows", params: project, search: { drawer: "logs" } });
     expect(to("agents")).toEqual({ to: "/p/$project/overview", params: project, search: {} });
     expect(to("settings")).toEqual({ to: "/p/$project/connections", params: project, search: {} });
@@ -104,6 +104,7 @@ describe("sidebar items", () => {
     expect(current("workflows")).toEqual(["workflows"]);
     expect(current("connected")).toEqual(["connected-apps"]);
     expect(current("inbox")).toEqual(["inbox"]);
+    expect(current("deploys")).toEqual(["deploys"]);
     expect(current(null)).toEqual([]);
   });
 
@@ -139,7 +140,7 @@ describe("Sidebar", () => {
     expect(href("overview")).toBe("/p/acme%20saas/overview");
     expect(href("inbox")).toBe("/p/acme%20saas/inbox");
     expect(href("monitor")).toBe("/p/acme%20saas/workflows?drawer=logs");
-    expect(href("deploys")).toBe("/p/acme%20saas/connections");
+    expect(href("deploys")).toBe("/p/acme%20saas/deploys");
     expect(href("settings")).toBe("/p/acme%20saas/connections");
     expect(href("agents")).toBe("/p/acme%20saas/overview");
     expect(href("connected-apps")).toBe("/o/org_acme/connected");

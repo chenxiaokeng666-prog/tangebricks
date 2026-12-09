@@ -1112,6 +1112,7 @@ export interface StudioSandboxSummaryPayload {
 export async function fetchProjectEnvironments(
   project: string,
   orgId?: string,
+  signal?: AbortSignal,
 ): Promise<{
   project: string;
   orgId: string;
@@ -1120,8 +1121,11 @@ export async function fetchProjectEnvironments(
   sandbox?: StudioSandboxSummaryPayload | null;
 }> {
   const qs = orgId ? `?orgId=${encodeURIComponent(orgId)}` : "";
-  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments${qs}`, { credentials: "include" });
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments${qs}`, { credentials: "include", ...(signal ? { signal } : {}) });
   if (!res.ok) {
+    // Story 11.1 (AD-10): a refusal keeps its code, so the Deploys page words it.
+    const body = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+    if (body?.error?.code) throw new StudioApiError(res.status, body.error.code, body.error.message ?? `Failed to fetch project environments (${res.status})`);
     throw new Error(`Failed to fetch project environments (${res.status})`);
   }
   return (await res.json()) as {
@@ -1131,6 +1135,48 @@ export async function fetchProjectEnvironments(
     environments: ProjectDeployEnvironmentRecord[];
     sandbox?: StudioSandboxSummaryPayload | null;
   };
+}
+
+/** Story 11.1: an environment's deploy history (`GET .../environments/:env/deployments`), newest first. */
+export async function fetchEnvironmentDeployments(
+  project: string,
+  envName: "preview" | "production",
+  orgId?: string,
+  signal?: AbortSignal,
+): Promise<EnvironmentDeploymentRecordPayload[]> {
+  const qs = orgId ? `?orgId=${encodeURIComponent(orgId)}` : "";
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/deployments${qs}`, {
+    credentials: "include",
+    ...(signal ? { signal } : {}),
+  });
+  const data = await readJsonOrThrow<{ deployments?: EnvironmentDeploymentRecordPayload[] }>(res, "Failed to load the deploy history");
+  return data.deployments ?? [];
+}
+
+/** Story 11.1: the part of an environment's health summary (`GET .../environments/:env/health`) the Deploys cards read. */
+export interface EnvironmentHealthPayload {
+  window: "1h" | "24h" | "7d";
+  generatedAt: string;
+  requestCount: number;
+  error5xxCount: number;
+  workflows: { totalRuns: number; succeededRuns: number; failedRuns: number };
+}
+
+/** Story 11.1: an environment's health over `window`; a refusal keeps its code (AD-10). */
+export async function fetchEnvironmentHealth(
+  project: string,
+  envName: "preview" | "production",
+  window: "1h" | "24h" | "7d",
+  orgId?: string,
+  signal?: AbortSignal,
+): Promise<EnvironmentHealthPayload> {
+  const qs = new URLSearchParams({ window });
+  if (orgId) qs.set("orgId", orgId);
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/health?${qs.toString()}`, {
+    credentials: "include",
+    ...(signal ? { signal } : {}),
+  });
+  return readJsonOrThrow<EnvironmentHealthPayload>(res, "Failed to load the environment's health");
 }
 
 /** Story 8.10: one step of the latest sandbox deploy, with its recorded times (null on rows written before them). */

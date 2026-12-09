@@ -794,6 +794,30 @@ test.describe("design gallery", () => {
     expect(await measureTells(page, "[data-testid=gallery-bricks]")).toEqual([]);
   });
 
+  // Story 11.1: the environment card, in every state.
+  test("shows the environment card in every state, the selected card lit, and passes axe and the tells check", async ({ page }) => {
+    await page.goto("/_gallery");
+    await expect(page.getByTestId("gallery-deploys")).toBeVisible();
+    const cells = await page.locator("[data-deploys-gallery-cell]").evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
+    expect(cells).toEqual(["healthy", "degraded", "failing", "not-deployed", "sandbox", "busy"].map((state) => `gallery-deploys-environment-card-${state}`));
+
+    const selected = page.getByTestId("gallery-deploys-environment-card-healthy").locator("[data-slot=environment-card]");
+    await expect(selected).toHaveAttribute("data-selected", "true");
+    const lit = await selected.evaluate((el) => getComputedStyle(el).boxShadow);
+    expect(lit).toContain("rgb(211, 215, 220)");
+    await expect(page.getByTestId("gallery-deploys-environment-card-degraded")).toContainText("Degraded");
+    await expect(page.getByTestId("gallery-deploys-environment-card-not-deployed")).toContainText("Not deployed");
+
+    await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
+    const axe = await new AxeBuilder({ page }).include("[data-testid=gallery-deploys]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    const serious = axe.violations.filter((v) => v.impact === "critical" || v.impact === "serious");
+    expect(
+      serious.map((v) => v.id),
+      JSON.stringify(serious.map((v) => v.nodes.map((n) => [n.target, n.failureSummary]))),
+    ).toEqual([]);
+    expect(await measureTells(page, "[data-testid=gallery-deploys]")).toEqual([]);
+  });
+
   // The JetBrains Mono stack is pinned by test/legacy-colour-aliases.node.test.ts.
   test("legacy text keeps its Inter stack, and the legacy page stays same-origin", async ({ page }) => {
     const requests: string[] = [];
