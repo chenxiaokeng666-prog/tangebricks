@@ -34,7 +34,6 @@ import { Toaster, toast } from "../ui/toast.tsx";
 import { useProjectLoad } from "../useProjectLoad.ts";
 import { useOpenDeployListener } from "../shell/open-deploy.ts";
 import { ENVIRONMENTS_UPDATED_EVENT, fetchEnvironments } from "../data/environments.ts";
-import { ConnectedProjectsView } from "./ConnectedProjectsView.tsx";
 import { DeployPlanModal } from "./DeployPlanModal.tsx";
 import { DeployPlanSheet } from "../pages/deploys/plan-sheet.tsx";
 import type { SheetEnvironment } from "../pages/deploys/plan-sheet.tsx";
@@ -47,6 +46,7 @@ import { ConnectionsPage } from "../pages/connections/index.tsx";
 import { DataPage } from "../pages/data/index.tsx";
 import { DeploysPage } from "../pages/deploys/index.tsx";
 import { MonitorPage } from "../pages/monitor/index.tsx";
+import { ConnectedAppsPage } from "../pages/connected/index.tsx";
 import { AgentsPage } from "../pages/agents/index.tsx";
 import { WorkflowsPage } from "../pages/workflows/index.tsx";
 
@@ -80,7 +80,8 @@ export interface StudioShellProps {
 export function StudioPageView({ nav }: { nav: StudioNavTab }) {
   switch (nav) {
     case "connected":
-      return <ConnectedProjectsView />;
+      // Story 11.19: the Connected apps page (src/pages/connected); its route renders it too.
+      return <ConnectedAppsPage />;
     case "bricks":
     case "data":
     case "overview":
@@ -751,7 +752,8 @@ export function StudioShell({ children }: StudioShellProps = {}) {
                   // Story 11.10: the Connections page (src/pages/connections).
                   <ConnectionsPage />
                 ) : activeNav === "connected" ? (
-                  <ConnectedProjectsView />
+                  // Story 11.19: the Connected apps page (src/pages/connected), on the store's app and window.
+                  <ConnectedAppsPage />
                 ) : (
                   <HistoryAndLedgerView />
                 )}

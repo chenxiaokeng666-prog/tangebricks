@@ -3094,7 +3094,7 @@ export interface ConnectedProjectSummary {
 export type ConnectedProjectShadowEntry =
   { group: string; exact: boolean; compared: number; differing: number; checkedAt: string; exactSince?: string } | { group: string; error: true };
 
-export interface ConnectedProjectStatus {
+interface ConnectedProjectStatus {
   version: 1;
   project?: string;
   generatedAt: string;
