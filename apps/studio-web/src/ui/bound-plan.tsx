@@ -156,6 +156,43 @@ function SqlSection({
   );
 }
 
+export interface PlanCountsProps {
+  /** Names the strip for screen readers ("What this deploy changes"). */
+  label: string;
+  creates: number;
+  changes: number;
+  removes: number;
+  /** Layout classes only. */
+  className?: string;
+}
+
+/**
+ * Story 11.3 (EXPERIENCE.md Deploys, deploy plan sheet 1): the plan's create, change and remove counts in a sunk strip,
+ * each a word and a number beside its marker, read before the checks and the list itself.
+ */
+export function PlanCounts({ label, creates, changes, removes, className }: PlanCountsProps) {
+  const counts: Array<{ part: Part; word: string; count: number }> = [
+    { part: "creates", word: "Will create", count: creates },
+    { part: "changes", word: "Will change", count: changes },
+    { part: "removes", word: "Will remove", count: removes },
+  ];
+  return (
+    <dl aria-label={label} data-slot="plan-counts" className={cn("grid min-w-0 grid-cols-3 gap-x-6 rounded-md elev-sunk px-4 py-3", className)}>
+      {counts.map(({ part, word, count }) => (
+        <div key={part} data-part={part} className="flex min-w-0 flex-col gap-1">
+          <dt className="type-caption text-text-secondary">{word}</dt>
+          <dd className="flex items-baseline gap-2 type-h2 text-text-primary tabular-nums">
+            <span aria-hidden="true" className={cn("type-mono", MARKER[part].color)}>
+              {MARKER[part].symbol}
+            </span>
+            {count}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export function BoundPlan({
   label,
   facts,

@@ -58,6 +58,13 @@ export const BRICK_CATEGORY_IDS = ["identity", "billing", "data", "automation", 
 /** The environments a page can be viewed in (AD-2: `?env=`, Preview when omitted). */
 type StudioEnvironment = "preview" | "production" | "sandbox";
 
+/** Story 11.6: the windows the Monitor page's health cards cover (`window`, the last 24 hours when omitted). */
+export const MONITOR_WINDOWS = ["24h", "7d"] as const;
+type MonitorWindow = (typeof MONITOR_WINDOWS)[number];
+/** Story 11.6: the Monitor page's tabs (`tab`, Runs when omitted). */
+export const MONITOR_TABS = ["runs", "logs", "failing"] as const;
+export type MonitorTab = (typeof MONITOR_TABS)[number];
+
 /** How the current page is viewed: the search params of the routes, mirrored in the store. */
 export interface StudioView {
   /**
@@ -116,6 +123,9 @@ export interface StudioView {
   bricksExperimental: boolean;
   /** Bricks page (story 10.5): the selected brick's inspector tab (`panel=about|upgrades`, Settings when omitted). */
   brickPanel: BrickPanel;
+  /** Monitor page (story 11.6): the health cards' window (`window=7d`, 24 hours when omitted) and the tab (`tab`). */
+  monitorWindow: MonitorWindow;
+  monitorTab: MonitorTab;
 }
 
 export const DEFAULT_VIEW: StudioView = {
@@ -144,6 +154,8 @@ export const DEFAULT_VIEW: StudioView = {
   bricksCategory: "",
   bricksExperimental: false,
   brickPanel: "settings",
+  monitorWindow: "24h",
+  monitorTab: "runs",
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -179,6 +191,16 @@ export const pageSearchSchema = z.object(commonSearch);
  * no params of its own.
  */
 export const deploysSearchSchema = z.object(commonSearch);
+
+/**
+ * Story 11.6 (AD-2): the Monitor page's view: the environment (the common `env`), the health cards' window (`window`,
+ * 24 hours when omitted) and the tab (`tab`, Runs when omitted).
+ */
+export const monitorSearchSchema = z.object({
+  ...commonSearch,
+  window: choice(MONITOR_WINDOWS, "24h"),
+  tab: choice(MONITOR_TABS, "runs"),
+});
 
 /** Story 8.8: the Overview has no view of its own to keep (the backend health panel left it for Monitor). */
 export const overviewSearchSchema = z.object(commonSearch);
@@ -278,9 +300,13 @@ type WorkflowsSearch = z.output<typeof workflowsSearchSchema>;
 type InboxSearch = z.output<typeof inboxSearchSchema>;
 export type HistorySearch = z.output<typeof historySearchSchema>;
 type BricksSearch = z.output<typeof bricksSearchSchema>;
+type MonitorSearch = z.output<typeof monitorSearchSchema>;
 /** Every page's search, as one bag of optional strings. */
 export type StudioSearch = Partial<
-  Record<keyof OverviewSearch | keyof DataSearch | keyof WorkflowsSearch | keyof InboxSearch | keyof HistorySearch | keyof BricksSearch, string>
+  Record<
+    keyof OverviewSearch | keyof DataSearch | keyof WorkflowsSearch | keyof InboxSearch | keyof HistorySearch | keyof BricksSearch | keyof MonitorSearch,
+    string
+  >
 >;
 
 const SIGN_IN_PATH = "/sign-in";
@@ -529,6 +555,9 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
       view.bricksTab !== "imported" && search.category && (BRICK_CATEGORY_IDS as readonly string[]).includes(search.category) ? search.category : "";
     view.bricksExperimental = view.bricksTab === "catalog" && search.experimental === "1";
     view.brickPanel = search.panel === "about" || search.panel === "upgrades" ? search.panel : "settings";
+  } else if (nav === "monitor") {
+    view.monitorWindow = search.window === "7d" ? "7d" : "24h";
+    view.monitorTab = search.tab === "logs" || search.tab === "failing" ? search.tab : "runs";
   } else if (nav === "inbox") {
     view.inboxItem = item ?? "";
     view.inboxShow = search.show === "done" ? "done" : "pending";
@@ -640,6 +669,9 @@ export function hrefForState(state: StudioNavigationState): string | null {
       put("since", state.view.historySince);
       put("compare", selection?.kind === "revision" ? state.view.historyCompare : null);
       put("deploy", selection?.kind === "revision" ? null : state.view.historyDeploy);
+    } else if (nav === "monitor") {
+      put("window", state.view.monitorWindow !== "24h" ? state.view.monitorWindow : null);
+      put("tab", state.view.monitorTab !== "runs" ? state.view.monitorTab : null);
     } else if (nav === "inbox") {
       if (state.view.inboxItem) path = `${base}/inbox/${enc(state.view.inboxItem)}`;
       put("show", state.view.inboxShow === "done" ? "done" : null);

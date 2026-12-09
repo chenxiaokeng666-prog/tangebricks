@@ -5,7 +5,8 @@ import { RollbackModal } from "../../components/RollbackModal.tsx";
 import { DEPLOYS_COPY, environmentName } from "../../copy/deploys.ts";
 import { describeError } from "../../copy/errors.ts";
 import { useDeployments } from "../../data/deployments.ts";
-import { ENVIRONMENTS_UPDATED_EVENT, useEnvironmentHealth, useEnvironments } from "../../data/environments.ts";
+import { ENVIRONMENTS_UPDATED_EVENT, useEnvironments } from "../../data/environments.ts";
+import { useEnvironmentHealth } from "../../data/health.ts";
 import { useCan } from "../../data/permissions.ts";
 import { useSandbox } from "../../data/sandbox.ts";
 import { openDeploy } from "../../shell/open-deploy.ts";
@@ -64,8 +65,8 @@ export function DeploysPage() {
     for (const record of environments.data?.environments ?? []) out[record.envName] = record;
     return out;
   }, [environments.data]);
-  const previewHealth = useEnvironmentHealth(projectId, "preview", { orgId, enabled: isDeployed(records.preview) });
-  const productionHealth = useEnvironmentHealth(projectId, "production", { orgId, enabled: isDeployed(records.production) });
+  const previewHealth = useEnvironmentHealth(projectId, "preview", "24h", { orgId, enabled: isDeployed(records.preview) });
+  const productionHealth = useEnvironmentHealth(projectId, "production", "24h", { orgId, enabled: isDeployed(records.production) });
   const cloudflareEnv = env === "sandbox" ? null : env;
   const deployments = useDeployments(projectId, cloudflareEnv ?? "preview", { orgId, enabled: cloudflareEnv !== null });
   const sandbox = useSandbox(projectId, orgId, env === "sandbox");
@@ -75,7 +76,8 @@ export function DeploysPage() {
   useEffect(() => setRollback(null), [projectId]);
 
   const selectEnvironment = (next: DeployEnvironment) => setView({ environment: next });
-  const deploy = (envName: "preview" | "production") => {
+  // Story 11.3: Deploy opens the deploy plan sheet through the shell's deploy entry point, which asks the role again.
+  const deploy = (envName: DeployEnvironment) => {
     if (!deployGate.allowed || !projectId) return;
     openDeploy({ project: projectId, envName });
   };

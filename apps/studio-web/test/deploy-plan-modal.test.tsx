@@ -251,6 +251,9 @@ describe("Story 5.3 — Pre-deploy Plan & Diff Modal, Stub-Identity Blocker & De
     await waitFor(() => {
       expect(screen.getByTestId("deploy-plan-preflight")).toBeTruthy();
     });
+    // Story 11.3: no hard-coded token check ("4/4 Verified") is left in the legacy plan.
+    expect(screen.queryByTestId("preflight-token-permissions")).toBeNull();
+    expect(screen.getByTestId("deploy-plan-modal").textContent).not.toContain("4/4");
 
     // Verify SQL preview toggle on pending migration
     const sqlToggle = screen.getByTestId("deploy-plan-migration-sql-toggle-9002_drop_column__invoices_legacy_note.sql");

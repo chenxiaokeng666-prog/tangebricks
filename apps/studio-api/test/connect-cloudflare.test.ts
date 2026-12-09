@@ -339,6 +339,32 @@ describe("Story 5.2 — Connect Cloudflare API, Per-Permission Verifier, Environ
     };
     expect(recheckOkBody.ok).toBe(true);
     expect(recheckOkBody.token.status).toBe("active");
+    const passedAt = recheckOkBody.token.lastVerifiedAt;
+
+    // Story 11.3: a check that fails on permissions keeps the token active but never moves lastVerifiedAt, and the
+    // token list returns the failed check (so a reopened deploy plan still shows it).
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const recheckMissingRes = await callStudio(`/api/orgs/${orgId}/cloudflare-tokens/${savedBody.tokenRef}/recheck`, {
+      method: "POST",
+      token: ownerSessionToken,
+      body: { token: "cf_missing_d1_edit_token_1234" },
+    });
+    expect(recheckMissingRes.status).toBe(200);
+    const recheckMissingBody = (await recheckMissingRes.json()) as {
+      ok: boolean;
+      token: { status: string; lastVerifiedAt: string; lastCheck: { ok: boolean; at: string; missingPermissions: string[] } | null };
+    };
+    expect(recheckMissingBody.ok).toBe(false);
+    expect(recheckMissingBody.token.status).toBe("active");
+    expect(recheckMissingBody.token.lastVerifiedAt).toBe(passedAt);
+    expect(recheckMissingBody.token.lastCheck?.ok).toBe(false);
+    expect(recheckMissingBody.token.lastCheck?.missingPermissions.length).toBeGreaterThan(0);
+    expect(recheckMissingBody.token.lastCheck?.at).not.toBe(passedAt);
+    const listedRes = await callStudio(`/api/orgs/${orgId}/cloudflare-tokens`, { method: "GET", token: ownerSessionToken });
+    const listed = (await listedRes.json()) as { tokens: Array<{ tokenRef: string; lastVerifiedAt: string; lastCheck: { ok: boolean } | null }> };
+    const listedToken = listed.tokens.find((t) => t.tokenRef === savedBody.tokenRef);
+    expect(listedToken?.lastVerifiedAt).toBe(passedAt);
+    expect(listedToken?.lastCheck?.ok).toBe(false);
 
     const recheckExpiredRes = await callStudio(`/api/orgs/${orgId}/cloudflare-tokens/${savedBody.tokenRef}/recheck`, {
       method: "POST",

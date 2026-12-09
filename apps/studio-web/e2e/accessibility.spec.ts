@@ -330,8 +330,12 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     for (const m of MAJORS) await expect(approval).toContainText(`${m.brick}: ${m.from} → ${m.to} (major)`);
     await assertZeroCriticalOrSeriousAxeViolations(page, "Pending approval acknowledging major upgrades");
 
-    // the deploy plan's acknowledgement panel
+    // the deploy plan's acknowledgement panel: the deploy plan sheet hands the major to the full plan (story 11.3)
     await page.getByTestId("deploy-button").click();
+    const handoff = page.getByTestId("deploy-plan-full-plan-callout");
+    await expect(handoff).toBeVisible({ timeout: 15_000 });
+    await assertZeroCriticalOrSeriousAxeViolations(page, "Deploy plan sheet handing a major upgrade to the full plan");
+    await handoff.getByRole("button", { name: "Open the full plan" }).click();
     const modal = page.getByTestId("deploy-plan-modal");
     const panel = modal.getByTestId("deploy-plan-upgrade-ack");
     await expect(panel).toBeVisible();

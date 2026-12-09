@@ -206,6 +206,14 @@ const KEY_PAGES: KeyPage[] = [
       await expect(page.locator('[data-testid="view-history"] [data-slot="list"]:not([data-state="loading"])')).toBeVisible({ timeout: 15_000 });
     },
   },
+  // Story 11.6: Monitor, a new page with no baseline entry (the seeded project runs nothing, so its teaching empty state).
+  {
+    key: "/p/$project/monitor",
+    async open(page, { project }) {
+      await page.goto(`/p/${project}/monitor`);
+      await expect(page.locator('[data-testid="view-monitor"]:not([data-state="loading"])')).toBeVisible({ timeout: 15_000 });
+    },
+  },
 ];
 
 function describeFindings(findings: TellFinding[], tell: string): string[] {

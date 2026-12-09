@@ -183,10 +183,11 @@ test.describe("Story 7.7: the top bar and the environment chip", () => {
     await expect(page.getByTestId("view-workflows")).toBeVisible();
   });
 
-  test("Ctrl+K does not open the palette over a legacy modal", async ({ page }) => {
+  test("Ctrl+K does not open the palette over the deploy plan sheet or a legacy modal", async ({ page }) => {
     await signInAsAlice(page);
     await page.getByTestId("deploy-button").click();
-    const modal = page.getByTestId("deploy-plan-modal").or(page.getByTestId("zero-credential-deploy-modal"));
+    // Story 11.3: the top bar's Deploy opens the deploy plan sheet (or the sandbox choice without a Cloudflare account).
+    const modal = page.getByTestId("deploy-plan-sheet").or(page.getByTestId("zero-credential-deploy-modal"));
     await expect(modal).toBeVisible({ timeout: 15_000 });
     await page.keyboard.press("Control+k");
     await expect(page.getByRole("dialog", { name: "Command palette" })).toHaveCount(0);
@@ -212,7 +213,7 @@ test.describe("Story 7.7: the top bar and the environment chip", () => {
     await page.keyboard.press("Escape");
 
     await page.getByTestId("deploy-button").click();
-    await expect(page.getByTestId("deploy-plan-modal").or(page.getByTestId("zero-credential-deploy-modal"))).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("deploy-plan-sheet").or(page.getByTestId("zero-credential-deploy-modal"))).toBeVisible({ timeout: 15_000 });
   });
 
   test("at 1024px nothing overflows, search keeps 150px, axe passes and the bar has no tells", async ({ page }) => {

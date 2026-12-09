@@ -280,7 +280,7 @@ export interface StudioProjectSummary {
   updatedAt: string;
 }
 
-export type StudioNavTab = "overview" | "bricks" | "data" | "workflows" | "inbox" | "connections" | "history" | "deploys" | "connected";
+export type StudioNavTab = "overview" | "bricks" | "data" | "workflows" | "inbox" | "connections" | "history" | "deploys" | "monitor" | "connected";
 /** Story 7.9: what the environment chip and the offline banner say (sync-status.ts derives it). */
 export type SyncStatus = "Saved" | "Saving" | "Offline";
 

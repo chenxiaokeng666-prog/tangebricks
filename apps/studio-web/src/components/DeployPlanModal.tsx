@@ -663,14 +663,7 @@ export function DeployPlanModal({
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              <div
-                data-testid="preflight-token-permissions"
-                className="p-2 rounded bg-surface-base border border-emerald-500/30 flex items-center justify-between"
-              >
-                <span className="text-text-secondary">Cloudflare Token Permissions</span>
-                <span className="font-mono text-emerald-400 font-bold">✓ 4/4 Verified</span>
-              </div>
-
+              {/* Story 11.3: the hard-coded "Token permissions 4/4" line is gone; the deploy plan sheet shows the token's last real check. */}
               <div
                 data-testid="preflight-readiness"
                 className={`p-2 rounded bg-surface-base border flex items-center justify-between ${

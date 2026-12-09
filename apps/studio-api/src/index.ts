@@ -9392,7 +9392,13 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       }
     }
 
-    const updatedMeta = await markDeployTokenVerificationStatus(db, tokenRef, nextStatus);
+    // Story 11.3: the check's result is kept, passed or not, and a failed check never moves lastVerifiedAt.
+    const updatedMeta = await markDeployTokenVerificationStatus(db, tokenRef, nextStatus, undefined, {
+      ok: verification.ok,
+      status: verification.status,
+      isGlobalApiKey: verification.isGlobalApiKey,
+      missingPermissions: [...verification.missingPermissionLabels],
+    });
 
     return c.json(
       {

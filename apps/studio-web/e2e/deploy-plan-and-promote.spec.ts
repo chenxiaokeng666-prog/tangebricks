@@ -5,6 +5,25 @@ import { MAJORS, stubMajorUpgradeStudio } from "./upgrade-ack-stubs.ts";
 import { MARKUP_NOTES, MINOR, PATCH, stubUpgradeReview } from "./upgrade-review-stubs.ts";
 import { closeMenu, openEnvironmentMenu } from "./shell-helpers.ts";
 
+/**
+ * Story 11.3: the top bar's Deploy opens the deploy plan sheet; an unacknowledged major upgrade is still acknowledged in
+ * the full (legacy) plan, which the sheet's callout opens. `after` is what makes the sheet hand off (its plan refused, or
+ * its deploy refused).
+ */
+async function openFullPlanFromSheet(page: Page, after: "plan" | "deploy" = "plan") {
+  await page.getByTestId("deploy-button").click();
+  const sheet = page.getByTestId("deploy-plan-sheet");
+  await expect(sheet).toBeVisible({ timeout: 15_000 });
+  if (after === "deploy") {
+    await expect(page.getByTestId("deploy-plan-reason")).toHaveText(/^Deploys revision r\d+ to Preview\.$/);
+    await page.getByTestId("deploy-plan-deploy").click();
+  }
+  const callout = page.getByTestId("deploy-plan-full-plan-callout");
+  await expect(callout).toContainText("This deploy includes a major brick upgrade.");
+  await callout.getByRole("button", { name: "Open the full plan" }).click();
+  await expect(sheet).toHaveCount(0);
+}
+
 test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Guard & Stub-Identity Blocker (Real Backend)", () => {
   // Acme's deploy tokens are shared: this spec takes its turn (see acme-cloudflare-tokens.ts).
   test.afterEach(releaseAcmeCloudflareTokens);
@@ -244,7 +263,7 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     await expect(page.getByTestId("env-menu-upgrades")).toContainText("Upgrade available (major)", { timeout: 15_000 });
     await closeMenu(page);
 
-    await page.getByTestId("deploy-button").click();
+    await openFullPlanFromSheet(page);
     const modal = page.getByTestId("deploy-plan-modal");
     await expect(modal).toBeVisible();
     const panel = modal.getByTestId("deploy-plan-upgrade-ack");
@@ -280,14 +299,15 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
   // switching the dialog's project and back starts again with none.
   test("Story 6.2: a late plan answer is ignored, and a project switch drops the acknowledgements", async ({ page }) => {
     let release: () => void = () => {};
-    const sent = await stubMajorUpgradeStudio(page, { holdFirstPlan: new Promise<void>((resolve) => (release = resolve)) });
+    // Story 11.3: the sheet's plan is the first; the full plan's first (preview) plan, the second, is the one held.
+    const sent = await stubMajorUpgradeStudio(page, { holdFirstPlan: new Promise<void>((resolve) => (release = resolve)), holdPlanAt: 2 });
     await signIn(page);
 
-    await page.getByTestId("deploy-button").click();
+    await openFullPlanFromSheet(page);
     const modal = page.getByTestId("deploy-plan-modal");
     await expect(modal).toBeVisible();
-    // the first (preview) plan is held; production's is asked after it and answers first
-    await expect.poll(() => sent.filter((r) => r.route === "plan").length).toBe(1);
+    // the full plan's first (preview) plan is held; production's is asked after it and answers first
+    await expect.poll(() => sent.filter((r) => r.route === "plan").length).toBe(2);
     await modal.getByTestId("deploy-plan-env-tab-production").click();
     await expect(modal.getByTestId(`deploy-plan-upgrade-ack-row-${MAJORS[0].brick}`)).toBeVisible();
     await modal.getByTestId(`deploy-plan-upgrade-ack-checkbox-${MAJORS[0].brick}`).check();
@@ -297,7 +317,7 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
 
     // the held preview answer (a refusal naming both bricks) now arrives, late: nothing changes
     release();
-    await expect.poll(() => sent[0]?.answered).toBe(true);
+    await expect.poll(() => sent.filter((r) => r.route === "plan")[1]?.answered).toBe(true);
     await expect(modal.getByTestId(`deploy-plan-upgrade-ack-row-${MAJORS[0].brick}`)).toHaveCount(0);
     await expect(modal.getByTestId("deploy-plan-upgrade-ack-sent")).toContainText(MAJORS[0].acknowledge);
     await expect(modal.getByTestId("deploy-plan-env-tab-production")).toHaveAttribute("aria-selected", "true");
@@ -330,7 +350,8 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     const sent = await stubMajorUpgradeStudio(page, { planAccepts: true });
     await signIn(page);
 
-    await page.getByTestId("deploy-button").click();
+    // Story 11.3: the sheet's deploy is refused for the majors, and the sheet hands it to the full plan.
+    await openFullPlanFromSheet(page, "deploy");
     const modal = page.getByTestId("deploy-plan-modal");
     await expect(modal.getByTestId("deploy-plan-preflight")).toBeVisible();
     const deployButton = modal.getByTestId("confirm-and-deploy-button");
@@ -352,6 +373,7 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     await expect
       .poll(() => sent.filter((r) => r.route === "deploy").map((r) => [r.body.acknowledgeUpgrades ?? null, r.refused]))
       .toEqual([
+        [null, true],
         [null, true],
         [MAJORS.map((m) => m.acknowledge), false],
       ]);

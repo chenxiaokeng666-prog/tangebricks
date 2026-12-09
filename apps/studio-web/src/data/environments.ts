@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
-import { StudioApiError, fetchEnvironmentHealth, fetchProjectEnvironments } from "../api.ts";
-import type { EnvironmentHealthPayload } from "../api.ts";
+import { StudioApiError, fetchProjectEnvironments } from "../api.ts";
 import { deploymentsKey } from "./deployments.ts";
 import { environmentUpgradesKey } from "./upgrades.ts";
 
@@ -19,7 +18,7 @@ export const ENVIRONMENTS_UPDATED_EVENT = "studio:environments-updated";
 export type EnvironmentsPayload = Awaited<ReturnType<typeof fetchProjectEnvironments>>;
 
 /** How long a loaded environments answer counts as fresh for a page that mounts (invalidation still refreshes it). */
-const ENVIRONMENTS_FRESH_MS = 30_000;
+export const ENVIRONMENTS_FRESH_MS = 30_000;
 
 /** `['p', projectId, 'environments']`. */
 export function environmentsKey(projectId: string) {
@@ -59,41 +58,6 @@ export function useEnvironments(projectId: string | null, orgId?: string | null)
 export function fetchEnvironments(client: QueryClient | null | undefined, projectId: string, orgId?: string | null): Promise<EnvironmentsPayload> {
   if (!client) return loadEnvironments(projectId, orgId ?? undefined);
   return client.fetchQuery({ queryKey: environmentsKey(projectId), queryFn: () => loadEnvironments(projectId, orgId ?? undefined), staleTime: 0 });
-}
-
-/** The environments with a health summary (the sandbox has none of its own). */
-export type HealthEnvironment = "preview" | "production";
-
-/** The window the Deploys cards judge health over. */
-const HEALTH_WINDOW = "24h" as const;
-
-/**
- * `['p', projectId, 'environments', envName, 'health']`: under the environments key, so whatever refreshes the
- * environments (a deploy frame, the environments-updated event) refreshes their health too.
- */
-function environmentHealthKey(projectId: string, envName: HealthEnvironment) {
-  return ["p", projectId, "environments", envName, "health"] as const;
-}
-
-/**
- * Story 11.1: one environment's health over the last 24 hours (`GET .../environments/:env/health`), when `enabled` (an
- * environment that runs nothing has no health to ask for). A failure without a code becomes REQUEST_FAILED (AD-10).
- */
-export function useEnvironmentHealth(projectId: string | null, envName: HealthEnvironment, options: { orgId?: string | null; enabled?: boolean } = {}) {
-  return useQuery<EnvironmentHealthPayload>({
-    queryKey: environmentHealthKey(projectId ?? "", envName),
-    queryFn: async ({ signal }) => {
-      try {
-        return await fetchEnvironmentHealth(projectId ?? "", envName, HEALTH_WINDOW, options.orgId ?? undefined, signal);
-      } catch (error) {
-        if (error instanceof StudioApiError || signal.aborted) throw error;
-        throw new StudioApiError(0, "REQUEST_FAILED", error instanceof Error ? error.message : "Failed to load the environment's health");
-      }
-    },
-    enabled: Boolean(projectId) && options.enabled !== false,
-    staleTime: ENVIRONMENTS_FRESH_MS,
-    retry: false,
-  });
 }
 
 /**
