@@ -340,7 +340,8 @@ describe("publishPackages (a fake registry and a fake npm)", () => {
     await expect(publishPackages({ ...options(reg, [SDK(), CLI()]), npmPublish: tampering })).rejects.toThrow(
       /was published, but the registry's tarball differs from the local pack: extra\.txt/,
     );
-    expect(reg.publishes).toHaveLength(1);
+    // the check runs once everything is uploaded, so both went out; the run still fails, naming the package
+    expect(reg.publishes).toHaveLength(2);
   });
 
   test("RANGE_ONLY: a same-version brick whose only difference is a first-party range that accepts this run's version is skipped", async () => {
@@ -440,6 +441,42 @@ describe("publishPackages (a fake registry and a fake npm)", () => {
       ["@tangebricks/feature-flags", "latest"],
     ]);
     expect(reg.publishes[1]!.args).toEqual(expect.arrayContaining(["--tag", "next"]));
+  });
+
+  test("LISTING_LAG: everything is uploaded before anything is confirmed, and confirmation waits for the registry to list it", async () => {
+    // v0.6.0-rc.1: npm took about 5 minutes to list a brand-new package, longer than the old per-package wait
+    const reg = fakeRegistry();
+    const events: string[] = [];
+    let hidden = 3; // packument lookups after the uploads that still answer 404
+    const lagging: PublishOptions["fetch"] = async (url) => {
+      if (!url.endsWith(".tgz") && reg.publishes.length === 3 && hidden-- > 0) return new Response("", { status: 404 });
+      return reg.fetch(url);
+    };
+    const npm: NpmPublisher = (p, args) => {
+      events.push(`upload ${p.name}`);
+      return reg.npm(p, args);
+    };
+    const out = await publishPackages({
+      ...options(reg, [SDK(), AUTH(), CLI()]),
+      fetch: lagging,
+      npmPublish: npm,
+      log: (line) => events.push(line),
+      confirmTimeoutMs: 60_000,
+      confirmIntervalMs: 1,
+    });
+    expect(out.map((o) => o.action)).toEqual(["published", "published", "published"]);
+    const firstConfirm = events.findIndex((e) => e.includes(": confirmed"));
+    expect(events.findLastIndex((e) => e.startsWith("upload "))).toBeLessThan(firstConfirm);
+    expect(events.filter((e) => e.includes(": confirmed"))).toHaveLength(3);
+  });
+
+  test("LISTING_LAG: at the shared deadline every unconfirmed package is named, with the re-run hint", async () => {
+    const reg = fakeRegistry();
+    const never: PublishOptions["fetch"] = async (url) => (reg.publishes.length === 2 ? new Response("", { status: 404 }) : reg.fetch(url));
+    await expect(publishPackages({ ...options(reg, [SDK(), CLI()]), fetch: never })).rejects.toThrow(
+      /@tangebricks\/sdk@0\.6\.0-rc\.1 was published, but could not be confirmed: the registry does not list it\n {2}@tangebricks\/cli@0\.6\.0-rc\.1 was published, but could not be confirmed: the registry does not list it\n {2}\(once npm lists them, a re-run skips them/,
+    );
+    expect(reg.publishes).toHaveLength(2);
   });
 
   test("the post-publish confirmation retries a tarball the registry cannot serve yet", async () => {

@@ -10,9 +10,9 @@
  * 2. Every package is packed, checked and staged as `pnpm registry:check` does (registry-check.ts packAndStage).
  * 3. scripts/lib/npm-publish.ts publishPackages: every package looked up first (same version with other content fails the
  *    run: bump its version); identical ones skipped; the rest published with `npm publish --access public --tag
- *    <next|latest>` (and `--provenance` on the real registry), each confirmed in the packument (with its provenance
- *    attestation) and its tarball compared with the local files before the next. The first failure stops the run; a
- *    re-run resumes.
+ *    <next|latest>` (and `--provenance` on the real registry); then all are confirmed together in the packument (with
+ *    their provenance attestations) and their tarballs compared with the local files, up to a shared 20-minute
+ *    deadline. The first failure stops the run; a re-run resumes.
  *
  * The registry: without `--registry`, a throwaway local Verdaccio (a rehearsal; nothing leaves this machine). With
  * `--registry https://registry.npmjs.org/` (spelled exactly so), only under GITHUB_ACTIONS=true. Any other `--registry`,
