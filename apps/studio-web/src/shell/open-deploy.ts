@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 
 // Story 8.8: the event Overview's next action sends to open today's deploy entry point, the top bar's Deploy (the
 // deploy plan with a Cloudflare account connected, otherwise the choice of a free sandbox or connecting an account).
+// Story 11.3: the Deploys cards send it too, and it opens the deploy plan sheet (the Sandbox card's on the sandbox).
 // The shell listens with `useOpenDeployListener` and checks the role again there (AD-13). Review fix 8: the event names
 // its project, and a shell showing another project ignores it. Review fix 5: "Deploy n changes" names the environment it
 // counts against, which the deploy plan opens on.
@@ -9,8 +10,8 @@ export const OPEN_DEPLOY_EVENT = "studio:open-deploy";
 
 export interface OpenDeployDetail {
   project: string;
-  /** The environment the deploy plan opens on; the plan's own default (Preview) when absent. */
-  envName?: "preview" | "production";
+  /** The environment the deploy plan opens on; the plan's own default (Preview) when absent. Story 11.3: or the sandbox. */
+  envName?: "preview" | "production" | "sandbox";
 }
 
 export function openDeploy(detail: OpenDeployDetail): void {

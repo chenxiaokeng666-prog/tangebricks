@@ -18,8 +18,8 @@ import {
 import type { DeployEnvironment } from "./deploy-face.ts";
 
 // Story 11.1 (EXPERIENCE.md Deploys; component-specs 9): the three environment cards. A card shows its environment (the
-// whole card) and carries Deploy and Roll back. Stories 11.3 and 11.5 each wire one card action to its new sheet; until
-// then Deploy opens the legacy deploy plan through the shell, and Roll back the legacy rollback dialog the page mounts.
+// whole card) and carries Deploy and Roll back. Deploy opens the deploy plan sheet through the shell (story 11.3; the
+// Sandbox card's too); Roll back opens the legacy rollback dialog the page mounts until story 11.5.
 
 const ICONS: Record<DeployEnvironment, Icon> = { production: GlobeIcon, preview: TestTubeIcon, sandbox: FlaskIcon };
 
@@ -39,7 +39,7 @@ export interface EnvironmentCardsProps {
   currentRevision: number | null;
   deployGate: Permission;
   rollbackGate: Permission;
-  onDeploy: (env: "preview" | "production") => void;
+  onDeploy: (env: DeployEnvironment) => void;
   onRollback: (env: "preview" | "production", target: EnvironmentDeploymentRecordPayload, current: EnvironmentDeploymentRecordPayload | null) => void;
   now: number;
 }
@@ -63,6 +63,11 @@ export function EnvironmentCards({
         const name = environmentName(env);
         if (env === "sandbox") {
           const rev = sandboxRevision(sandbox);
+          // Story 11.3: the sandbox's Deploy opens the deploy plan sheet on it (not once the app moved to the user's account).
+          const sandboxActions: EnvironmentCardAction[] =
+            deployGate.allowed && sandbox?.status !== "promoted"
+              ? [{ label: DEPLOYS_COPY.deploy(name), icon: RocketLaunchIcon, onClick: () => onDeploy("sandbox"), testId: "deploys-env-deploy-sandbox" }]
+              : [];
           return (
             <li key={env} className="min-w-0">
               <EnvironmentCard
@@ -76,6 +81,7 @@ export function EnvironmentCards({
                 meta={sandboxMeta(sandbox)}
                 selected={selected === "sandbox"}
                 onOpen={() => onSelect("sandbox")}
+                actions={sandboxActions}
                 testId="deploys-env-card-sandbox"
                 revisionTestId="deploys-env-revision-sandbox"
                 healthTestId="deploys-env-health-sandbox"

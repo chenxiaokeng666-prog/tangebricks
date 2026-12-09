@@ -971,6 +971,17 @@ export interface CloudflareTokenMetadataSummary {
   createdAt: string;
   lastVerifiedAt: string | null;
   revokedAt?: string | null;
+  /** Story 11.3: the last Re-check's result, passed or not (absent from an older Studio, null before any Re-check). */
+  lastCheck?: CloudflareTokenLastCheck | null;
+}
+
+/** Story 11.3: one Re-check of a deploy token. `lastVerifiedAt` moves only when a check passes; this keeps a failed one. */
+interface CloudflareTokenLastCheck {
+  at: string;
+  ok: boolean;
+  status: "active" | "disabled" | "expired" | "invalid";
+  isGlobalApiKey: boolean;
+  missingPermissions: string[];
 }
 
 interface BlueprintDriftReportPayload {
@@ -1621,7 +1632,9 @@ export async function recheckCloudflareToken(
     body: JSON.stringify(body),
   });
   if (!res.ok) {
-    throw new Error(`Failed to re-verify Cloudflare token (${res.status})`);
+    // Story 11.3 (AD-10): a refusal keeps its code, so the deploy plan sheet words it.
+    const body = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+    throw new StudioApiError(res.status, body?.error?.code ?? "REQUEST_FAILED", `Failed to re-verify Cloudflare token (${res.status})`);
   }
   return (await res.json()) as {
     ok: boolean;

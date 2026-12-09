@@ -146,6 +146,21 @@ export interface DeployTokenMetadata {
   createdAt: string;
   lastVerifiedAt: string | null;
   revokedAt: string | null;
+  /**
+   * Story 11.3: the result of the token's last Re-check, passed or not (null until one ran). `lastVerifiedAt` moves only
+   * when a check passes, so a failed check (missing permissions, a Global API Key) is known only from here.
+   */
+  lastCheck: DeployTokenLastCheck | null;
+}
+
+/** Story 11.3: one Re-check's result, kept so a reopened deploy plan still shows a failed check. */
+export interface DeployTokenLastCheck {
+  at: string;
+  ok: boolean;
+  status: "active" | "disabled" | "expired" | "invalid";
+  isGlobalApiKey: boolean;
+  /** The labels of the permissions the token lacks (empty when none). */
+  missingPermissions: string[];
 }
 
 export interface DeployTokenAuditEntry {
@@ -212,6 +227,7 @@ interface DeployTokenRow {
   created_at: string;
   last_verified_at: string | null;
   revoked_at: string | null;
+  last_check_json?: string | null;
 }
 
 interface DeployTokenAuditRow {
@@ -359,7 +375,26 @@ function rowToMetadata(row: DeployTokenRow): DeployTokenMetadata {
     createdAt: row.created_at,
     lastVerifiedAt: row.last_verified_at ?? null,
     revokedAt: row.revoked_at ?? null,
+    lastCheck: parseLastCheck(row.last_check_json),
   };
+}
+
+/** A stored last check, or null when there is none or it does not read as one. */
+function parseLastCheck(raw: string | null | undefined): DeployTokenLastCheck | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as Partial<DeployTokenLastCheck>;
+    if (typeof v.at !== "string" || typeof v.ok !== "boolean" || typeof v.status !== "string") return null;
+    return {
+      at: v.at,
+      ok: v.ok,
+      status: v.status,
+      isGlobalApiKey: v.isGlobalApiKey === true,
+      missingPermissions: Array.isArray(v.missingPermissions) ? v.missingPermissions.filter((x): x is string => typeof x === "string") : [],
+    };
+  } catch {
+    return null;
+  }
 }
 
 async function recordTokenAuditEntry(
@@ -470,6 +505,7 @@ export async function sealDeployToken(db: D1Like, input: SealDeployTokenInput, e
     createdAt: nowIso,
     lastVerifiedAt,
     revokedAt: null,
+    lastCheck: null,
   };
 }
 
@@ -672,7 +708,7 @@ export async function getDeployTokenMetadata(db: D1Like, tokenRef: string, orgId
       `SELECT
         token_ref, org_id, account_id, account_name, token_last4, scopes, status,
         ciphertext, iv, wrapped_dek, dek_iv, kek_version,
-        created_by, created_at, last_verified_at, revoked_at
+        created_by, created_at, last_verified_at, revoked_at, last_check_json
       FROM deploy_tokens
       WHERE token_ref = ?
       LIMIT 1`,
@@ -692,7 +728,7 @@ export async function listOrgDeployTokens(db: D1Like, orgId: string): Promise<De
       `SELECT
         token_ref, org_id, account_id, account_name, token_last4, scopes, status,
         ciphertext, iv, wrapped_dek, dek_iv, kek_version,
-        created_by, created_at, last_verified_at, revoked_at
+        created_by, created_at, last_verified_at, revoked_at, last_check_json
       FROM deploy_tokens
       WHERE org_id = ?
       ORDER BY created_at DESC`,
@@ -1300,18 +1336,29 @@ export async function listProjectDeployEnvironments(db: D1Like, filter: { orgId?
   });
 }
 
+/**
+ * Records a verification of the token. `lastVerifiedAt` moves only when the check passed: an active token whose check
+ * failed (missing permissions, a Global API Key) keeps its last passing time. Story 11.3: when `check` is given, its
+ * result (passed or not) is stored as the token's last check, which the token list returns.
+ */
 export async function markDeployTokenVerificationStatus(
   db: D1Like,
   tokenRef: string,
   status: DeployTokenStatus,
   lastVerifiedAt?: string,
+  check?: Omit<DeployTokenLastCheck, "at">,
 ): Promise<DeployTokenMetadata | null> {
   await ensureStudioD1Schema(db);
   const nowIso = lastVerifiedAt ?? new Date().toISOString();
-  if (status === "active") {
+  const passed = check ? check.ok : true;
+  if (status === "active" && passed) {
     await db.prepare("UPDATE deploy_tokens SET status = 'active', last_verified_at = ? WHERE token_ref = ?").bind(nowIso, tokenRef).run();
   } else {
     await db.prepare("UPDATE deploy_tokens SET status = ? WHERE token_ref = ?").bind(status, tokenRef).run();
+  }
+  if (check) {
+    const lastCheck: DeployTokenLastCheck = { at: nowIso, ...check };
+    await db.prepare("UPDATE deploy_tokens SET last_check_json = ? WHERE token_ref = ?").bind(JSON.stringify(lastCheck), tokenRef).run();
   }
   return getDeployTokenMetadata(db, tokenRef);
 }

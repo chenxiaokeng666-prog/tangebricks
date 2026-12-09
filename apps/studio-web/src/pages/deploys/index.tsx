@@ -76,7 +76,8 @@ export function DeploysPage() {
   useEffect(() => setRollback(null), [projectId]);
 
   const selectEnvironment = (next: DeployEnvironment) => setView({ environment: next });
-  const deploy = (envName: "preview" | "production") => {
+  // Story 11.3: Deploy opens the deploy plan sheet through the shell's deploy entry point, which asks the role again.
+  const deploy = (envName: DeployEnvironment) => {
     if (!deployGate.allowed || !projectId) return;
     openDeploy({ project: projectId, envName });
   };
