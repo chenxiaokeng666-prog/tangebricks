@@ -32,6 +32,9 @@ jobs:
     steps:
       - name: Checkout the tagged commit
         uses: actions/checkout@v7
+        with:
+          # no GITHUB_TOKEN left in .git/config while install and prepack code runs beside the publish credentials
+          persist-credentials: false
 
       - name: Setup pnpm 10.18.0
         uses: pnpm/action-setup@v6

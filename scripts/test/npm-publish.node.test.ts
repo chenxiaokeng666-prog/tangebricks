@@ -24,6 +24,7 @@ import {
   releaseVersionPackages,
   releaseVersionProblems,
   setManifestVersion,
+  stuckUnderNext,
 } from "../lib/npm-publish.ts";
 import type { LocalPackage, NpmPublisher, PublishOptions } from "../lib/npm-publish.ts";
 import { publishList } from "../lib/publish-list.ts";
@@ -65,7 +66,8 @@ interface FakeRegistry {
   /** Every npm publish run, in order: the package and its flags. */
   publishes: Array<{ name: string; version: string; args: string[] }>;
   /** Puts a version on the registry directly (an earlier run's publish). */
-  put(p: LocalPackage, options?: { attestation?: boolean }): void;
+  /** `tag` is the dist-tag it went out under (default latest); as on npm, a package's first version is also latest. */
+  put(p: LocalPackage, options?: { attestation?: boolean; tag?: string }): void;
   /** The package names npm should fail to publish. */
   failing: Set<string>;
   /** The dist-tags of each package. */
@@ -78,13 +80,15 @@ function fakeRegistry(registry = NPM_REGISTRY): FakeRegistry {
   const tags = new Map<string, Record<string, string>>();
   const failing = new Set<string>();
   const publishes: FakeRegistry["publishes"] = [];
-  const put = (p: LocalPackage, options: { attestation?: boolean } = {}) => {
+  const put = (p: LocalPackage, options: { attestation?: boolean; tag?: string } = {}) => {
     const url = `${registry}${p.name}/-/${p.name.split("/")[1]}-${p.version}.tgz`;
     tarballs.set(url, tarball(p.files));
     const dist: Record<string, unknown> = { tarball: url };
     if (options.attestation)
       dist.attestations = { url: `${registry}-/npm/v1/attestations/${p.name}@${p.version}`, provenance: { predicateType: "https://slsa.dev/provenance/v1" } };
     versions.set(p.name, { ...versions.get(p.name), [p.version]: { name: p.name, version: p.version, dist } });
+    const before = tags.get(p.name) ?? {};
+    tags.set(p.name, { ...before, ...(before.latest ? {} : { latest: p.version }), [options.tag ?? "latest"]: p.version });
   };
   const fetcher: PublishOptions["fetch"] = async (url) => {
     const tgz = tarballs.get(url);
@@ -97,8 +101,7 @@ function fakeRegistry(registry = NPM_REGISTRY): FakeRegistry {
   const npm: NpmPublisher = (p, args) => {
     publishes.push({ name: p.name, version: p.version, args });
     if (failing.has(p.name)) return { status: 1, out: "npm error 503 Service Unavailable" };
-    put(p, { attestation: args.includes("--provenance") });
-    tags.set(p.name, { ...tags.get(p.name), [args[args.indexOf("--tag") + 1]!]: p.version });
+    put(p, { attestation: args.includes("--provenance"), tag: args[args.indexOf("--tag") + 1]! });
     return { status: 0, out: `+ ${p.name}@${p.version}` };
   };
   return { fetch: fetcher, npm, publishes, put, failing, tags };
@@ -117,7 +120,8 @@ const options = (reg: FakeRegistry, packages: LocalPackage[], provenance = true)
 
 // A release candidate: sdk is a release-version package (0.6.0-rc.1), core-auth a brick at its own version.
 const SDK = () => pkg("@tangebricks/sdk", "0.6.0-rc.1");
-const AUTH = () => pkg("@tangebricks/core-auth", "2.6.0");
+// A real brick names the SDK as a peer: on a release candidate it packs as ^0.6.0-rc.1.
+const AUTH = () => pkg("@tangebricks/core-auth", "2.6.0", {}, { peerDependencies: { "@tangebricks/sdk": "^0.6.0-rc.1" } });
 const CLI = () => pkg("@tangebricks/cli", "0.6.0-rc.1");
 
 describe("the registry guard", () => {
@@ -133,6 +137,8 @@ describe("the registry guard", () => {
   test("REAL_REGISTRY_OUTSIDE_CI: the command refuses before packing anything", async () => {
     const code = await publishMain(["--tag", "v0.6.0-rc.1", "--registry", NPM_REGISTRY], { PATH: process.env.PATH });
     expect(code).toBe(2);
+    // an existing local registry is refused too: only the real one, or the self-started Verdaccio (no --registry)
+    expect(await publishMain(["--tag", "v0.6.0-rc.1", "--registry", "http://127.0.0.1:4873/"], { PATH: process.env.PATH })).toBe(2);
   });
 
   test("the run's npm user config names ${NODE_AUTH_TOKEN}, never a token, and none at all without one (trusted publishing)", () => {
@@ -261,14 +267,16 @@ describe("publishPackages (a fake registry and a fake npm)", () => {
     const out = await publishPackages(options(reg, [SDK(), AUTH(), CLI()]));
     expect(out).toEqual([
       { name: "@tangebricks/sdk", version: "0.6.0-rc.1", distTag: "next", action: "published" },
-      { name: "@tangebricks/core-auth", version: "2.6.0", distTag: "latest", action: "published" },
+      { name: "@tangebricks/core-auth", version: "2.6.0", distTag: "next", action: "published" },
       { name: "@tangebricks/cli", version: "0.6.0-rc.1", distTag: "next", action: "published" },
     ]);
     expect(reg.publishes.map((p) => p.name)).toEqual(["@tangebricks/sdk", "@tangebricks/core-auth", "@tangebricks/cli"]);
+    expect(reg.publishes[1]!.args).toEqual(expect.arrayContaining(["--tag", "next"]));
     for (const p of reg.publishes) expect(p.args).toEqual(expect.arrayContaining(["--provenance", "--access", "public", "--registry", NPM_REGISTRY]));
-    // PRE_RELEASE_TAG: the release-version packages under next, the brick under latest at its own version
-    expect(reg.tags.get("@tangebricks/sdk")).toEqual({ next: "0.6.0-rc.1" });
-    expect(reg.tags.get("@tangebricks/core-auth")).toEqual({ latest: "2.6.0" });
+    // PRE_RELEASE_TAG: the release-version packages under next; the brick, whose sdk peer is ^0.6.0-rc.1, under next at
+    // its own version. A first publish also gets latest, as npm does.
+    expect(reg.tags.get("@tangebricks/sdk")).toEqual({ next: "0.6.0-rc.1", latest: "0.6.0-rc.1" });
+    expect(reg.tags.get("@tangebricks/core-auth")).toEqual({ next: "2.6.0", latest: "2.6.0" });
   });
 
   test("FIRST_PUBLISH: the first failure stops the run, and a re-run resumes after what was published", async () => {
@@ -304,7 +312,7 @@ describe("publishPackages (a fake registry and a fake npm)", () => {
 
   test("BRICK_NOT_BUMPED: a same-version brick with other content fails naming it, and nothing at all is published", async () => {
     const reg = fakeRegistry();
-    reg.put(pkg("@tangebricks/core-auth", "2.6.0", { "README.md": "the published readme\n" }), { attestation: true });
+    reg.put({ ...AUTH(), files: new Map([...AUTH().files, ["README.md", Buffer.from("the published readme\n")]]) }, { attestation: true });
     await expect(publishPackages(options(reg, [SDK(), AUTH(), CLI()]))).rejects.toThrow(
       /nothing was published:\n {2}@tangebricks\/core-auth@2\.6\.0 is already on the registry with other content \(same version, other source: README\.md \(only in the published package\)\): bump its version/,
     );
@@ -441,6 +449,61 @@ describe("publishPackages (a fake registry and a fake npm)", () => {
     const out = await publishPackages({ ...options(reg, [SDK()]), fetch: lagging, confirmTimeoutMs: 60_000, confirmIntervalMs: 1 });
     expect(out).toEqual([expect.objectContaining({ action: "published" })]);
     expect(misses).toBeLessThan(0);
+  });
+
+  describe("STUCK_UNDER_NEXT: a version npm has, which this run would publish under latest", () => {
+    // npm has core-auth@2.7.0, published under next during 0.7.0-rc.1; this run (0.7.0) packs the same files with peer ^0.7.0
+    const rc = () => pkg("@tangebricks/core-auth", "2.7.0", {}, { peerDependencies: { "@tangebricks/sdk": "^0.7.0-rc.1" } });
+    const final = () => pkg("@tangebricks/core-auth", "2.7.0", {}, { peerDependencies: { "@tangebricks/sdk": "^0.7.0" } });
+    const sdk = () => pkg("@tangebricks/sdk", "0.7.0");
+    const withLatest = (latest: string) => {
+      const reg = fakeRegistry();
+      reg.put(pkg("@tangebricks/core-auth", latest), { attestation: true });
+      reg.put(rc(), { attestation: true, tag: "next" });
+      if (latest === "2.7.0") reg.put(rc(), { attestation: true });
+      return reg;
+    };
+
+    test("refused, naming the brick, when npm's latest is an older version; nothing is published", async () => {
+      const reg = withLatest("2.6.0");
+      expect(reg.tags.get("@tangebricks/core-auth")).toEqual({ latest: "2.6.0", next: "2.7.0" });
+      await expect(publishPackages(options(reg, [sdk(), final()]))).rejects.toThrow(
+        /nothing was published:\n {2}@tangebricks\/core-auth@2\.7\.0 is on npm but not under latest \(latest is 2\.6\.0\): bump its version/,
+      );
+      expect(reg.publishes).toEqual([]);
+    });
+
+    test("skipped when npm's latest is this version", async () => {
+      const reg = withLatest("2.7.0");
+      const out = await publishPackages(options(reg, [sdk(), final()]));
+      expect(out.map((o) => [o.name, o.action])).toEqual([
+        ["@tangebricks/sdk", "published"],
+        ["@tangebricks/core-auth", "skipped"],
+      ]);
+    });
+
+    test("skipped when npm's latest is a newer version", async () => {
+      const reg = withLatest("2.8.0");
+      const out = await publishPackages(options(reg, [sdk(), final()]));
+      expect(out.find((o) => o.name === "@tangebricks/core-auth")!.action).toBe("skipped");
+    });
+
+    test("a re-run of the pre-release (still under next) is skipped", async () => {
+      const reg = withLatest("2.6.0");
+      const out = await publishPackages(options(reg, [pkg("@tangebricks/sdk", "0.7.0-rc.1"), rc()]));
+      expect(out.map((o) => [o.name, o.action, o.distTag])).toEqual([
+        ["@tangebricks/sdk", "published", "next"],
+        ["@tangebricks/core-auth", "skipped", "next"],
+      ]);
+    });
+
+    test("stuckUnderNext: only a latest run with latest missing or older", () => {
+      expect(stuckUnderNext("2.7.0", "latest", undefined)).toBe("on npm but not under latest (latest is not set)");
+      expect(stuckUnderNext("2.7.0", "latest", "2.6.0")).toBe("on npm but not under latest (latest is 2.6.0)");
+      expect(stuckUnderNext("2.7.0", "latest", "2.7.0")).toBeUndefined();
+      expect(stuckUnderNext("2.7.0", "latest", "3.0.0")).toBeUndefined();
+      expect(stuckUnderNext("2.7.0", "next", "2.6.0")).toBeUndefined();
+    });
   });
 
   test("the fake tarballs read back with the tracer's reader (the one the check uses)", () => {

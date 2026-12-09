@@ -16,7 +16,8 @@
 //   one exception (owner decision, story 4.5): when the only difference is in package.json, and it is only @tangebricks
 //   ranges in `dependencies` or `peerDependencies`, each published range accepting the local version of that package in
 //   this run (semver), it is unchanged and skipped too. Any other same-version difference fails the whole run, naming
-//   the package: bump its version. Nothing is published then.
+//   the package: bump its version. Nothing is published then. So does a same-version package this run would publish
+//   under `latest` while npm's `latest` for it is missing or older ("stuck under next"): dist-tags are never moved.
 // - After each publish, the packument must list the version (with a provenance attestation when provenance is on) and
 //   its tarball must hold exactly the local files; the check retries while the registry lags (packument or tarball).
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -257,13 +258,34 @@ function packumentUrl(registry: string, name: string): string {
   return `${registry.endsWith("/") ? registry : `${registry}/`}${name.replace("/", "%2f")}`;
 }
 
-/** The version's packument entry, or undefined when the registry has neither the package nor the version. */
-async function publishedVersion(fetcher: RegistryFetch, registry: string, name: string, version: string): Promise<PublishedVersion | undefined> {
+/**
+ * The version's packument entry and the package's `latest` dist-tag, or undefined when the registry has neither the
+ * package nor the version.
+ */
+async function publishedVersion(
+  fetcher: RegistryFetch,
+  registry: string,
+  name: string,
+  version: string,
+): Promise<{ entry: PublishedVersion; latest: string | undefined } | undefined> {
   const res = await fetcher(packumentUrl(registry, name));
   if (res.status === 404) return undefined;
   if (!res.ok) throw new Error(`the registry answered ${res.status} for ${name}`);
-  const packument = (await res.json()) as { versions?: Record<string, PublishedVersion> };
-  return packument.versions?.[version];
+  const packument = (await res.json()) as { versions?: Record<string, PublishedVersion>; "dist-tags"?: Record<string, string> };
+  const entry = packument.versions?.[version];
+  return entry ? { entry, latest: packument["dist-tags"]?.latest } : undefined;
+}
+
+/**
+ * Story 4.5, "stuck under next" (owner, 2026-12-09): why a same-version package npm already has cannot be skipped
+ * although its content is unchanged. This run would publish it under `latest`, but npm's `latest` for it is missing or
+ * an older version (it went out under `next` during a pre-release), and the workflow never moves dist-tags. Undefined
+ * when `latest` is this version or newer, or when this run would publish it under `next` anyway.
+ */
+export function stuckUnderNext(version: string, distTag: "next" | "latest", latest: string | undefined): string | undefined {
+  if (distTag !== "latest") return undefined;
+  if (latest !== undefined && semver.valid(latest) && semver.gte(latest, version)) return undefined;
+  return `on npm but not under latest (latest is ${latest ?? "not set"})`;
 }
 
 /** The files of the version's published tarball. Refuses a tarball that is not on the registry's own host. */
@@ -277,18 +299,19 @@ async function publishedFiles(fetcher: RegistryFetch, registry: string, name: st
   return readTarball(Buffer.from(await res.arrayBuffer()));
 }
 
-type PackageState = { state: "absent" } | { state: "identical"; rangesOnly?: boolean } | { state: "different"; paths: string[] };
+type PackageState = { state: "absent" } | { state: "identical"; rangesOnly?: boolean } | { state: "different"; paths: string[]; reason?: string };
 
 /**
  * Where one local package stands on the registry: not there, there with the same files (or the same but for
  * @tangebricks ranges that accept this run's versions), or there with other files.
  */
 async function packageState(fetcher: RegistryFetch, registry: string, pkg: LocalPackage, localVersions: ReadonlyMap<string, string>): Promise<PackageState> {
-  const entry = await publishedVersion(fetcher, registry, pkg.name, pkg.version);
-  if (!entry) return { state: "absent" };
-  const published = await publishedFiles(fetcher, registry, pkg.name, entry);
+  const found = await publishedVersion(fetcher, registry, pkg.name, pkg.version);
+  if (!found) return { state: "absent" };
+  const published = await publishedFiles(fetcher, registry, pkg.name, found.entry);
   const paths = fileDifferences(pkg.files, published);
-  if (paths.length === 0) return { state: "identical" };
+  const stuck = stuckUnderNext(pkg.version, distTagFor(pkg.version, peersOf(pkg)), found.latest);
+  if (paths.length === 0) return stuck ? { state: "different", paths: [], reason: stuck } : { state: "identical" };
   if (paths.length === 1 && paths[0] === "package.json") {
     let problems: string[];
     try {
@@ -300,14 +323,15 @@ async function packageState(fetcher: RegistryFetch, registry: string, pkg: Local
     } catch {
       problems = ["package.json is not valid JSON"];
     }
-    if (problems.length === 0) return { state: "identical", rangesOnly: true };
+    if (problems.length === 0) return stuck ? { state: "different", paths: [], reason: stuck } : { state: "identical", rangesOnly: true };
     return { state: "different", paths: [`package.json (${problems.join("; ")})`] };
   }
   return { state: "different", paths };
 }
 
 /** The refusal for a same-version package whose content changed (the wording of release.ts diffReleaseSnapshots' "same version, other source"). */
-function bumpMessage(pkg: { name: string; version: string }, paths: readonly string[]): string {
+function bumpMessage(pkg: { name: string; version: string }, paths: readonly string[], reason?: string): string {
+  if (reason) return `${pkg.name}@${pkg.version} is ${reason}: bump its version`;
   const shown = paths.slice(0, 8).join(", ");
   return `${pkg.name}@${pkg.version} is already on the registry with other content (same version, other source: ${shown}${paths.length > 8 ? `, and ${paths.length - 8} more` : ""}): bump its version`;
 }
@@ -353,11 +377,12 @@ async function confirmPublished(options: PublishOptions, pkg: LocalPackage): Pro
       if (Date.now() - started >= timeout) break;
       await options.sleep(interval);
     }
-    const entry = await publishedVersion(options.fetch, options.registry, pkg.name, pkg.version).catch((e: Error) => {
+    const found = await publishedVersion(options.fetch, options.registry, pkg.name, pkg.version).catch((e: Error) => {
       last = e.message;
       return undefined;
     });
-    if (!entry) continue;
+    if (!found) continue;
+    const entry = found.entry;
     if (options.provenance && !entry.dist?.attestations?.provenance) {
       last = "the registry lists it with no provenance attestation";
       continue;
@@ -387,7 +412,7 @@ export async function publishPackages(options: PublishOptions): Promise<PublishO
   for (const pkg of options.packages) states.push(await packageState(options.fetch, options.registry, pkg, localVersions));
   const conflicts = options.packages.flatMap((pkg, i) => {
     const s = states[i]!;
-    return s.state === "different" ? [bumpMessage(pkg, s.paths)] : [];
+    return s.state === "different" ? [bumpMessage(pkg, s.paths, s.reason)] : [];
   });
   if (conflicts.length > 0) throw new PublishRefusal(`nothing was published:\n  ${conflicts.join("\n  ")}`);
 

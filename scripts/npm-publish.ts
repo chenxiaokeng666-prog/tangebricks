@@ -15,8 +15,8 @@
  *    re-run resumes.
  *
  * The registry: without `--registry`, a throwaway local Verdaccio (a rehearsal; nothing leaves this machine). With
- * `--registry https://registry.npmjs.org/` (spelled exactly so), only under GITHUB_ACTIONS=true. Any other registry is
- * refused, except an existing local one (http://127.0.0.1:<port>/).
+ * `--registry https://registry.npmjs.org/` (spelled exactly so), only under GITHUB_ACTIONS=true. Any other `--registry`,
+ * an existing local one included (no credential would be written for it), is refused.
  *
  * Authentication on the real registry: trusted publishing (OIDC, the workflow's `id-token: write`) with npm >= 11.5.1;
  * for the first publish, before trusted publishing can be set up, the bootstrap token in NODE_AUTH_TOKEN. The token is
@@ -94,6 +94,8 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env)
     release = parseReleaseVersion(tag);
     if (release !== tag) throw new PublishRefusal(`the tag is spelled ${release}, not ${tag}`);
     target = flag(argv, "--registry");
+    if (target !== undefined && target !== NPM_REGISTRY)
+      throw new PublishRefusal(`--registry takes only ${NPM_REGISTRY} (from the release workflow); without it, a throwaway local Verdaccio is started`);
     if (target !== undefined) kind = assertPublishRegistry(target, env);
     // The tag and the release-version packages must agree before anything is packed.
     const problems = releaseVersionProblems(releaseVersionPackages(repoRoot), bareVersion(release));

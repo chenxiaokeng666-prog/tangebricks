@@ -42,6 +42,18 @@ accepts the version of that package in this run (`^0.6.0-rc.1` accepts `0.6.0`).
 sdk `0.7.0` against `^0.6.0-rc.1`), or any other difference, in any file, fails the run before anything is published:
 bump the brick's version.
 
+### A version stuck under `next`
+
+A version that went out under `next` (a brick whose peer named a pre-release) is not promoted to `latest` later: the
+workflow never moves dist-tags. So when a run would publish a version npm already has under `latest`, but npm's
+`latest` for that package is missing or an older version, the run refuses it as "on npm but not under latest" before
+anything is published.
+
+- **The fix:** bump the brick's patch version and release again. The new version publishes under `latest`.
+- **In an emergency:** the owner, logged in to npm with 2FA, runs `npm dist-tag add <package>@<version> latest`.
+- **A possible later change, not used now:** npm's opt-in "Allow npm dist-tag" trusted-publishing permission
+  (set per package on the website, npm 11.21.0 or later) would let the workflow move the tag itself.
+
 ## The release workflow
 
 `.github/workflows/release.yml` runs on a `v*` tag push and nothing else. Its job runs in the `npm-publish`
