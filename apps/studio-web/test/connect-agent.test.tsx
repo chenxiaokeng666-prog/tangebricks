@@ -234,6 +234,9 @@ describe("Connect an agent (story 11.14)", () => {
     expect(JSON.stringify({ ...window.localStorage })).not.toContain(TOKEN);
     expect(JSON.stringify({ ...window.sessionStorage })).not.toContain(TOKEN);
     expect(JSON.stringify(useStudioStore.getState().view)).not.toContain(TOKEN);
+    // Copied, so Done closes straight away.
+    fireEvent.click(screen.getByTestId("connect-agent-copy-token"));
+    await waitFor(() => expect(clipboard).toEqual([TOKEN]));
     fireEvent.click(screen.getByTestId("connect-agent-done"));
     await waitFor(() => expect(screen.queryByTestId("connect-agent-sheet")).toBeNull());
     expect(useStudioStore.getState().view.agentsConnect).toBe(false);
@@ -242,6 +245,56 @@ describe("Connect an agent (story 11.14)", () => {
     fireEvent.click(screen.getByTestId("agents-connect"));
     expect(sheet().getAttribute("data-step")).toBe("choose");
     expect(document.body.textContent).not.toContain(TOKEN);
+  });
+
+  it("asks inline before closing when the token was never copied and the agent hasn't connected", async () => {
+    const { closeUncopied } = CONNECT_AGENT_COPY;
+    signIn("owner", true);
+    const client = renderPage();
+    await issue();
+    // Done: the sheet's inline confirm, not a close; Keep it open goes back.
+    fireEvent.click(screen.getByTestId("connect-agent-done"));
+    const step = await screen.findByRole("group", { name: closeUncopied.title });
+    expect(step.textContent).toContain(closeUncopied.consequence);
+    expect(screen.getByTestId("connect-agent-sheet")).toBeDefined();
+    fireEvent.click(within(step).getByRole("button", { name: closeUncopied.cancel }));
+    await waitFor(() => expect(screen.queryByRole("group", { name: closeUncopied.title })).toBeNull());
+    expect(useStudioStore.getState().view.agentsConnect).toBe(true);
+    // Esc asks too; Close anyway closes.
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    const again = await screen.findByRole("group", { name: closeUncopied.title });
+    fireEvent.click(within(again).getByRole("button", { name: closeUncopied.confirm }));
+    await waitFor(() => expect(screen.queryByTestId("connect-agent-sheet")).toBeNull());
+    expect(useStudioStore.getState().view.agentsConnect).toBe(false);
+
+    // Once the agent has connected, Done closes without asking (nothing was copied).
+    fireEvent.click(screen.getByTestId("agents-connect"));
+    await issue();
+    act(() => applyAgentConnectedFrame(client, "acme", frame("mcp_new")));
+    await waitFor(() => expect(screen.getByTestId("connect-agent-check").getAttribute("data-connected")).toBe("true"));
+    fireEvent.click(screen.getByTestId("connect-agent-done"));
+    await waitFor(() => expect(screen.queryByTestId("connect-agent-sheet")).toBeNull());
+    expect(screen.queryByRole("group", { name: closeUncopied.title })).toBeNull();
+  });
+
+  it("asks the browser at most once in this browser, after a reload too", async () => {
+    signIn("owner", true);
+    const client = renderPage();
+    await issue();
+    act(() => applyAgentConnectedFrame(client, "acme", frame("mcp_new")));
+    fireEvent.click(await screen.findByTestId("connection-notification-allow"));
+    await waitFor(() => expect(requestPermission).toHaveBeenCalledTimes(1));
+    cleanup();
+    // A reload: the page's memory is gone, the browser's storage isn't; the prompt was dismissed (still "default").
+    forgetConnectionAsk();
+    (window.Notification as unknown as { permission: string }).permission = "default";
+    signIn("owner", true);
+    const reloaded = renderPage();
+    await issue();
+    act(() => applyAgentConnectedFrame(reloaded, "acme", frame("mcp_new")));
+    await waitFor(() => expect(screen.getByTestId("connect-agent-check").getAttribute("data-connected")).toBe("true"));
+    expect(screen.queryByTestId("connection-notification-ask")).toBeNull();
+    expect(requestPermission).toHaveBeenCalledTimes(1);
   });
 
   it("needs a name and a scope, and says a refusal in plain words", async () => {

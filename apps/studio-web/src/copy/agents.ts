@@ -108,6 +108,13 @@ export const CONNECT_AGENT_COPY = {
   copyOther: "Copy the MCP configuration",
   copied: (what: string) => `Copied ${what}.`,
   copyFailed: "Couldn't copy. Select the text and copy it yourself.",
+  // Closing with the token never copied (the agent not connected yet): the token stays valid on the server.
+  closeUncopied: {
+    title: "Close without copying the token?",
+    consequence: "You haven't copied the token. If you close, you'll need to revoke it and create a new one.",
+    confirm: "Close anyway",
+    cancel: "Keep it open",
+  },
   copiedWhat: { token: "the token", claudeCode: "the Claude Code command", other: "the MCP configuration" },
   checkTitle: "Connection",
   waiting: (agent: string) => `Waiting for ${agent} to connect…`,

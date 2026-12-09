@@ -497,7 +497,8 @@ describe("Story 11.13: guarded token writes", () => {
     const forOwner = await call(`/api/orgs/${w.orgA}/mcp-tokens`, { token: admin.token, body: { projectId: w.p1, userId: w.ownerA.userId, scopes: ["read"] } });
     expect(forOwner.status).toBe(403);
     const otherOrg = await call(`/api/orgs/${w.orgA}/mcp-tokens`, { token: admin.token, body: { projectId: w.pB, scopes: ["read"] } });
-    expect([403, 404]).toContain(otherOrg.status);
+    expect(otherOrg.status).toBe(403);
+    expect(otherOrg.body.error.code).toBe("FORBIDDEN_PROJECT");
   });
 
   it("misses a scope change when the scopes changed after they were read", async () => {

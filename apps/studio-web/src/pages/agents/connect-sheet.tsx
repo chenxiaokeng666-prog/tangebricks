@@ -22,7 +22,8 @@ import { claudeCodeCommand, mcpClientConfig, studioMcpUrl } from "./connect-comm
 // it in its own state only (no query cache, no storage, never logged), with the Claude Code command and an MCP client
 // configuration that carry it, each with Copy. Then it waits for the agent: story 11.24's agent-connected frame for this
 // token (or the Agents list showing it used) turns the check to connected with the agent's name; nothing polls. At that
-// first connection the notification centre's ask shows. Closing the sheet drops the token.
+// first connection the notification centre's ask shows. Closing the sheet drops the token; closing before it was copied
+// (and before the agent connected) asks first, inline.
 
 const DEFAULT_SCOPES: AgentScope[] = ["read", "edit"];
 const SCOPE_ORDER: AgentScope[] = ["read", "edit", "deploy", "connect"];
@@ -53,6 +54,9 @@ export function ConnectAgentSheet({ orgId, projectId, grantable, agents, allowed
   // The token, once. Held here only; it goes when the sheet closes (this component unmounts).
   const [issued, setIssued] = useState<IssuedAgentToken | null>(null);
   const [copied, setCopied] = useState<{ what: CopyWhat; ok: boolean } | null>(null);
+  // Any copy that worked (each one carries the token), and whether closing is waiting on the inline confirm.
+  const [everCopied, setEverCopied] = useState(false);
+  const [closeAsked, setCloseAsked] = useState(false);
   // StrictMode runs effects twice: the ref is set on each mount, not only at creation.
   const mounted = useRef(true);
   useEffect(() => {
@@ -94,24 +98,44 @@ export function ConnectAgentSheet({ orgId, projectId, grantable, agents, allowed
     } catch {
       ok = false;
     }
-    if (mounted.current) setCopied({ what, ok });
+    if (!mounted.current) return;
+    setCopied({ what, ok });
+    if (ok) setEverCopied(true);
   };
 
   const agentName = issued?.clientName ?? trimmed;
   const step = !issued ? "choose" : connection ? "connected" : "waiting";
 
+  // Security review (PR #212): a token issued but never copied, for an agent not connected yet, stays valid on the
+  // server; closing (Done, Esc, the scrim, the close button) asks first in the sheet's inline confirm step.
+  const requestClose = () => {
+    if (issued && !connection && !everCopied) setCloseAsked(true);
+    else onClose();
+  };
   return (
     <Sheet
       open
       width="wide"
       onOpenChange={(next) => {
-        if (!next) onClose();
+        if (!next) requestClose();
       }}
+      confirm={
+        closeAsked && issued && !connection && !everCopied
+          ? {
+              title: copy.closeUncopied.title,
+              consequence: copy.closeUncopied.consequence,
+              confirmLabel: copy.closeUncopied.confirm,
+              cancelLabel: copy.closeUncopied.cancel,
+              onConfirm: onClose,
+              onCancel: () => setCloseAsked(false),
+            }
+          : null
+      }
       title={copy.title}
       description={copy.description}
       footer={
         issued ? (
-          <Button variant="primary" data-testid="connect-agent-done" onClick={onClose}>
+          <Button variant="primary" data-testid="connect-agent-done" onClick={requestClose}>
             {copy.done}
           </Button>
         ) : (

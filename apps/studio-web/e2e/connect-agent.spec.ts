@@ -2,12 +2,14 @@
 // page's Connect an agent sheet. The owner creates a token there, copies the Claude Code command, and the agent makes
 // one MCP call with the token from that command; the sheet's check turns to connected with the agent's name (story
 // 11.24's agent-connected frame; nothing polls), and the notification ask shows, whose button asks the browser once
-// (Notification.requestPermission is stubbed and counted: never on load, never while waiting, once after). Axe passes
-// with the sheet open, before and after the connection. The token is not on the page once the sheet is closed.
+// (Notification.requestPermission is stubbed and counted: never on load, never while waiting, once after). Axe
+// (wcag22aa included) and the tells check pass with the sheet open, before and after the connection. The token is not
+// on the page once the sheet is closed.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { currentProject, newProject } from "./shell-helpers.ts";
+import { countTells, measureTells } from "./tells.ts";
 
 async function signIn(page: Page) {
   await page.goto("/");
@@ -19,12 +21,15 @@ async function signIn(page: Page) {
 
 async function axeSheet(page: Page) {
   await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
-  const axe = await new AxeBuilder({ page }).include('[role="dialog"]').withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const axe = await new AxeBuilder({ page }).include('[role="dialog"]').withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   const serious = axe.violations.filter((v) => v.impact === "critical" || v.impact === "serious");
   expect(
     serious.map((v) => v.id),
     JSON.stringify(serious.map((v) => v.nodes.map((n) => [n.target, n.failureSummary]))),
   ).toEqual([]);
+  // The tells check, on the sheet, as the old Overview dialog's test ran it.
+  const tells = await measureTells(page, '[data-slot="sheet"]');
+  expect(countTells(tells), tells.map((f) => `${f.tell} ${f.signature} "${f.sample}"`).join("\n")).toEqual({});
 }
 
 const permissionAsks = (page: Page) => page.evaluate(() => (window as unknown as { __permissionAsks: number }).__permissionAsks);
