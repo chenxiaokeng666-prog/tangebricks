@@ -8,8 +8,10 @@
 //
 // `id` is the token id, `name` the agent's client name as one plain line, and `invalidate` the Agents list's query key
 // (studio-web's `['o', orgId, 'agents', projectId]`). Nothing else: no scopes, user, token or hash. Org-wide tokens are
-// refused before their use is recorded, so they send nothing. Delivery is best effort: a failure is logged and never
-// fails the call that emitted it.
+// refused before their use is recorded, so they send nothing. The frame goes when the token resolves, before the route
+// checks it (as last_used_at is written), so a first call the route then refuses still counts as connecting. Delivery is
+// best effort and bounded: it waits at most DELIVERY_WAIT_MS on the auth path, and a failure is logged and never fails
+// the call that emitted it.
 
 export interface AgentConnectedInput {
   orgId: string;
@@ -31,6 +33,9 @@ export interface AgentConnectedFrame {
 export interface AgentEventTarget {
   BLUEPRINT_DO?: DurableObjectNamespace;
 }
+
+/** The longest the first call of a token waits on the DO; after that the frame is left to arrive (or not) on its own. */
+const DELIVERY_WAIT_MS = 1_000;
 
 /** A name is one plain line; anything longer is cut, so a frame never grows with what a client sent. */
 const NAME_MAX = 120;
@@ -83,7 +88,22 @@ export async function emitAgentConnected(target: AgentEventTarget | null | undef
       console.error("agent-connected frame not sent: invalid input");
       return;
     }
-    const stub = target.BLUEPRINT_DO.get(target.BLUEPRINT_DO.idFromName(project));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waited = new Promise<"slow">((resolve) => {
+      timer = setTimeout(() => resolve("slow"), DELIVERY_WAIT_MS);
+    });
+    const outcome = await Promise.race([postFrame(target.BLUEPRINT_DO, project, frame), waited]);
+    clearTimeout(timer);
+    if (outcome === "slow") console.error("agent-connected frame not confirmed within", DELIVERY_WAIT_MS, "ms");
+  } catch (error) {
+    console.error("agent-connected frame not delivered:", error instanceof Error ? error.message : error);
+  }
+}
+
+/** Posts the frame's inputs to the project's DO; resolves either way (a failure is logged). */
+async function postFrame(namespace: DurableObjectNamespace, project: string, frame: AgentConnectedFrame): Promise<"sent"> {
+  try {
+    const stub = namespace.get(namespace.idFromName(project));
     const res = await stub.fetch(`http://blueprint-do/agent-broadcast?project=${encodeURIComponent(project)}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -95,4 +115,5 @@ export async function emitAgentConnected(target: AgentEventTarget | null | undef
   } catch (error) {
     console.error("agent-connected frame not delivered:", error instanceof Error ? error.message : error);
   }
+  return "sent";
 }

@@ -175,6 +175,34 @@ describe("Story 11.24: agent-connected frame on a token's first use", () => {
     s2.close();
   });
 
+  it("delivery never fails the call: with no DO, a DO that throws, or one that never answers, the first call answers and is recorded", async () => {
+    const w = await world();
+    const throwing = {
+      ...rawEnv.BLUEPRINT_DO,
+      idFromName: rawEnv.BLUEPRINT_DO.idFromName.bind(rawEnv.BLUEPRINT_DO),
+      get: () => ({
+        fetch: async () => {
+          throw new Error("DO down");
+        },
+      }),
+    };
+    const hanging = { ...throwing, get: () => ({ fetch: () => new Promise<Response>(() => {}) }) };
+    const envs: Array<[string, StudioApiEnv]> = [
+      ["no DO", { ...TEST_ENV, BLUEPRINT_DO: undefined as unknown as DurableObjectNamespace }],
+      ["throws", { ...TEST_ENV, BLUEPRINT_DO: throwing as unknown as DurableObjectNamespace }],
+      ["hangs", { ...TEST_ENV, BLUEPRINT_DO: hanging as unknown as DurableObjectNamespace }],
+    ];
+    for (const [label, broken] of envs) {
+      const agent = await issue(w, w.p1, `agent-${label.replace(/\s/g, "-")}`);
+      const started = Date.now();
+      const res = await studioApp.fetch(new Request(`https://example.test/api/auth/me`, { headers: { authorization: `Bearer ${agent.token}` } }), broken);
+      expect(res.status, label).toBeLessThan(500);
+      expect(Date.now() - started, label).toBeLessThan(5_000);
+      const row = await studioDb.prepare("SELECT last_used_at FROM studio_mcp_tokens WHERE id = ?").bind(agent.id).first<{ last_used_at: string | null }>();
+      expect(row?.last_used_at, label).not.toBeNull();
+    }
+  });
+
   it("the DO route rebuilds the frame from its allowed fields only and refuses an incomplete one", async () => {
     const w = await world();
     const s1 = await openSocket(w, w.p1);
