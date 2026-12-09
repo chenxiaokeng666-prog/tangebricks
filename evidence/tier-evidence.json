@@ -295,9 +295,9 @@
       "behaviourTest": "bricks/omnichannel-outbound/test/dispatcher.test.ts",
       "executed": true,
       "passed": true,
-      "testsRun": 66,
+      "testsRun": 70,
       "testsSkipped": 0,
-      "assertionCount": 314
+      "assertionCount": 328
     },
     {
       "id": "outbound-webhooks",
@@ -530,8 +530,8 @@
     }
   ],
   "provenance": {
-    "generatedAt": "2026-12-09T09:19:39.152Z",
-    "gitSha": "1728c7d8006261cfa7caa66dcf712ee8c2559dd2",
+    "generatedAt": "2026-12-09T09:57:20.964Z",
+    "gitSha": "53fc0acf82c11efea211e51351b6bc5f1c40c7c1",
     "gitDirty": false,
     "generator": "reporters/evidence-reporter.ts",
     "inputKind": "measured"
