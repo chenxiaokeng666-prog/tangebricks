@@ -1609,7 +1609,9 @@ export async function recheckCloudflareToken(
     body: JSON.stringify(body),
   });
   if (!res.ok) {
-    throw new Error(`Failed to re-verify Cloudflare token (${res.status})`);
+    // Story 11.3 (AD-10): a refusal keeps its code, so the deploy plan sheet words it.
+    const body = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+    throw new StudioApiError(res.status, body?.error?.code ?? "REQUEST_FAILED", `Failed to re-verify Cloudflare token (${res.status})`);
   }
   return (await res.json()) as {
     ok: boolean;

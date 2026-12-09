@@ -773,7 +773,7 @@ describe("review fix 8: the shell's open-deploy listener", () => {
     lastVerifiedAt: "2026-12-01T00:00:00Z",
   };
 
-  it("opens the deploy plan on the named environment for its own project, ignores another project's, and refreshes on close", async () => {
+  it("opens the deploy plan sheet on the named environment for its own project, ignores another project's, and refreshes on close", async () => {
     signInAs("owner");
     useStudioStore.setState({
       projects: [{ project: "acme", orgId: "org_1", revision: 3, semanticHash: "h", updatedAt: "2026-12-04T00:00:00.000Z" }],
@@ -783,18 +783,23 @@ describe("review fix 8: the shell's open-deploy listener", () => {
       if (url.includes("/environments")) return json({ project: "acme", orgId: "org_1", activeToken: token, environments: [], sandbox: null });
       return json({ error: { code: "NOT_FOUND", message: "x" } }, 404);
     });
-    render(<StudioShell />);
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <StudioShell />
+      </QueryClientProvider>,
+    );
     act(() => openDeploy({ project: "another-project", envName: "production" }));
     await new Promise((r) => setTimeout(r, 50));
-    expect(screen.queryByTestId("deploy-plan-modal")).toBeNull();
+    expect(screen.queryByTestId("deploy-plan-sheet")).toBeNull();
 
+    // Story 11.3: the deploy plan sheet, on the named environment.
     act(() => openDeploy({ project: "acme", envName: "production" }));
-    const modal = await screen.findByTestId("deploy-plan-modal");
-    expect(within(modal).getByTestId("deploy-plan-env-tab-production").getAttribute("aria-selected")).toBe("true");
+    const sheet = await screen.findByTestId("deploy-plan-sheet");
+    expect(sheet.getAttribute("data-env")).toBe("production");
 
     const updated = vi.fn();
     window.addEventListener(ENVIRONMENTS_UPDATED_EVENT, updated);
-    fireEvent.click(within(modal).getByTestId("close-deploy-plan-modal"));
+    fireEvent.click(screen.getByTestId("deploy-plan-cancel"));
     expect(updated).toHaveBeenCalled();
     window.removeEventListener(ENVIRONMENTS_UPDATED_EVENT, updated);
   });

@@ -1,9 +1,12 @@
-import { ArrowCounterClockwiseIcon, FlaskIcon, GlobeIcon, RocketLaunchIcon, TestTubeIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, ArrowCounterClockwiseIcon, FlaskIcon, GlobeIcon, RocketLaunchIcon, TestTubeIcon, WrenchIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { PlanCounts } from "../../ui/bound-plan.tsx";
+import { CheckList } from "../../ui/check-list.tsx";
 import { EnvironmentCard } from "../../ui/environment-card.tsx";
 
-// Story 11.1: the environment card (component-specs 9; EXPERIENCE.md Deploys) in every state. Every cell carries
+// Story 11.1: the environment card (component-specs 9; EXPERIENCE.md Deploys) in every state. Story 11.3: the deploy plan
+// sheet's check list and plan counts. Every cell carries
 // `data-testid="gallery-deploys-<component>-<state>"` and `data-deploys-gallery-cell`, which e2e/gallery.spec.ts checks
 // against its list.
 
@@ -112,6 +115,50 @@ export function DeploysGallery() {
             onOpen={noop}
             actions={[{ label: "Deploy to Production", icon: RocketLaunchIcon, onClick: noop, disabledReason: "A deploy is running." }]}
           />
+        </State>
+      </div>
+      <p className="mt-8 type-body text-text-secondary">
+        The deploy plan sheet's checks and counts. Each check is an icon, a sentence and a word; a fix is an action or a field.
+      </p>
+      <div className="mt-4 grid min-w-0 grid-cols-2 gap-4">
+        <State component="check-list" state="mixed" label="Passed, blocked, never checked, with fixes">
+          <CheckList
+            label="Before you deploy"
+            items={[
+              {
+                id: "token",
+                status: "ok",
+                word: "Working",
+                sentence: "The Cloudflare token for Acme (ending 4411) works.",
+                meta: "Last checked 5 min ago",
+                action: { label: "Re-check", icon: ArrowClockwiseIcon, onClick: noop },
+              },
+              { id: "ready", status: "ok", word: "Ready", sentence: "Everything in the project is wired correctly." },
+              {
+                id: "secret",
+                status: "danger",
+                word: "Missing",
+                sentence: "The billing brick needs the secret STRIPE_SECRET_KEY.",
+                action: { label: "Open the brick", icon: WrenchIcon, onClick: noop },
+              },
+              {
+                id: "optional",
+                status: "neutral",
+                word: "Optional",
+                sentence: "The billing brick can use the secret STRIPE_WEBHOOK_SECRET. It runs without it.",
+              },
+              {
+                id: "never",
+                status: "warn",
+                word: "Not checked",
+                sentence: "The Cloudflare token for Acme (ending 4411) hasn't been checked yet.",
+                action: { label: "Re-check", icon: ArrowClockwiseIcon, onClick: noop, disabledReason: "Viewers can't change connections." },
+              },
+            ]}
+          />
+        </State>
+        <State component="plan-counts" state="default" label="Plan counts">
+          <PlanCounts label="What this deploy changes" creates={2} changes={3} removes={0} />
         </State>
       </div>
     </section>
