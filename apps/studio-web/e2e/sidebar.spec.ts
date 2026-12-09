@@ -1,5 +1,5 @@
 // Story 7.13: the grouped sidebar (EXPERIENCE.md Shell, component-specs 6). Every one of its twelve items lands on its
-// route, stand-ins on the nearest existing view; only the item whose own page is shown is current. The Inbox count is
+// route (no stand-ins are left); only the item whose own page is shown is current. The Inbox count is
 // pending suggested changes plus approval requests ("99+" above 99), and Inbox opens its own page (story 8.1). Below
 // 1280px the sidebar is icons only, with tooltips on hover and focus and the count as a dot. A real item goes back to
 // where its page was left; the current item goes to its page's root. With the legacy 1280px minimum gone, no page or
@@ -30,7 +30,8 @@ const ITEMS = [
   "connected-apps",
   "settings",
 ] as const;
-const STAND_INS = ["agents"];
+// Every sidebar page is built now (11.13 Agents, 11.16 Settings); none is a stand-in.
+const STAND_INS: string[] = [];
 
 // Every sidebar state the gallery shows (src/pages/gallery/shell.tsx).
 const GALLERY_STATES = ["expanded", "collapsed", "count-0", "count-120", "collapsed-120", "connections", "connected-apps"];
@@ -186,7 +187,7 @@ test.describe("Story 7.13: the grouped sidebar", () => {
       deploys: { path: new RegExp(`^/p/${PROJECT}/deploys$`), current: "sidebar-item-deploys" },
       monitor: { path: new RegExp(`^/p/${PROJECT}/monitor$`), current: "sidebar-item-monitor" },
       connections: { path: new RegExp(`^/p/${PROJECT}/connections$`), current: "sidebar-item-connections" },
-      agents: { path: new RegExp(`^/p/${PROJECT}/overview$`), current: "sidebar-item-overview" },
+      agents: { path: new RegExp(`^/p/${PROJECT}/agents$`), current: "sidebar-item-agents" },
       "connected-apps": { path: new RegExp(`^/o/${org}/connected$`), current: "sidebar-item-connected-apps" },
       settings: { path: new RegExp(`^/p/${PROJECT}/settings$`), current: "sidebar-item-settings" },
     };
@@ -348,11 +349,11 @@ test.describe("Story 7.13: the grouped sidebar", () => {
     // the current item goes to its page's root
     await page.getByTestId("sidebar-item-workflows").click();
     await expect.poll(() => `${path(page)}${new URL(page.url()).search}`).toBe(`/p/${PROJECT}/workflows`);
-    // a stand-in keeps its fixed target: Agents is Overview
+    // a page not visited yet opens at its root: Agents (story 11.13) is its own page
     await page.getByTestId("sidebar-item-bricks").click();
     await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/bricks`);
     await page.getByTestId("sidebar-item-agents").click();
-    await expect.poll(() => `${path(page)}${new URL(page.url()).search}`).toBe(`/p/${PROJECT}/overview`);
+    await expect.poll(() => `${path(page)}${new URL(page.url()).search}`).toBe(`/p/${PROJECT}/agents`);
   });
 
   test("at 1024px no page or tab scrolls sideways, with a change under review and an approval request", async ({ page }) => {
@@ -379,7 +380,8 @@ test.describe("Story 7.13: the grouped sidebar", () => {
       `/p/${PROJECT}/workflows`,
       `/p/${PROJECT}/workflows/wf-billing?step=node-pick`,
       `/p/${PROJECT}/workflows/wf-billing?drawer=runs`,
-      `/p/${PROJECT}/workflows/wf-billing?drawer=logs`,
+      // Story 11.8: the logs drawer is Monitor's Logs tab.
+      `/p/${PROJECT}/monitor?tab=logs`,
       `/p/${PROJECT}/connections`,
       `/p/${PROJECT}/history`,
       `/p/${PROJECT}/history/${revision}`,

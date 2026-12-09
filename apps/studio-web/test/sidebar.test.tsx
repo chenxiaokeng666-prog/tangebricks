@@ -23,8 +23,8 @@ describe("sidebar items", () => {
     expect(byGroup("review")).toEqual(["Inbox", "History"]);
     expect(byGroup("ship")).toEqual(["Deploys", "Monitor", "Connections", "Agents", "Connected apps"]);
     expect(byGroup("pinned")).toEqual(["Settings"]);
-    // Story 8.1: Inbox has its own page now; story 11.1: so has Deploys; story 11.6: so has Monitor; 11.16: Settings
-    expect(SIDEBAR_ITEMS.filter((i) => i.page === null).map((i) => i.id)).toEqual(["agents"]);
+    // Story 8.1: Inbox has its own page now; story 11.1: so has Deploys; story 11.6: so has Monitor; 11.13: Agents; 11.16: Settings
+    expect(SIDEBAR_ITEMS.filter((i) => i.page === null).map((i) => i.id)).toEqual([]);
   });
 
   it("links each item to its page, and each stand-in to the nearest existing view", () => {
@@ -43,8 +43,8 @@ describe("sidebar items", () => {
     expect(to("inbox")).toEqual({ to: "/p/$project/inbox", params: project, search: {} });
     expect(to("deploys")).toEqual({ to: "/p/$project/deploys", params: project, search: {} });
     expect(to("monitor")).toEqual({ to: "/p/$project/monitor", params: project, search: {} });
-    // stand-ins
-    expect(to("agents")).toEqual({ to: "/p/$project/overview", params: project, search: {} });
+    // 11.13 Agents and 11.16 Settings (no stand-ins are left)
+    expect(to("agents")).toEqual({ to: "/p/$project/agents", params: project, search: {} });
     expect(to("settings")).toEqual({ to: "/p/$project/settings", params: project, search: {} });
   });
 
@@ -90,8 +90,8 @@ describe("sidebar items", () => {
       params: { project: "acme saas", workflowId: "wf-billing" },
       search: { step: "node-pick", env: "production", proposal: "prop_9" },
     });
-    // a stand-in keeps its fixed target
-    expect(sidebarTarget("agents", CTX, place)).toEqual({ to: "/p/$project/overview", params: { project: "acme saas" }, search: {} });
+    // no place remembered: the page's own target (every item has its own page now, 11.13 Agents and 11.16 Settings)
+    expect(sidebarTarget("settings", CTX)).toEqual({ to: "/p/$project/settings", params: { project: "acme saas" }, search: {} });
     forgetPlaces();
     expect(rememberedPlace("acme saas", "org_acme", "workflows")).toBeUndefined();
   });
@@ -106,6 +106,8 @@ describe("sidebar items", () => {
     expect(current("inbox")).toEqual(["inbox"]);
     expect(current("deploys")).toEqual(["deploys"]);
     expect(current("monitor")).toEqual(["monitor"]);
+    expect(current("agents")).toEqual(["agents"]);
+    expect(current("settings")).toEqual(["settings"]);
     expect(current(null)).toEqual([]);
   });
 
@@ -143,7 +145,7 @@ describe("Sidebar", () => {
     expect(href("monitor")).toBe("/p/acme%20saas/monitor");
     expect(href("deploys")).toBe("/p/acme%20saas/deploys");
     expect(href("settings")).toBe("/p/acme%20saas/settings");
-    expect(href("agents")).toBe("/p/acme%20saas/overview");
+    expect(href("agents")).toBe("/p/acme%20saas/agents");
     expect(href("connected-apps")).toBe("/o/org_acme/connected");
     const current = nav.querySelectorAll('[aria-current="page"]');
     expect(Array.from(current).map((el) => el.getAttribute("data-testid"))).toEqual(["sidebar-item-connections"]);

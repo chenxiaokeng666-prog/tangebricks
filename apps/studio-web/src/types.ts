@@ -281,7 +281,7 @@ export interface StudioProjectSummary {
 }
 
 export type StudioNavTab =
-  "overview" | "bricks" | "data" | "workflows" | "inbox" | "connections" | "history" | "deploys" | "monitor" | "settings" | "connected";
+  "overview" | "bricks" | "data" | "workflows" | "inbox" | "connections" | "history" | "deploys" | "monitor" | "agents" | "settings" | "connected";
 /** Story 7.9: what the environment chip and the offline banner say (sync-status.ts derives it). */
 export type SyncStatus = "Saved" | "Saving" | "Offline";
 
@@ -300,6 +300,8 @@ export interface StudioSecretMetadata {
   kind: StudioSecretKind;
   label: string;
   appOrBrick: string;
+  /** The app a connection belongs to, as the connections API names it (the secrets API calls it `appOrBrick`). */
+  app?: string;
   envScope: string;
   keyHint: string;
   status: StudioSecretStatus;
@@ -310,6 +312,8 @@ export interface StudioSecretMetadata {
   lastCheckedAt?: string | null;
   createdBy?: string;
   updatedAt: string;
+  /** When a provider sign-in last completed (OAuth connections only; set by the OAuth callback alone). */
+  authorizedAt?: string | null;
 }
 
 export interface StudioConnectionRequest {

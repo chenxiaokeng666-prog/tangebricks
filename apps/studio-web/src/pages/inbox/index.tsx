@@ -126,7 +126,9 @@ export function InboxPage({ project, itemId, show, filter, kind = "all" }: Inbox
 
   // The teaching empty state (EXPERIENCE.md: suggested change is taught here). Connecting an agent lives on the Agents
   // page, a stand-in until epic 11, so the action goes where the sidebar's Agents item goes.
-  const agents = sidebarTarget("agents", { project, org: "", env: environment === "preview" ? undefined : environment });
+  // Until story 11.14 wires "Connect an agent" on the Agents page, connecting happens from Overview's connect dialog,
+  // so the empty Inbox still sends people where they can connect.
+  const connectTarget = sidebarTarget("overview", { project, org: "", env: environment === "preview" ? undefined : environment });
   const unfiltered = filter === "risky" ? inboxEntries(all, approvals, show, "all", kind, now) : shown;
   const copy = INBOX_EMPTY[kind][show];
   const empty: EmptyStateProps =
@@ -148,7 +150,7 @@ export function InboxPage({ project, itemId, show, filter, kind = "all" }: Inbox
             action: {
               label: "Connect your coding agent",
               icon: RobotIcon,
-              onClick: () => navigateToTarget(navigate, agents),
+              onClick: () => navigateToTarget(navigate, connectTarget),
             },
           };
 

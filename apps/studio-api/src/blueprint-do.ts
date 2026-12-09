@@ -1076,7 +1076,17 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
         console.error("deploy_tokens.last_check_json column not added:", error instanceof Error ? error.message : error);
       }
     });
-  // Story 11.16: in-app invites to an organization (migration 0013 is a no-op; the table is made here). An invite is
+  // Story 11.10: when a provider sign-in last completed for a connection (set only by the OAuth callback). Added here
+  // only, as last_used_at is (migration 0013 is a no-op for the same reason as 0011).
+  await db
+    .prepare("ALTER TABLE studio_connections_metadata ADD COLUMN authorized_at TEXT")
+    .run()
+    .catch((error: unknown) => {
+      if (!/duplicate column name/i.test(error instanceof Error ? `${error.message} ${String((error as { cause?: unknown }).cause ?? "")}` : String(error))) {
+        console.error("studio_connections_metadata.authorized_at column not added:", error instanceof Error ? error.message : error);
+      }
+    });
+  // Story 11.16: in-app invites to an organization (migration 0014 is a no-op; the table is made here). An invite is
   // pending until the invited person accepts or declines it, an owner or admin cancels it, or it expires. At most one
   // pending invite per org and email.
   await db.batch([

@@ -822,7 +822,7 @@ test.describe("design gallery", () => {
     expect(await measureTells(page, "[data-testid=gallery-deploys]")).toEqual([]);
   });
 
-  // Story 11.6: the health card in every state, and the tab bar under content.
+  // Story 11.6: the health card in every state, and the tab bar under content. Story 11.8: the log list.
   test("shows the health card in every state and the tab bar, and passes axe and the tells check", async ({ page }) => {
     await page.goto("/_gallery");
     await expect(page.getByTestId("gallery-monitor")).toBeVisible();
@@ -830,7 +830,12 @@ test.describe("design gallery", () => {
     expect(cells).toEqual([
       ...["plain", "ok", "warn", "danger", "quiet", "loading"].map((state) => `gallery-monitor-health-card-${state}`),
       "gallery-monitor-tab-bar-default",
+      ...["lines", "loading", "empty", "error"].map((state) => `gallery-monitor-log-list-${state}`),
     ]);
+    // The log list: Details opens a line's fields and stack.
+    const lines = page.getByTestId("gallery-monitor-log-list-lines");
+    await lines.getByTestId("log-expand-button-gallery_err").click();
+    await expect(lines.getByTestId("log-details-gallery_err")).toContainText("[REDACTED]");
     await expect(page.getByTestId("gallery-monitor-health-card-danger")).toContainText("Failing");
     const tabs = page.getByTestId("gallery-monitor-tab-bar-default");
     await tabs.getByRole("tab", { name: "Logs" }).click();
@@ -844,6 +849,29 @@ test.describe("design gallery", () => {
       JSON.stringify(serious.map((v) => v.nodes.map((n) => [n.target, n.failureSummary]))),
     ).toEqual([]);
     expect(await measureTells(page, "[data-testid=gallery-monitor]")).toEqual([]);
+  });
+
+  // Story 11.13: the agent card, active with its scope switches and revoked.
+  test("shows the agent card active and revoked, and passes axe and the tells check", async ({ page }) => {
+    await page.goto("/_gallery");
+    await expect(page.getByTestId("gallery-agents")).toBeVisible();
+    const cells = await page.locator("[data-agents-gallery-cell]").evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
+    expect(cells).toEqual(["gallery-agents-agent-card-active", "gallery-agents-agent-card-revoked"]);
+    const active = page.getByTestId("gallery-agents-agent-card-active");
+    await expect(active.getByRole("switch", { name: "Deploy" })).toBeChecked();
+    await active.getByRole("switch", { name: "Deploy" }).click();
+    await expect(active.getByRole("switch", { name: "Deploy" })).not.toBeChecked();
+    await expect(page.getByTestId("gallery-agents-agent-card-revoked")).toContainText("Revoked");
+    await expect(page.getByTestId("gallery-agents-agent-card-revoked").getByRole("switch")).toHaveCount(0);
+
+    await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
+    const axe = await new AxeBuilder({ page }).include("[data-testid=gallery-agents]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    const serious = axe.violations.filter((v) => v.impact === "critical" || v.impact === "serious");
+    expect(
+      serious.map((v) => v.id),
+      JSON.stringify(serious.map((v) => v.nodes.map((n) => [n.target, n.failureSummary]))),
+    ).toEqual([]);
+    expect(await measureTells(page, "[data-testid=gallery-agents]")).toEqual([]);
   });
 
   // The JetBrains Mono stack is pinned by test/legacy-colour-aliases.node.test.ts.

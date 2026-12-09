@@ -530,11 +530,12 @@ test.describe("Workflows page (story 9.1)", () => {
     await page.goBack();
     await expect(page.getByTestId("run-replay-banner")).toBeVisible({ timeout: 15_000 });
 
-    // Open in Monitor: the Monitor stand-in (the logs drawer), filtered to this run; the replay is left.
+    // Open in Monitor: Monitor's Logs tab (story 11.8), filtered to this run; the replay is left.
     await page.getByTestId("replay-open-in-monitor").click();
     await expect(page.getByTestId("structured-logs-panel")).toBeVisible({ timeout: 15_000 });
-    await expect.poll(() => param("drawer")).toBe("logs");
-    await expect.poll(() => param("logRunId")).toBe(runId);
+    await expect.poll(() => new URL(page.url()).pathname).toBe(`/p/${project}/monitor`);
+    await expect.poll(() => param("tab")).toBe("logs");
+    await expect.poll(() => param("run")).toBe(runId);
     await expect(page.getByTestId("logs-filter-run")).toHaveValue(runId);
     await expect(page.getByTestId("run-replay-banner")).toHaveCount(0);
 

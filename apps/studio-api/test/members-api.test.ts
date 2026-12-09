@@ -285,19 +285,25 @@ describe("Story 11.15: Members API", () => {
 
   it("removing an admin also revokes the tokens they issued for other members, but nobody else's", async () => {
     const w = await world();
-    // The admin holds the secret of a token acting for the owner; removing the admin must not leave it working.
-    const issuedForOwner = await issue(w.admin, w.orgA, w.pA, w.ownerA.userId);
+    // Story 11.13 review: an admin can no longer issue a token that acts for an owner ("only an owner touches an owner").
+    const forOwner = await call(`/api/orgs/${w.orgA}/mcp-tokens`, {
+      token: w.admin.token,
+      body: { projectId: w.pA, scopes: ["read", "edit"], userId: w.ownerA.userId },
+    });
+    expect(forOwner.status).toBe(403);
+    expect(forOwner.body.error.code).toBe("FORBIDDEN_ROLE");
+    // The admin holds the secret of a token acting for a builder; removing the admin must not leave it working.
     const issuedForBuilder = await issue(w.admin, w.orgA, w.pA, w.builder.userId);
     const adminsOwn = await issue(w.admin, w.orgA, w.pA);
     const ownerIssued = await issue(w.ownerA, w.orgA, w.pA, w.builder.userId);
     // The same admin in another org: that org's tokens are not touched.
     await add(w.ownerB, w.orgB, w.admin, "admin");
-    const inOrgB = await issue(w.admin, w.orgB, w.pB, w.ownerB.userId);
+    const inOrgB = await issue(w.admin, w.orgB, w.pB);
 
     const res = await remove(w.ownerA, w.orgA, w.admin.userId);
     expect(res.status, res.text).toBe(200);
-    expect(res.body.revokedTokenIds).toEqual([issuedForOwner.id, issuedForBuilder.id, adminsOwn.id].sort());
-    for (const t of [issuedForOwner, issuedForBuilder, adminsOwn]) {
+    expect(res.body.revokedTokenIds).toEqual([issuedForBuilder.id, adminsOwn.id].sort());
+    for (const t of [issuedForBuilder, adminsOwn]) {
       expect((await call(`/api/projects/${w.pA}`, { token: t.token })).status).toBe(401);
     }
     expect(await revokedAt(ownerIssued.id)).toBeNull();

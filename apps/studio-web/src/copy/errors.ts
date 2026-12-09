@@ -43,6 +43,9 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   OAUTH_STATE_MISMATCH: { sentence: "The GitHub sign-in didn't match this browser.", fix: "Start the sign-in again from this tab." },
   OAUTH_TOKEN_EXCHANGE_FAILED: { sentence: "GitHub didn't confirm the sign-in.", fix: "Start the sign-in again." },
   OAUTH_TOKEN_MISSING: { sentence: "GitHub didn't confirm the sign-in.", fix: "Start the sign-in again." },
+  OAUTH_APP_NOT_CONFIGURED: { sentence: "Studio can't sign in to this app yet.", fix: "Pick another app, or save its key as a secret." },
+  OAUTH_REDIRECT_URI_INVALID: { sentence: "The sign-in must come back to Studio itself.", fix: "Start the sign-in again from the Connections page." },
+  OAUTH_LOCAL_CODE_REFUSED: { sentence: "That sign-in code works only in a test Studio.", fix: "Start the sign-in again and finish it at the app." },
 
   // Organizations, roles and access
   FORBIDDEN_ORG: NO_ACCESS,
@@ -81,6 +84,10 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   INVALID_MCP_TOKEN_SCOPE: { sentence: "One of the scopes isn't valid.", fix: "Choose from read, edit, deploy and connect." },
   MCP_TOKEN_NOT_FOUND: { sentence: "That agent isn't connected to this organization any more.", fix: "Reload the agents list." },
   MCP_TOKEN_REVOKED: { sentence: "That agent's token is revoked, so its scopes can't change.", fix: "Connect the agent again with the scopes it needs." },
+  MCP_TOKEN_CHANGED: {
+    sentence: "Someone else changed this agent's scopes just now.",
+    fix: "The list shows them as they are now. Check them, then try again.",
+  },
 
   // Projects
   PROJECT_NOT_FOUND: { sentence: "That project doesn't exist or was deleted.", fix: "Pick another project from the project switcher." },

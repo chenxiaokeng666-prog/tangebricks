@@ -136,21 +136,27 @@ test.describe("real URLs", () => {
     await expect(page.getByRole("tab", { name: "Records" })).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
     await expect.poll(() => new URL(page.url()).search).toBe("");
 
-    // Run history and logs drawer, and a log facet.
+    // Story 11.8: an old logs drawer link opens Monitor's Logs tab (a replace), with no drawer on Workflows; a log facet.
     await page.goto(`/p/${PROJECT}/workflows?drawer=logs`);
     await expect(page.getByTestId("structured-logs-panel")).toBeVisible({ timeout: 15_000 });
+    await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/monitor`);
+    expect(param(page, "tab")).toBe("logs");
+    expect(param(page, "drawer")).toBeNull();
+    await expect(page.getByTestId("logs-drawer")).toHaveCount(0);
     await page.getByTestId("logs-level-pill-error").click();
-    await expect.poll(() => param(page, "logLevel")).toBe("error");
+    await expect.poll(() => param(page, "level")).toBe("error");
     await page.reload();
     await expect(page.getByTestId("structured-logs-panel")).toBeVisible({ timeout: 15_000 });
-    expect(await storeState(page, "view.logFilters.level")).toBe("error");
+    expect(await storeState(page, "view.monitorLogs.level")).toBe("error");
     // Story 9.8: Runs in the header opens the runs drawer (`drawer=runs`); its filters live only with it.
+    await page.goto(`/p/${PROJECT}/workflows`);
     await page.getByTestId("workflow-runs-button").click();
     await expect.poll(() => param(page, "drawer")).toBe("runs");
     await expect(page.getByTestId("runs-drawer")).toBeVisible();
-    await page.goto(`/p/${PROJECT}/workflows?drawer=logs&runStatus=failed`);
+    await page.goto(`/p/${PROJECT}/workflows?drawer=logs&runStatus=failed&logRunId=run_x`);
     await expect(page.getByTestId("structured-logs-panel")).toBeVisible({ timeout: 15_000 });
     await expect.poll(() => param(page, "runStatus")).toBeNull();
+    await expect.poll(() => param(page, "run")).toBe("run_x");
     await page.goto(`/p/${PROJECT}/workflows?drawer=sideways`);
     await expect(page.getByTestId("runs-drawer")).toHaveCount(0, { timeout: 15_000 });
     await expect(page.getByTestId("logs-drawer")).toHaveCount(0);
@@ -238,9 +244,11 @@ test.describe("real URLs", () => {
     await expect.poll(() => path(page)).toMatch(new RegExp(`^/p/${PROJECT}/data`));
     expect(param(page, "nav")).toBeNull();
 
+    // Story 11.8: the logs drawer is Monitor's Logs tab.
     await page.goto(`/?project=${PROJECT}&drawer=logs`);
-    await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/workflows`);
-    expect(param(page, "drawer")).toBe("logs");
+    await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/monitor`);
+    expect(param(page, "tab")).toBe("logs");
+    expect(param(page, "drawer")).toBeNull();
     await expect(page.getByTestId("structured-logs-panel")).toBeVisible({ timeout: 15_000 });
 
     await page.goto(`/?nav=settings&project=${PROJECT}`);

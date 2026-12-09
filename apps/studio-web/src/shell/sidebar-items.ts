@@ -61,7 +61,7 @@ export const SIDEBAR_ITEMS: readonly SidebarItem[] = [
   { id: "deploys", label: "Deploys", icon: RocketLaunchIcon, group: "ship", page: "deploys" },
   { id: "monitor", label: "Monitor", icon: PulseIcon, group: "ship", page: "monitor" },
   { id: "connections", label: "Connections", icon: PlugsIcon, group: "ship", page: "connections" },
-  { id: "agents", label: "Agents", icon: RobotIcon, group: "ship", page: null },
+  { id: "agents", label: "Agents", icon: RobotIcon, group: "ship", page: "agents" },
   { id: "connected-apps", label: "Connected apps", icon: AppWindowIcon, group: "ship", page: "connected" },
   { id: "settings", label: "Settings", icon: GearSixIcon, group: "pinned", page: "settings" },
 ];
@@ -109,6 +109,7 @@ export type SidebarTarget =
   | { to: "/p/$project/connections"; params: { project: string }; search: PageSearch }
   | { to: "/p/$project/deploys"; params: { project: string }; search: PageSearch }
   | { to: "/p/$project/monitor"; params: { project: string }; search: PageSearch }
+  | { to: "/p/$project/agents"; params: { project: string }; search: PageSearch }
   | { to: "/p/$project/settings"; params: { project: string }; search: PageSearch }
   | { to: "/o/$org/connected"; params: { org: string }; search: PageSearch };
 
@@ -140,8 +141,9 @@ export function sidebarTarget(id: SidebarItemId, ctx: SidebarContext, remembered
   }
   switch (id) {
     case "overview":
-    case "agents":
       return { to: "/p/$project/overview", params, search: carried };
+    case "agents":
+      return { to: "/p/$project/agents", params, search: carried };
     case "bricks":
       return { to: "/p/$project/bricks", params, search: carried };
     case "data":
