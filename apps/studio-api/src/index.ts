@@ -12121,13 +12121,14 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         orgId: authz.orgId,
         envName,
         // Story 11.4: a plan of Preview's build is of the revision that build was made from (what ships), not the head's.
-        revision: previewBuildHash && typeof previewEnv?.deployedRev === "number" ? previewEnv.deployedRev : ctx.current.revision,
+        revision:
+          previewBuildHash && ctx.buildHash === previewBuildHash && typeof previewEnv?.deployedRev === "number" ? previewEnv.deployedRev : ctx.current.revision,
         deployedRev: ctx.envRecord.deployedRev,
         codeHash: ctx.codeHash,
         graphHash: ctx.graphHash,
         reusedCachedBuild: ctx.reusedCachedBuild,
         // Story 11.4: this plan is of Preview's deployed build (what promoting ships), not a build of the head revision.
-        ...(previewBuildHash ? { promotedFromEnv: "preview" as const } : {}),
+        ...(previewBuildHash && ctx.buildHash === previewBuildHash ? { promotedFromEnv: "preview" as const } : {}),
         assembleCount: ctx.assembleCount,
         liveWithoutRedeploy: ctx.plan.action === "hot_apply_graphs",
         identity: ctx.current.state.identity,
@@ -12830,7 +12831,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       ctx,
       actionOverride: "promote",
       promotedFromEnv: "preview",
-      ...(shippedRevision !== undefined ? { shippedRevision } : {}),
+      ...(shippedRevision !== undefined && ctx.buildHash === preferredBuildHash ? { shippedRevision } : {}),
       reusedCachedBuild,
     });
 
@@ -13996,6 +13997,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const reusedCachedBuild = ctx.reusedCachedBuild || !assembleCalledDuringPromote;
 
     // Step 3: Deploy the exact same build artifact to ByocCloudflareTarget (preview, and optionally production)
+    // What ships is the sandbox's build, made from the sandbox's revision: the records say that revision, not the head's
+    // (only when that build was found; otherwise the head was assembled and is what ships).
+    const sandboxRevision = (shipped: string) => (shipped === sandboxSummary.buildHash ? { shippedRevision: sandboxSummary.deployedRev } : {});
     const byocPreviewResult = await executeEnvironmentDeployment({
       env: c.env,
       project,
@@ -14005,6 +14009,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       ctx,
       actionOverride: "apply",
       reusedCachedBuild,
+      ...sandboxRevision(ctx.buildHash),
     });
 
     let byocProductionResult: Awaited<ReturnType<typeof executeEnvironmentDeployment>> | null = null;
@@ -14028,6 +14033,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           actionOverride: "promote",
           promotedFromEnv: "preview",
           reusedCachedBuild: true,
+          ...sandboxRevision(prodCtx.buildHash),
         });
       }
     }
