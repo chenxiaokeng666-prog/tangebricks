@@ -4,21 +4,26 @@
 import { describe, expect, test } from "vitest";
 import { join } from "node:path";
 import { publishList } from "../lib/publish-list.ts";
-import { TRUST_PAUSE_MS, setUpTrust, trustArgs, trustEnv, trustListed } from "../npm-trust.ts";
+import { TRUST_PAUSE_MS, alreadyTrusted, selectPackages, setUpTrust, trustArgs, trustEnv, trustListed } from "../npm-trust.ts";
 import type { NpmRunner } from "../npm-trust.ts";
 
 const repoRoot = join(import.meta.dirname, "..", "..");
 const names = publishList(repoRoot).map((p) => p.name);
 
-function fakeNpm(options: { version?: string; loggedIn?: boolean; failTrust?: string; unlisted?: string } = {}) {
+function fakeNpm(options: { version?: string; loggedIn?: boolean; failTrust?: string; unlisted?: string; preTrusted?: string } = {}) {
   const calls: string[][] = [];
-  const trusted = new Set<string>();
+  const trusted = new Set<string>(options.preTrusted ? [options.preTrusted] : []);
   const npm: NpmRunner = (args) => {
     calls.push(args);
     if (args[0] === "--version") return { status: 0, out: `${options.version ?? "11.15.0"}\n` };
     if (args[0] === "whoami") return options.loggedIn === false ? { status: 1, out: "npm error code ENEEDAUTH" } : { status: 0, out: "owner\n" };
     if (args[0] === "trust" && args[1] === "github") {
       if (args[2] === options.failTrust) return { status: 1, out: "npm error 403 Forbidden" };
+      if (trusted.has(args[2]!))
+        return {
+          status: 1,
+          out: "npm error code E409\nnpm error 409 Conflict - POST https://registry.npmjs.org/-/package/x/trust - a trusted publisher configuration that a token could also match already exists",
+        };
       trusted.add(args[2]!);
       return { status: 0, out: "" };
     }
@@ -77,6 +82,25 @@ describe("pnpm npm:trust", () => {
     expect(result.trusted).toHaveLength(42);
     expect(trustListed("repository tangebricks/tangebricks, workflow release.yml")).toBe(true);
     expect(trustListed("repository someone/else, workflow release.yml")).toBe(false);
+  });
+
+  test("a package that already has the trusted publisher (npm's 409) is checked with npm trust list, not failed", async () => {
+    const { npm } = fakeNpm({ preTrusted: names[0] });
+    const lines: string[] = [];
+    const result = await setUpTrust({ packages: names, apply: true, npm, sleep: async () => {}, log: (l) => lines.push(l) });
+    expect(result.failed).toEqual([]);
+    expect(result.trusted).toEqual(names);
+    expect(lines).toContain(`${names[0]}: already has a trusted publisher; checked with npm trust list`);
+    expect(alreadyTrusted("npm error 403 Forbidden")).toBe(false);
+  });
+
+  test("--only sets up just the named packages (bare names get the scope); an unknown name is refused", () => {
+    expect(selectPackages(names, [])).toEqual(names);
+    expect(selectPackages(names, ["--apply", "--only", "sdk, @tangebricks/core-auth"])).toEqual(
+      names.filter((n) => n === "@tangebricks/sdk" || n === "@tangebricks/core-auth"),
+    );
+    expect(() => selectPackages(names, ["--only", "sdk,not-a-brick"])).toThrow(/not on the publish list: @tangebricks\/not-a-brick/);
+    expect(() => selectPackages(names, ["--only"])).toThrow(/comma-separated/);
   });
 
   test("never a token: npm's environment drops NODE_AUTH_TOKEN, NPM_TOKEN and npm/pnpm settings", () => {

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Publishing is tokenless from this release on.** Every package was set up for trusted publishing from the release
+  workflow, the bootstrap token was deleted, and each package requires 2FA and disallows tokens. This release
+  validates the trusted publishers of the ten release-version packages within npm's 48-hour window. See
+  [RELEASING.md](RELEASING.md#trusted-publishing-expires-unless-a-publish-validates-it).
+- **`pnpm npm:trust`** takes `--only <packages>` to set up just the bricks a release will publish, and counts a package
+  that already has the trusted publisher (npm's 409) as set up once `npm trust list` confirms it.
+
 ## [0.6.0-rc.2] - 2026-12-09
 
 ### Fixed

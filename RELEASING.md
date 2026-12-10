@@ -105,7 +105,28 @@ uses a short-lived token, once:
 5. **Lock the packages down.** In each package's settings on npmjs.com, set publishing access to "Require two-factor
    authentication and disallow tokens". From then on, only the release workflow can publish them.
 
-Every later tag (from `v0.6.0`, at launch) publishes through trusted publishing only.
+Every later tag publishes through trusted publishing only.
+
+### Trusted publishing expires unless a publish validates it
+
+npm shows a new trusted publisher as "Pending validation" and expires it if no publish from the workflow uses it within
+about 48 hours ("Publish once before <date> to validate this configuration" on the package's access page). An expired
+one can only be deleted on that page, then set up again. What happened on the first publish:
+
+- `v0.6.0-rc.2` published all 44 packages with the bootstrap token; trusted publishing was set up the next day.
+- `v0.6.0-rc.3` was released inside the 48 hours, with no token, so the ten release-version packages are validated.
+- The bricks keep their versions, so `v0.6.0-rc.3` skipped them and their trusted publishers expire unused. Nobody can
+  publish them meanwhile: tokens are disallowed and there is no trusted publisher.
+
+So before a release that publishes a brick (a new brick version), set up that brick within the 48 hours before the tag,
+logged in to npm with 2FA. If its old trusted publisher expired, first delete it on
+`https://www.npmjs.com/package/@tangebricks/<brick>/access`:
+
+```sh
+pnpm npm:trust -- --apply --only core-auth,feature-flags
+```
+
+A package that already has this trusted publisher (npm answers 409) is not a failure: `npm trust list` checks it.
 
 ## The GitHub environment
 
