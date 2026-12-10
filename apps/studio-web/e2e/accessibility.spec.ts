@@ -412,10 +412,11 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
   });
 
   // Story 6.3: the upgrade review (the dialog and the deploy plan's section) passes the audit and works from the keyboard:
-  // the environment chip's menu opens it (story 7.7 moved the badge there), Escape closes it and gives focus back to the
-  // chip, and the review toggle is a button.
+  // the environment chip's menu leads to it (story 7.7 moved the badge there; story 11.23 through Deploys' Upgrades),
+  // Escape closes it and gives focus back to the Review that opened it, and the review toggle is a button.
   test("Story 6.3 upgrade review: the dialog and the deploy plan's review pass the axe-core audit and work from the keyboard", async ({ page }) => {
-    // Story 11.4: the review dialog is gone; the chip's Upgrades line opens the deploy plan sheet at its Upgrades.
+    // Story 11.4: the review dialog is gone. Story 11.23: the chip's Upgrades line opens Deploys' Upgrades, whose Review
+    // opens the deploy plan sheet at its Upgrades.
     await stubMajorUpgradeStudio(page);
     await stubUpgradeReview(page);
     await signInAsAlice(page);
@@ -427,6 +428,11 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await page.keyboard.press("Enter");
     await expect(upgrades).toHaveAttribute("data-upgrade-kind", "major", { timeout: 15_000 });
     await upgrades.focus();
+    await page.keyboard.press("Enter");
+    // Deploys, focused at its Upgrades; Review from the keyboard
+    await expect(page.locator("#deploys-upgrades-heading")).toBeFocused({ timeout: 15_000 });
+    const reviewButton = page.getByTestId("deploys-upgrades-review-preview");
+    await reviewButton.focus();
     await page.keyboard.press("Enter");
     const modal = page.getByTestId("deploy-plan-sheet");
     await expect(modal).toBeVisible();
@@ -442,11 +448,9 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await assertZeroCriticalOrSeriousAxeViolations(page, "Deploy plan with the upgrade review and the acknowledgement panel");
     await page.keyboard.press("Escape");
     await expect(modal).toHaveCount(0);
-    await expect(chip).toBeFocused();
+    await expect(reviewButton).toBeFocused();
 
-    // again, with the keyboard alone
-    await page.keyboard.press("Enter");
-    await upgrades.focus();
+    // again, with the keyboard alone: Enter on the Review that has focus back
     await page.keyboard.press("Enter");
     await expect(modal.getByTestId("deploy-plan-upgrade-review")).toBeVisible();
     const toggle = modal.getByTestId("deploy-plan-review-upgrade-toggle");
@@ -459,11 +463,11 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await expect(modal.getByTestId("deploy-plan-upgrade-review")).toBeVisible();
     for (const m of MAJORS) await expect(modal.getByTestId(`deploy-plan-upgrade-review-ack-${m.brick}`)).toHaveAttribute("data-acknowledged", "false");
 
-    // closing the deploy plan the chip opened gives focus back to the environment chip (story 7.7)
+    // closing the deploy plan gives focus back to the Review that opened it
     await page.getByTestId("deploy-plan-cancel").focus();
     await page.keyboard.press("Enter");
     await expect(modal).toHaveCount(0);
-    await expect(chip).toBeFocused();
+    await expect(reviewButton).toBeFocused();
   });
 
   test("AC 4: batched aria-live='polite' announces AI/MCP changes without stealing keyboard focus and respects prefers-reduced-motion", async ({ page }) => {

@@ -1,5 +1,5 @@
 import { LockSimpleIcon } from "@phosphor-icons/react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { EnvironmentDeploymentRecordPayload, ProjectDeployEnvironmentRecord } from "../../api.ts";
 import { DEPLOYS_COPY, environmentName } from "../../copy/deploys.ts";
 import { describeError } from "../../copy/errors.ts";
@@ -20,6 +20,7 @@ import type { DeployEnvironment } from "./deploy-face.ts";
 import { DeployHistory } from "./deploy-history.tsx";
 import { EnvironmentCards } from "./environment-cards.tsx";
 import { RollbackSheet } from "./rollback-sheet.tsx";
+import { UpgradesList } from "./upgrades-list.tsx";
 
 // Story 11.1 (EXPERIENCE.md Deploys, State Patterns; AD-1, AD-2, AD-7, AD-13; the epic's tracer): the Deploys page on
 // the new shell. Three environment cards (Production, Preview, Sandbox) from the environments API, each with its health
@@ -27,6 +28,8 @@ import { RollbackSheet } from "./rollback-sheet.tsx";
 // deployments API (the sandbox's from the sandbox API). Deploy opens the shell's deploy entry point (the legacy deploy
 // plan) on that environment; Roll back (a card's, or a history row's Roll back to this) opens the rollback sheet (story
 // 11.5). Both ask the role helper where they open, and a viewer sees the lock and the reason instead of either.
+// Story 11.23: under the cards, the Upgrades section (each environment's brick upgrades, Review opening the deploy plan
+// at its Upgrades); `section=upgrades` opens the page there, focused once, and the param is then dropped.
 
 interface RollbackTarget {
   envName: "preview" | "production";
@@ -50,6 +53,7 @@ export function DeploysPage() {
   const userId = useStudioStore((s) => s.user?.id ?? null);
   const projectRevision = useStudioStore((s) => s.currentRevision);
   const env = useStudioStore((s) => s.view.environment);
+  const section = useStudioStore((s) => s.view.deploysSection);
   const setView = useStudioStore((s) => s.setView);
   const setActiveNav = useStudioStore((s) => s.setActiveNav);
   const now = useNow();
@@ -76,6 +80,8 @@ export function DeploysPage() {
   useEffect(() => setRollback(null), [projectId]);
 
   const selectEnvironment = (next: DeployEnvironment) => setView({ environment: next });
+  // Opened at the Upgrades once: the param goes (a replace), so the chip's line focuses it again next time.
+  const upgradesFocused = useCallback(() => setView({ deploysSection: "" }, { replace: true }), [setView]);
   // Story 11.3: Deploy opens the deploy plan sheet through the shell's deploy entry point, which asks the role again.
   const deploy = (envName: DeployEnvironment) => {
     if (!deployGate.allowed || !projectId) return;
@@ -165,6 +171,16 @@ export function DeploysPage() {
         onRollback={openRollback}
         now={now}
       />
+      {projectId ? (
+        <UpgradesList
+          project={projectId}
+          orgId={orgId}
+          deployed={{ preview: isDeployed(records.preview), production: isDeployed(records.production) }}
+          deployGate={deployGate}
+          focus={section === "upgrades"}
+          onFocused={upgradesFocused}
+        />
+      ) : null}
       <DeployHistory
         key={env}
         env={env}
