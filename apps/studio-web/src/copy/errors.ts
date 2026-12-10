@@ -297,6 +297,18 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   WORKSPACE_NOT_IN_PROJECT: { sentence: "That workspace isn't part of this project.", fix: "Pick a workspace from the list." },
   DEPLOY_RUNNING: { sentence: "A deploy of this project is running. Nothing was deleted.", fix: "Wait for the deploy to finish, then delete the project." },
   PROJECT_DELETE_CONFIRMATION_REQUIRED: { sentence: "The slug you typed doesn't match. Nothing was deleted.", fix: "Type the project's slug exactly." },
+  // Story 12.2: push notifications for this device.
+  PUSH_NOT_CONFIGURED: { sentence: "Push notifications aren't set up on this Studio.", fix: "Ask the person who runs this Studio to set up push." },
+  PUSH_DEVICE_IN_USE: {
+    sentence: "This browser already gets push for another person in this organization.",
+    fix: "Ask them to turn push off on this device, or use your own browser profile.",
+  },
+  INVALID_PUSH_SUBSCRIPTION: {
+    sentence: "This browser's push subscription can't be used.",
+    fix: "Turn push off and on again in this browser, or try another browser.",
+  },
+  RATE_LIMITED: { sentence: "Too many changes in a short time.", fix: "Wait a few minutes, then try again." },
+  PUSH_DEVICE_NOT_FOUND: { sentence: "That device isn't getting push any more.", fix: "Reload your devices list." },
   INVALID_PROJECT_NAME: {
     sentence: "That project name can't be used.",
     fix: "Use 64 characters or fewer, without line breaks or hidden characters.",
