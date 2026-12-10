@@ -1,5 +1,7 @@
-import { Suspense, lazy } from "react";
+import { useRouter } from "@tanstack/react-router";
+import { Component, Suspense, lazy, type ReactNode } from "react";
 import { WORKFLOWS_COPY } from "../../copy/workflows.ts";
+import { ErrorState } from "../../ui/error-state.tsx";
 import { Loading, Skeleton } from "../../ui/skeleton.tsx";
 
 // Story 12.10: the Workflows page holds the canvas (React Flow), so it loads in its own chunk, the first time a desktop
@@ -21,11 +23,43 @@ function WorkflowsChunkLoading() {
   );
 }
 
+type ChunkBoundaryState = { error: Error | null };
+
+/**
+ * The chunk can fail to load: a deploy replaced it while this tab stayed open, or the connection dropped. React keeps
+ * a failed lazy load failed, so the way out is a reload, not a retry. Only the page's area shows the error; the shell
+ * stays.
+ */
+class WorkflowsChunkBoundary extends Component<{ children: ReactNode }, ChunkBoundaryState> {
+  override state: ChunkBoundaryState = { error: null };
+
+  static getDerivedStateFromError(error: unknown): ChunkBoundaryState {
+    return { error: error instanceof Error ? error : new Error(String(error)) };
+  }
+
+  override render() {
+    if (!this.state.error) return this.props.children;
+    return <WorkflowsChunkFailed message={this.state.error.message} />;
+  }
+}
+
+/** The page couldn't load: say so, and offer a reload (the router's `go(0)` reloads the tab). */
+function WorkflowsChunkFailed({ message }: { message: string }) {
+  const router = useRouter();
+  return (
+    <div data-testid="workflows-page" data-state="error" className="rounded-md p-4 elev-1">
+      <ErrorState sentence={WORKFLOWS_COPY.chunkFailed} retryLabel={WORKFLOWS_COPY.chunkReload} onRetry={() => router.history.go(0)} details={message} />
+    </div>
+  );
+}
+
 /** The Workflows page, loaded on first use (see above). */
 export function LazyWorkflowsPage({ workflowId }: { workflowId: string | null }) {
   return (
-    <Suspense fallback={<WorkflowsChunkLoading />}>
-      <WorkflowsPage workflowId={workflowId} />
-    </Suspense>
+    <WorkflowsChunkBoundary>
+      <Suspense fallback={<WorkflowsChunkLoading />}>
+        <WorkflowsPage workflowId={workflowId} />
+      </Suspense>
+    </WorkflowsChunkBoundary>
   );
 }
