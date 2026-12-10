@@ -3,6 +3,7 @@ import type { Icon } from "@phosphor-icons/react";
 import type { RegisteredRouter, RouteIds } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 import { PHONE_COPY } from "../copy/phone.ts";
+import { PhoneDeploys } from "./deploys/index.tsx";
 import { PhoneInboxItem } from "./inbox/item.tsx";
 import { PhoneInboxList } from "./inbox/list.tsx";
 import { PhoneOverview } from "./overview/index.tsx";
@@ -49,6 +50,7 @@ const PHONE_PAGES: Partial<Record<StudioRouteId, PhonePage>> = {
   "/p/$project/overview": PhoneOverview, // story 12.8
   "/p/$project/inbox": PhoneInboxList,
   "/p/$project/inbox/$itemId": PhoneInboxItem,
+  "/p/$project/deploys": PhoneDeploys, // story 12.13
 };
 
 /** What each routed page is, in the words of the sidebar, for "Open on desktop". */
