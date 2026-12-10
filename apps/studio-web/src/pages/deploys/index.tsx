@@ -1,11 +1,10 @@
 import { LockSimpleIcon } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState } from "react";
 import type { EnvironmentDeploymentRecordPayload, ProjectDeployEnvironmentRecord } from "../../api.ts";
-import { RollbackModal } from "../../components/RollbackModal.tsx";
 import { DEPLOYS_COPY, environmentName } from "../../copy/deploys.ts";
 import { describeError } from "../../copy/errors.ts";
 import { useDeployments } from "../../data/deployments.ts";
-import { ENVIRONMENTS_UPDATED_EVENT, useEnvironments } from "../../data/environments.ts";
+import { useEnvironments } from "../../data/environments.ts";
 import { useEnvironmentHealth } from "../../data/health.ts";
 import { useCan } from "../../data/permissions.ts";
 import { useSandbox } from "../../data/sandbox.ts";
@@ -20,13 +19,14 @@ import { DEPLOY_ENVIRONMENTS, isDeployed, sandboxRevision } from "./deploy-face.
 import type { DeployEnvironment } from "./deploy-face.ts";
 import { DeployHistory } from "./deploy-history.tsx";
 import { EnvironmentCards } from "./environment-cards.tsx";
+import { RollbackSheet } from "./rollback-sheet.tsx";
 
 // Story 11.1 (EXPERIENCE.md Deploys, State Patterns; AD-1, AD-2, AD-7, AD-13; the epic's tracer): the Deploys page on
 // the new shell. Three environment cards (Production, Preview, Sandbox) from the environments API, each with its health
 // from the health API, and the deploy history of the environment in the URL (`env`, Preview when omitted) from the
 // deployments API (the sandbox's from the sandbox API). Deploy opens the shell's deploy entry point (the legacy deploy
-// plan) on that environment; Roll back opens the legacy rollback dialog. Both ask the role helper where they open, and a
-// viewer sees the lock and the reason instead of either.
+// plan) on that environment; Roll back (a card's, or a history row's Roll back to this) opens the rollback sheet (story
+// 11.5). Both ask the role helper where they open, and a viewer sees the lock and the reason instead of either.
 
 interface RollbackTarget {
   envName: "preview" | "production";
@@ -55,7 +55,7 @@ export function DeploysPage() {
   const now = useNow();
 
   // AD-13: the role helper decides what the page offers; the shell's deploy entry point and the rollback opener below ask
-  // again, and both legacy dialogs ask again inside.
+  // again, and both sheets ask again inside.
   const deployGate = useCan("deploy");
   const rollbackGate = useCan("rollback");
 
@@ -72,7 +72,7 @@ export function DeploysPage() {
   const sandbox = useSandbox(projectId, orgId, env === "sandbox");
 
   const [rollback, setRollback] = useState<RollbackTarget | null>(null);
-  // A dialog opened for one project never stays open on another.
+  // A sheet opened for one project never stays open on another.
   useEffect(() => setRollback(null), [projectId]);
 
   const selectEnvironment = (next: DeployEnvironment) => setView({ environment: next });
@@ -199,16 +199,19 @@ export function DeploysPage() {
         onOpenOverview={() => setActiveNav("overview")}
         now={now}
       />
-      <RollbackModal
-        open={rollback !== null && rollbackGate.allowed}
-        projectSlug={projectId ?? ""}
-        orgId={orgId ?? ""}
-        envName={rollback?.envName ?? "preview"}
-        targetDeployment={rollback?.target ?? null}
-        currentDeployment={rollback?.current ?? null}
-        onClose={() => setRollback(null)}
-        onRolledBack={() => window.dispatchEvent(new CustomEvent(ENVIRONMENTS_UPDATED_EVENT))}
-      />
+      {rollback && projectId ? (
+        // Mounted per opening, so each starts from its own dry run; a rollback still running is found by its key.
+        <RollbackSheet
+          key={`${rollback.envName}:${rollback.target.deployId}`}
+          open={rollbackGate.allowed}
+          project={projectId}
+          orgId={orgId}
+          envName={rollback.envName}
+          target={rollback.target}
+          current={rollback.current}
+          onClose={() => setRollback(null)}
+        />
+      ) : null}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-// Story 6.4 (moved here in story 8.5 from RollbackModal, so the rollback dialog and the Inbox's approval request share it).
+// Story 6.4 (moved here in story 8.5 from the rollback dialog, so the rollback sheet (story 11.5) and the Inbox's approval request share it).
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 

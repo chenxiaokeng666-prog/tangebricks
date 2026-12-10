@@ -367,6 +367,9 @@ export const WALLET_LEDGER_COPY = {
   openRun: "Open the replay of run",
   atStep: "at step",
   noRun: "No run",
+  // Story 11.9: the run's logs, in Monitor.
+  runLogs: "Logs",
+  runLogsLabel: (runId: string) => `Open the logs of run ${runId} in Monitor`,
   newest: (shown: number, total: number) => `Showing the newest ${shown} of ${total} entries.`,
   emptyTitle: "No journal entries in this workspace yet.",
   emptyBody: "Entries appear when the wallet is topped up or a workflow spends credits. Each one links to the run behind it.",

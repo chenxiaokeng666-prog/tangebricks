@@ -146,7 +146,17 @@ function SampleTopBar({ viewer, loading }: { viewer?: boolean; loading?: boolean
 }
 
 /** The account menu with sample data; Sign out signs no one out here, or fails as a real one would offline. */
-function SampleAccountMenu({ initialOrg, onOrg, failSignOut }: { initialOrg: string; onOrg?: (org: string) => void; failSignOut?: boolean }) {
+function SampleAccountMenu({
+  initialOrg,
+  onOrg,
+  failSignOut,
+  invited,
+}: {
+  initialOrg: string;
+  onOrg?: (org: string) => void;
+  failSignOut?: boolean;
+  invited?: boolean;
+}) {
   const [org, setOrg] = useState(initialOrg);
   const signOut = () => {
     if (!failSignOut) {
@@ -171,13 +181,21 @@ function SampleAccountMenu({ initialOrg, onOrg, failSignOut }: { initialOrg: str
         onOrg?.(next);
       }}
       onSignOut={signOut}
+      onOpenMembers={() => toast("Opens Settings, Members (gallery sample)")}
+      {...(invited
+        ? {
+            invites: [{ id: "inv_sample", orgName: "Northwind", role: "builder" as const, invitedByName: "Dana Reyes" }],
+            onOpenInvite: () => toast("Opens the invite to accept or decline (gallery sample)"),
+          }
+        : {})}
     />
   );
 }
 
 /** Every account menu state the gallery shows: [state, label, props]. Each opens from its avatar. */
-const ACCOUNT_STATES: Array<[string, string, { initialOrg: string; failSignOut?: boolean }]> = [
-  ["owner", "Owner: name, email and role; Switch org; Members says why it is off; Sign out", { initialOrg: "org_sample" }],
+const ACCOUNT_STATES: Array<[string, string, { initialOrg: string; failSignOut?: boolean; invited?: boolean }]> = [
+  ["owner", "Owner: name, email and role; Switch org; Members opens Settings; Sign out", { initialOrg: "org_sample" }],
+  ["invited", "An open invite: Join Northwind, as a builder, from who invited them", { initialOrg: "org_sample", invited: true }],
   ["viewer", "Viewer in the current org", { initialOrg: "org_partner" }],
   ["failed-sign-out", "Sign out fails: still signed in, a toast with Retry", { initialOrg: "org_sample", failSignOut: true }],
 ];
@@ -241,7 +259,7 @@ export function ShellGallery() {
           Account menu
         </h2>
         <p className="mt-1 type-caption text-text-secondary">
-          Opens from the avatar: who is signed in, Switch org, Members (not yet), Sign out. Esc closes it and returns focus to the avatar.
+          Opens from the avatar: who is signed in, any open invites, Switch org, Members, Sign out. Esc closes it and returns focus to the avatar.
         </p>
         <div className="mt-4 grid grid-cols-3 gap-6 rounded-md p-6 elev-1">
           {ACCOUNT_STATES.map(([state, label, props]) => (

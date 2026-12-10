@@ -11,7 +11,7 @@ import { RerunFromStep } from "./rerun.tsx";
 // Story 9.8 (R8; EXPERIENCE.md Workflows; the epic's 2026-12-07 decisions): the banner over a replayed run. It says
 // which run this is (its status, when, its revision, the step that failed), that the canvas is how the workflow was then
 // when it has changed since, and offers Rerun from the selected step (not for a test run, AD-13 `run_tests`), Open in
-// Monitor (the run's full logs: the logs drawer, the Monitor stand-in, until epic-studio-ship-pages) and Exit replay.
+// Monitor (the run's full logs: Monitor's Logs tab filtered to the run, story 11.8) and Exit replay.
 // While the run loads it says so; a run that can't be shown says why (AD-10), with Try again and Exit.
 
 const STATUS: Record<string, Status> = { failed: "danger", succeeded: "ok", running: "info", queued: "neutral" };

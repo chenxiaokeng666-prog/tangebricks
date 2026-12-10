@@ -620,6 +620,24 @@ export const STUDIO_ROUTE_PARITY_RULES: ReadonlyArray<UIRouteParityRule> = [
   },
   {
     method: "GET",
+    path: "/api/me/invites",
+    category: "human_only_custody_or_transport",
+    rationale: "Story 11.16: the signed-in person's own invites to organizations; consent to join is human-only (tokens are refused)",
+  },
+  {
+    method: "POST",
+    path: "/api/me/invites/:inviteId/accept",
+    category: "human_only_custody_or_transport",
+    rationale: "Story 11.16: the invited person accepts an invite (human consent to join; tokens are refused)",
+  },
+  {
+    method: "POST",
+    path: "/api/me/invites/:inviteId/decline",
+    category: "human_only_custody_or_transport",
+    rationale: "Story 11.16: the invited person declines an invite (human-only; tokens are refused)",
+  },
+  {
+    method: "GET",
     path: "/api/projects/:project/audit-logs",
     category: "mapped",
     mappedTools: ["get_blueprint_summary", "list_runs", "query_logs"],

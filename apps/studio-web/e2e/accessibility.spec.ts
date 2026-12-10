@@ -375,7 +375,7 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await assertZeroCriticalOrSeriousAxeViolations(page, "Rollback: major upgrade acknowledgement");
   });
 
-  // Story 6.4: the rollback dialog (code only by default, the opt-in data restore with its loss window and typed
+  // Story 6.4: the rollback sheet (story 11.5; code only by default, the opt-in data restore with its loss window and typed
   // confirmation) and an agent's data restore approval pass the audit; the restore is opted into from the keyboard alone.
   test("Story 6.4 rollback: the data restore panel and its approval pass the axe-core audit and work from the keyboard", async ({ page }) => {
     await stubRollbackDataStudio(page);
@@ -393,11 +393,12 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     // Story 11.10: Roll back lives on the Deploys page; Preview's card rolls back to the deploy before the live one.
     await page.goto("/p/acme-saas/deploys?env=preview");
     await page.getByTestId("deploys-env-rollback-preview").click();
-    const modal = page.getByTestId("rollback-confirmation-modal");
+    // the whole sheet (its body, and the footer with the confirm)
+    const modal = page.getByRole("dialog", { name: "Roll back Preview" });
     await expect(modal.getByTestId("rollback-data-loss-window")).toContainText(SHOWN_LOSS_WINDOW);
     await assertZeroCriticalOrSeriousAxeViolations(page, "Rollback: code only by default, data restore offered");
 
-    const box = modal.getByTestId("rollback-restore-data-checkbox");
+    const box = modal.getByRole("checkbox", { name: "Restore data too" });
     await box.focus();
     await page.keyboard.press("Space");
     await expect(box).toBeChecked();
@@ -407,10 +408,11 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     // the disabled confirm says why, and is described by it
     const confirm = modal.getByTestId("confirm-rollback-button");
     await expect(confirm).toBeDisabled();
-    await expect(confirm).toHaveAccessibleDescription("Type preview in the confirmation field to enable the data restore.");
+    await expect(confirm).toHaveAccessibleDescription("Type preview to confirm.");
     await page.keyboard.type("preview");
     await expect(confirm).toBeEnabled();
-    await expect(modal.getByTestId("rollback-confirm-reason")).toHaveCount(0);
+    // the reason line now says what the confirm does
+    await expect(page.getByTestId("rollback-confirm-reason")).toHaveText("Puts Preview's code and data back.");
     await assertZeroCriticalOrSeriousAxeViolations(page, "Rollback: data restore opted in and confirmed");
   });
 

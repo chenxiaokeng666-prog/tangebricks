@@ -25,6 +25,7 @@ import {
   choseStartEmpty,
   deployEnvOf,
   deployState,
+  failingWorkflows,
   fixTarget,
   isEmptyProject,
   nextAction,
@@ -317,11 +318,15 @@ interface Api {
   /** Holds the approvals answer until it resolves. */
   approvalsGate?: Promise<void>;
   timelineFails?: boolean;
+  /** Story 11.9: the environment's health summary (its failing workflows). */
+  health?: unknown;
 }
 
 function mockApi(api: Api = {}) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const url = String(input);
+    if (url.includes("/health"))
+      return json(api.health ?? { window: "24h", workflows: { totalRuns: 0, succeededRuns: 0, failedRuns: 0, topFailingWorkflows: [] } });
     if (url.includes("/environments")) return json(api.environments ?? { environments: [{ envName: "preview", deployedRev: 3 }], sandbox: null });
     if (url.includes("/sandbox")) return json(api.sandbox ?? { sandbox: null, lastDeploy: { deployId: "sbxdep_1", status: "succeeded", steps: [] } });
     if (url.includes("/proposals")) return json({ proposals: api.proposals ?? [] });
@@ -695,7 +700,8 @@ describe("review fixes: the Overview page", () => {
       await fetchEnvironments(client, "acme", "org_1");
     });
     await waitFor(() => expect(nextActionOf()).toBe("all-good"));
-    expect(requestsTo(spy, "/environments")).toBe(1);
+    // The environments list once (story 11.9: Preview's health, `/environments/preview/health`, is its own request).
+    expect(requestsTo(spy, "/environments") - requestsTo(spy, "/health")).toBe(1);
     // The payload carries the sandbox (null) and a deployed revision: no /sandbox request.
     expect(requestsTo(spy, "/sandbox")).toBe(0);
     cleanup();
@@ -1228,5 +1234,101 @@ describe("Story 8.9: an empty project's Overview", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     await waitFor(() => expect(screen.queryByText("Added AI Credits SaaS")).toBeNull());
     vi.useRealTimers();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Story 11.9: the failing workflows, each a link into Monitor with its filters set.
+
+describe("Story 11.9: failing workflows on Overview", () => {
+  const failingHealth = {
+    window: "24h",
+    generatedAt: new Date().toISOString(),
+    requestCount: 0,
+    error5xxCount: 0,
+    workflows: {
+      totalRuns: 4,
+      succeededRuns: 1,
+      failedRuns: 3,
+      topFailingWorkflows: [
+        { workflowId: "wf-billing", failedCount: 2, lastFailedRunId: "run_2" },
+        { workflowId: "wf-gone", failedCount: 1, lastFailedRunId: "run_3" },
+      ],
+    },
+  };
+  const healthUrls = (spy: ReturnType<typeof mockApi>) => spy.mock.calls.map(([input]) => String(input)).filter((url) => url.includes("/health"));
+
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = function scrollIntoView() {};
+  });
+
+  it("names each failing workflow from the blueprint (its id when gone) and drops a zero count", () => {
+    expect(
+      failingWorkflows(
+        [
+          { workflowId: "wf-billing", failedCount: 2 },
+          { workflowId: "wf-gone", failedCount: 1 },
+          { workflowId: "wf-quiet", failedCount: 0 },
+        ],
+        [
+          { id: "wf-billing", name: "Invoice billing" },
+          { id: "wf-quiet", name: "Quiet" },
+        ],
+      ),
+    ).toEqual([
+      { workflowId: "wf-billing", name: "Invoice billing", failedCount: 2 },
+      { workflowId: "wf-gone", name: "wf-gone", failedCount: 1 },
+    ]);
+    expect(failingWorkflows(undefined, undefined)).toEqual([]);
+  });
+
+  it("lists them under Needs attention, each linking to Monitor's Runs filtered to its failed runs over 24 hours", async () => {
+    signInAs("owner");
+    const spy = mockApi({ health: failingHealth });
+    renderPage();
+    const billing = await screen.findByTestId("overview-failing-wf-billing");
+    expect(billing.textContent).toContain("Invoice billing failed 2 times in the last 24 hours.");
+    expect(screen.getByTestId("overview-failing-wf-gone").textContent).toContain("wf-gone failed once in the last 24 hours.");
+    const link = within(billing).getByRole("link", { name: "Show failed runs of Invoice billing in Monitor" });
+    expect(link.getAttribute("href")).toBe("/p/acme/monitor?status=failed&workflow=wf-billing&since=24h");
+    // Needs attention shows with no readiness issue, and counts the failing workflows.
+    expect(screen.getByTestId("overview-needs-attention").textContent).toContain("2");
+    expect(healthUrls(spy).every((url) => url.includes("/environments/preview/health") && url.includes("window=24h"))).toBe(true);
+  });
+
+  it("reads Production's health in Production and carries the environment into Monitor", async () => {
+    signInAs("owner");
+    useStudioStore.setState((s) => ({ view: { ...s.view, environment: "production" } }));
+    const spy = mockApi({ environments: { environments: [{ envName: "production", deployedRev: 3 }], sandbox: null }, health: failingHealth });
+    renderPage();
+    const link = within(await screen.findByTestId("overview-failing-wf-billing")).getByRole("link");
+    expect(link.getAttribute("href")).toBe("/p/acme/monitor?env=production&status=failed&workflow=wf-billing&since=24h");
+    expect(healthUrls(spy).every((url) => url.includes("/environments/production/health"))).toBe(true);
+  });
+
+  it("shows a viewer the links too (a read), without the Fix reason when there is no issue", async () => {
+    signInAs("viewer");
+    mockApi({ health: failingHealth });
+    renderPage();
+    expect(await screen.findByTestId("overview-failing-link-wf-billing")).toBeDefined();
+    expect(screen.queryByTestId("overview-attention-readonly")).toBeNull();
+  });
+
+  it("asks no health of the sandbox or of an environment that runs nothing", async () => {
+    signInAs("owner");
+    const spy = mockApi({ environments: { environments: [{ envName: "preview", deployedRev: null }], sandbox: null }, health: failingHealth });
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("view-overview").getAttribute("data-state")).toBe("content"));
+    await waitFor(() => expect(spy.mock.calls.some(([input]) => String(input).includes("/environments"))).toBe(true));
+    expect(healthUrls(spy)).toEqual([]);
+    expect(screen.queryByTestId("overview-failing-wf-billing")).toBeNull();
+    cleanup();
+
+    signInAs("owner");
+    useStudioStore.setState((s) => ({ view: { ...s.view, environment: "sandbox" } }));
+    const sandboxSpy = mockApi({ health: failingHealth });
+    renderPage();
+    await waitFor(() => expect(sandboxSpy.mock.calls.some(([input]) => String(input).includes("/environments"))).toBe(true));
+    expect(healthUrls(sandboxSpy)).toEqual([]);
   });
 });
