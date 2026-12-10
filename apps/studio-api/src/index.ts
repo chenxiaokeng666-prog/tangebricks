@@ -14334,6 +14334,12 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     approvalId: z.string().min(1).max(128).optional(),
     /** Story 6.1: a rollback that moves a brick forward across a major (a roll forward) needs it acknowledged. */
     acknowledgeUpgrades: AcknowledgeUpgradesSchema.optional(),
+    /**
+     * Story 11.5: the deployment the caller's dry run showed as live (its `rollbackFromDeploymentId`). When given and a
+     * newer deploy is live now, the rollback is refused (409 ROLLBACK_LIVE_CHANGED) instead of silently undoing it.
+     * Optional: an MCP token's rollback is bound by its approval's fingerprint instead, and older callers send none.
+     */
+    expectedCurrentDeploymentId: z.string().min(1).max(128).nullable().optional(),
   });
 
   /** D1 restore points: one row per pre-migration bookmark, written as soon as it is taken (before any migration runs). */
@@ -14820,6 +14826,16 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       });
       return c.json({ ok: false, error: { code, message, ...extra }, rollback: review, plan: rollbackPlan }, status);
     };
+    // Story 11.5: the rollback is bound to the deploy the caller's dry run showed. A deploy since then is never undone
+    // by a confirm that didn't see it: the caller runs the dry run again.
+    if (bodyData.dryRun !== true && bodyData.expectedCurrentDeploymentId !== undefined && bodyData.expectedCurrentDeploymentId !== rollbackFromDeploymentId) {
+      return refuseRollback(
+        409,
+        "ROLLBACK_LIVE_CHANGED",
+        `${envName} has a newer deploy (${rollbackFromDeploymentId ?? "none"}) than the one this rollback was reviewed against (${bodyData.expectedCurrentDeploymentId ?? "none"}). Nothing was changed; run the dry run again.`,
+        { expectedCurrentDeploymentId: bodyData.expectedCurrentDeploymentId, currentDeploymentId: rollbackFromDeploymentId },
+      );
+    }
     // Story 6.4 review: the target ran migrations this database does not have (a roll forward after a data restore): its
     // code would run without them, and no restore adds them (the review still shows it). It is deployed forward instead (a bookmark, then the migrations).
     if (!schema.rollbackAllowed && bodyData.dryRun !== true) {

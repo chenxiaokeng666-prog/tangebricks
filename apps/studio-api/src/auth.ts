@@ -908,6 +908,11 @@ const UpdateMemberRoleBodySchema = z.object({
   role: RoleInputSchema,
 });
 
+/** Story 11.16 review: an accept names the role the person saw, so a refresh to another role meanwhile is not taken blind. */
+const AcceptInviteBodySchema = z.object({
+  expectedRole: z.enum(["owner", "admin", "builder", "viewer"]),
+});
+
 /** Story 11.15: the shape of an org id (`org_<uuid>`, personal and seeded ids); anything else is no org a caller is in. */
 const ORG_ID_PATTERN = /^[A-Za-z0-9_-]{1,160}$/;
 
@@ -1345,21 +1350,220 @@ async function ensurePersonalDefaultOrg(db: D1Like, userId: string, label?: stri
   }).catch(() => {});
 }
 
-async function cleanupUnusedPersonalOrg(db: D1Like, userId: string): Promise<void> {
-  const personalOrgId = `org_personal_${userId}`;
-  const orgRow = await db.prepare("SELECT id FROM studio_orgs WHERE id = ? LIMIT 1").bind(personalOrgId).first<{ id: string }>();
-  if (!orgRow) return;
+/** Story 11.16: how long an invite stays open. */
+const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-  const hasProject = await db.prepare("SELECT project_id FROM projects WHERE org_id = ? LIMIT 1").bind(personalOrgId).first<{ project_id: string }>();
-  if (hasProject) return;
+/** Story 11.16: the shape of an invite id; a path id outside it is a 404. */
+const INVITE_ID_PATTERN = /^inv_[A-Za-z0-9-]{1,64}$/;
 
-  const hasToken = await db.prepare("SELECT id FROM studio_mcp_tokens WHERE org_id = ? LIMIT 1").bind(personalOrgId).first<{ id: string }>();
-  if (hasToken) return;
+/** Story 11.16: emails are compared lowercased and trimmed. */
+function normalizeInviteEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
 
-  await db.batch([
-    db.prepare("DELETE FROM studio_org_members WHERE org_id = ?").bind(personalOrgId),
-    db.prepare("DELETE FROM studio_orgs WHERE id = ?").bind(personalOrgId),
+/** Who may make or change an invite with this role: only an owner invites an owner (the 11.15 rule). */
+function inviteCallerRoles(role: StudioOrgRole): StudioOrgRole[] {
+  return role === "owner" ? ["owner"] : ["owner", "admin"];
+}
+
+interface OrgInviteRow {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+/**
+ * Story 11.16: makes (or refreshes) the pending invite for an email, in guarded writes: each lands only while the caller
+ * still holds a role allowed to invite with this role, and a pending invite for an owner is changed only by an owner.
+ * At most one invite per org and email is pending (a unique partial index), so two invites at once leave one. Null when
+ * the caller may no longer make it.
+ */
+async function writeOrgInvite(
+  db: D1Like,
+  write: { orgId: string; email: string; role: StudioOrgRole; callerUserId: string; nowIso: string },
+): Promise<OrgInviteRow | null> {
+  const roles = inviteCallerRoles(write.role);
+  const owners: StudioOrgRole[] = ["owner"];
+  const expiresAt = new Date(Date.parse(write.nowIso) + INVITE_TTL_MS).toISOString();
+  const refresh = () =>
+    db
+      .prepare(
+        `UPDATE studio_org_invites SET role = ?, invited_by = ?, created_at = ?, expires_at = ?
+         WHERE org_id = ? AND email = ? AND status = 'pending'
+           AND ${callerStillAllowedSql(roles)}
+           AND (role <> 'owner' OR ${callerStillAllowedSql(owners)})
+         RETURNING id`,
+      )
+      .bind(
+        write.role,
+        write.callerUserId,
+        write.nowIso,
+        expiresAt,
+        write.orgId,
+        write.email,
+        write.orgId,
+        write.callerUserId,
+        ...roles,
+        write.orgId,
+        write.callerUserId,
+        ...owners,
+      )
+      .first<{ id: string }>();
+  const refreshed = await refresh();
+  if (refreshed) return { id: refreshed.id, createdAt: write.nowIso, expiresAt };
+  const id = `inv_${crypto.randomUUID()}`;
+  const inserted = await db
+    .prepare(
+      `INSERT OR IGNORE INTO studio_org_invites (id, org_id, email, role, invited_by, status, created_at, expires_at, issued_at)
+       SELECT ?, ?, ?, ?, ?, 'pending', ?, ?, ? WHERE ${callerStillAllowedSql(roles)}`,
+    )
+    .bind(id, write.orgId, write.email, write.role, write.callerUserId, write.nowIso, expiresAt, write.nowIso, write.orgId, write.callerUserId, ...roles)
+    .run();
+  if (inserted.meta.changes > 0) return { id, createdAt: write.nowIso, expiresAt };
+  // A pending invite appeared meanwhile, or the caller lost the right: one more refresh decides.
+  const again = await refresh();
+  return again ? { id: again.id, createdAt: write.nowIso, expiresAt } : null;
+}
+
+type InviteAnswerMiss =
+  | { status: 404; code: "INVITE_NOT_FOUND"; message: string }
+  | { status: 403; code: "INVITE_NEEDS_VERIFIED_EMAIL"; message: string }
+  | { status: 409; code: "INVITE_CLOSED" | "INVITE_EXPIRED" | "INVITE_WITHDRAWN" | "INVITE_CHANGED"; message: string };
+
+const INVITE_NOT_FOUND: InviteAnswerMiss = { status: 404, code: "INVITE_NOT_FOUND", message: "No open invite with that id for you" };
+
+/**
+ * Why an invite could not be answered by this person: not theirs (or no such invite), no longer open, expired, or (for
+ * an accept that names the role it saw) changed to another role meanwhile.
+ */
+async function explainInviteAnswerMiss(
+  db: D1Like,
+  inviteId: string,
+  email: string,
+  nowIso: string,
+  expectedRole: StudioOrgRole | null = null,
+): Promise<InviteAnswerMiss> {
+  const row = await db
+    .prepare("SELECT status, expires_at, role FROM studio_org_invites WHERE id = ? AND email = ? LIMIT 1")
+    .bind(inviteId, email)
+    .first<{ status: string; expires_at: string; role: StudioOrgRole }>();
+  if (!row || row.status === "cancelled") return INVITE_NOT_FOUND;
+  if (row.status !== "pending") return { status: 409, code: "INVITE_CLOSED", message: "You already answered this invite" };
+  if (row.expires_at <= nowIso) return { status: 409, code: "INVITE_EXPIRED", message: "This invite expired; ask for a new one" };
+  if (expectedRole !== null && row.role !== expectedRole) {
+    return { status: 409, code: "INVITE_CHANGED", message: `This invite changed: it is now for the ${row.role} role; check it and answer again` };
+  }
+  return {
+    status: 409,
+    code: "INVITE_WITHDRAWN",
+    message: "The person who invited you can no longer add members with this role; ask for a new invite",
+  };
+}
+
+/**
+ * Story 11.16: the invited person accepts, in one batch (one transaction). The invite closes only while it is pending,
+ * theirs (by their signed-in email), unexpired, still for the role they saw (`expectedRole`), and its inviter still may
+ * make it (an owner, or an admin for a role below owner). The membership is made only if that close happened in this
+ * request (someone already a member keeps their role), and so is the cleanup of their personal org, which removes only
+ * a truly empty one.
+ *
+ * Review fix: email ownership is not verified at sign-up, so an owner or admin invite is accepted only by an account
+ * whose email is verified or that existed before the invite (someone who signs up for an invited address afterwards
+ * cannot take an owner or admin seat with it).
+ */
+async function acceptOrgInvite(
+  db: D1Like,
+  answer: { inviteId: string; userId: string; email: string; nowIso: string; expectedRole: StudioOrgRole },
+): Promise<{ orgId: string; role: StudioOrgRole; joined: boolean; emailVerified: boolean; accountAfterInvite: boolean | null } | InviteAnswerMiss> {
+  const [invite, user] = await Promise.all([
+    db
+      .prepare("SELECT role, COALESCE(issued_at, created_at) AS issued_at FROM studio_org_invites WHERE id = ? AND email = ? AND status = 'pending' LIMIT 1")
+      .bind(answer.inviteId, answer.email)
+      .first<{ role: StudioOrgRole; issued_at: string }>(),
+    db
+      .prepare('SELECT "emailVerified" AS verified, "createdAt" AS created FROM "user" WHERE "id" = ? LIMIT 1')
+      .bind(answer.userId)
+      .first<{ verified: unknown; created: unknown }>(),
   ]);
+  const emailVerified = user?.verified === 1 || user?.verified === true || user?.verified === "1" || user?.verified === "true";
+  const createdMs = userCreatedMs(user?.created);
+  // Against when the invite was first issued: a re-send or a raised role must not make a newer account "older".
+  const inviteMs = invite ? Date.parse(invite.issued_at) : NaN;
+  const accountAfterInvite = createdMs === null || Number.isNaN(inviteMs) ? null : createdMs > inviteMs;
+  // Gate on the role being accepted: the batch below accepts only that role, and a refresh never moves issued_at, so an
+  // account older than the invite as read here stays older.
+  if ((answer.expectedRole === "owner" || answer.expectedRole === "admin") && !emailVerified && accountAfterInvite !== false) {
+    if (!invite || invite.role !== answer.expectedRole) return explainInviteAnswerMiss(db, answer.inviteId, answer.email, answer.nowIso, answer.expectedRole);
+    return {
+      status: 403,
+      code: "INVITE_NEEDS_VERIFIED_EMAIL",
+      message: "An owner or admin invite needs a verified email, or an account that existed before the invite; ask for a new invite",
+    };
+  }
+  const acceptedHere = "AND EXISTS (SELECT 1 FROM studio_org_invites WHERE id = ? AND status = 'accepted' AND responded_by = ? AND responded_at = ?)";
+  const [closed, joined] = await db.batch([
+    db
+      .prepare(
+        `UPDATE studio_org_invites SET status = 'accepted', responded_at = ?, responded_by = ?
+         WHERE id = ? AND status = 'pending' AND email = ? AND expires_at > ? AND role = ?
+           AND EXISTS (
+             SELECT 1 FROM studio_org_members m
+             WHERE m.org_id = studio_org_invites.org_id AND m.user_id = studio_org_invites.invited_by
+               AND (m.role = 'owner' OR (m.role = 'admin' AND studio_org_invites.role <> 'owner'))
+           )`,
+      )
+      .bind(answer.nowIso, answer.userId, answer.inviteId, answer.email, answer.nowIso, answer.expectedRole),
+    db
+      .prepare(
+        `INSERT INTO studio_org_members (org_id, user_id, role, created_at)
+         SELECT org_id, ?, role, ? FROM studio_org_invites
+         WHERE id = ? AND status = 'accepted' AND responded_by = ? AND responded_at = ?
+         ON CONFLICT(org_id, user_id) DO NOTHING`,
+      )
+      .bind(answer.userId, answer.nowIso, answer.inviteId, answer.userId, answer.nowIso),
+    ...personalOrgCleanupStatements(db, answer.userId, acceptedHere, [answer.inviteId, answer.userId, answer.nowIso]),
+  ]);
+  if ((closed?.meta.changes ?? 0) === 0) return explainInviteAnswerMiss(db, answer.inviteId, answer.email, answer.nowIso, answer.expectedRole);
+  const row = await db
+    .prepare("SELECT org_id, role FROM studio_org_invites WHERE id = ? LIMIT 1")
+    .bind(answer.inviteId)
+    .first<{ org_id: string; role: StudioOrgRole }>();
+  return { orgId: row?.org_id ?? "", role: row?.role ?? "viewer", joined: (joined?.meta.changes ?? 0) > 0, emailVerified, accountAfterInvite };
+}
+
+/**
+ * The statements that remove a user's personal org, but only one that is truly empty: nobody else in it, no pending
+ * invite, no project, agent token, vault secret, Cloudflare token, connection or connected project (story 11.16
+ * review). The conditions are in the DELETE itself, so the check and the delete are one step; the members go only once
+ * the org is gone. `extra` adds a further condition (bound by `extraBinds`), such as "the invite was accepted in this
+ * request" inside the accept batch.
+ */
+function personalOrgCleanupStatements(db: D1Like, userId: string, extra = "", extraBinds: unknown[] = []) {
+  const orgId = `org_personal_${userId}`;
+  const holds = (table: string) => `NOT EXISTS (SELECT 1 FROM ${table} WHERE org_id = ?)`;
+  return [
+    db
+      .prepare(
+        `DELETE FROM studio_orgs
+         WHERE id = ?
+           AND NOT EXISTS (SELECT 1 FROM studio_org_members WHERE org_id = ? AND user_id <> ?)
+           AND NOT EXISTS (SELECT 1 FROM studio_org_invites WHERE org_id = ? AND status = 'pending')
+           AND ${holds("projects")} AND ${holds("studio_mcp_tokens")} AND ${holds("studio_secret_vault")}
+           AND ${holds("deploy_tokens")} AND ${holds("studio_connections_metadata")} AND ${holds("connected_projects")}
+           ${extra}`,
+      )
+      .bind(orgId, orgId, userId, orgId, orgId, orgId, orgId, orgId, orgId, orgId, ...extraBinds),
+    db.prepare("DELETE FROM studio_org_members WHERE org_id = ? AND NOT EXISTS (SELECT 1 FROM studio_orgs WHERE id = ?)").bind(orgId, orgId),
+  ];
+}
+
+/** A user row's createdAt as epoch ms, whatever form it was stored in (ISO text, SQLite datetime, or a number). */
+function userCreatedMs(value: unknown): number | null {
+  if (typeof value === "number") return value < 1e12 ? value * 1000 : value;
+  if (typeof value !== "string" || value === "") return null;
+  if (/^\d+$/.test(value)) return userCreatedMs(Number(value));
+  const ms = Date.parse(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(value) ? `${value.replace(" ", "T")}Z` : value);
+  return Number.isNaN(ms) ? null : ms;
 }
 
 // Story 0.21 (threat model audit 18 / B16): the custom login and signup call auth.api.* directly, which skips Better
@@ -1623,11 +1827,12 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
       return c.json({ error: { code: "ORG_SLUG_EXISTS", message: `Organization slug "${slug}" already exists` } }, 409);
     }
 
-    await cleanupUnusedPersonalOrg(db, resolved.caller.userId);
-
+    // The new org and the cleanup of an empty personal org are one batch: if the insert fails (a slug race), nothing
+    // is removed.
     await db.batch([
       db.prepare("INSERT INTO studio_orgs (id, slug, name, created_at) VALUES (?, ?, ?, ?)").bind(orgId, slug, parsed.data.name, nowIso),
       db.prepare("INSERT INTO studio_org_members (org_id, user_id, role, created_at) VALUES (?, ?, 'owner', ?)").bind(orgId, resolved.caller.userId, nowIso),
+      ...personalOrgCleanupStatements(db, resolved.caller.userId),
     ]);
 
     await recordStudioAuditLog(db, {
@@ -1893,7 +2098,29 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
       role: row.role,
       joinedAt: row.created_at,
     }));
-    return c.json({ members }, 200);
+    if (!showEmail) {
+      return c.json({ members }, 200);
+    }
+    // Story 11.16: owners and admins also see the open invites, as the email that was typed (no account is looked up).
+    const inviteRows = await db
+      .prepare(
+        `SELECT i.id, i.email, i.role, i.created_at, i.expires_at, i.invited_by, u."name" AS invited_by_name
+         FROM studio_org_invites i
+         LEFT JOIN "user" u ON u."id" = i.invited_by
+         WHERE i.org_id = ? AND i.status = 'pending' AND i.expires_at > ?
+         ORDER BY i.created_at ASC, i.id ASC`,
+      )
+      .bind(orgId, new Date().toISOString())
+      .all<{ id: string; email: string; role: StudioOrgRole; created_at: string; expires_at: string; invited_by: string; invited_by_name: string | null }>();
+    const invites = (inviteRows.results ?? []).map((row) => ({
+      id: row.id,
+      email: row.email,
+      role: row.role,
+      invitedBy: { userId: row.invited_by, name: row.invited_by_name },
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+    }));
+    return c.json({ members, invites }, 200);
   });
 
   router.post("/api/orgs/:orgId/members", async (c) => {
@@ -1948,15 +2175,29 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
       return c.json({ error: { code: "INVALID_MEMBER", issues: parsed.error.issues } }, 400);
     }
 
-    let targetUserId = parsed.data.userId;
-    if (!targetUserId && parsed.data.email) {
-      const userRow = await db.prepare('SELECT "id" FROM "user" WHERE "email" = ? LIMIT 1').bind(parsed.data.email).first<{ id: string }>();
-      targetUserId = userRow?.id;
+    // Story 11.16: the target is a current member (by id, or by the email of a member, which owners and admins already
+    // see in the list). Anyone else is invited by email and joins only by accepting, so the answer never says whether an
+    // email is registered, and nobody's name or personal org is touched before they agree.
+    const inviteEmail = parsed.data.email ? normalizeInviteEmail(parsed.data.email) : null;
+    const existing = parsed.data.userId
+      ? await db
+          .prepare("SELECT user_id, role, created_at FROM studio_org_members WHERE org_id = ? AND user_id = ? LIMIT 1")
+          .bind(orgId, parsed.data.userId)
+          .first<{ user_id: string; role: StudioOrgRole; created_at: string }>()
+      : inviteEmail
+        ? await db
+            .prepare(
+              `SELECT m.user_id, m.role, m.created_at FROM studio_org_members m
+               JOIN "user" u ON u."id" = m.user_id
+               WHERE m.org_id = ? AND lower(u."email") = ? LIMIT 1`,
+            )
+            .bind(orgId, inviteEmail)
+            .first<{ user_id: string; role: StudioOrgRole; created_at: string }>()
+        : null;
+    if (!existing && !inviteEmail) {
+      return c.json({ error: { code: "MEMBER_NOT_FOUND", message: "Target user is not a member of this organization; invite people by email" } }, 404);
     }
-
-    if (!targetUserId) {
-      return c.json({ error: { code: "USER_NOT_FOUND", message: "Target user not found" } }, 404);
-    }
+    const targetUserId = existing?.user_id ?? null;
 
     const normalizedRole = normalizeOrgRole(parsed.data.role);
     if (normalizedRole === "owner" && callerMember.role !== "owner") {
@@ -1964,11 +2205,13 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
         orgId,
         actorType: resolved.caller.author.type,
         actorId: resolved.caller.author.id,
-        action: "org.member.add",
+        action: existing ? "org.member.add" : "org.member.invite",
         status: "forbidden",
         targetRef: targetUserId,
         details: {
+          code: "FORBIDDEN_ROLE",
           targetUserId,
+          ...(existing ? {} : { email: inviteEmail }),
           requestedRole: normalizedRole,
           callerRole: callerMember.role,
         },
@@ -1987,11 +2230,7 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
 
     // Story 11.15: adding someone who is already a member changes their role, so it takes the role change's guards (only an
     // owner touches an owner; never the last owner).
-    const existing = await db
-      .prepare("SELECT role, created_at FROM studio_org_members WHERE org_id = ? AND user_id = ? LIMIT 1")
-      .bind(orgId, targetUserId)
-      .first<{ role: StudioOrgRole; created_at: string }>();
-    if (existing) {
+    if (existing && targetUserId) {
       const refusal =
         (await memberChangeRefusal(db, orgId, callerMember.role, existing.role, normalizedRole)) ??
         (existing.role === normalizedRole
@@ -2032,55 +2271,261 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
       return c.json({ member: existingPayload, ...existingPayload }, 201);
     }
 
-    const nowIso = new Date().toISOString();
-
-    await cleanupUnusedPersonalOrg(db, targetUserId);
-
-    // A member added meanwhile is left as it is (its role changes only through the guarded path above).
-    const inserted = await db
-      .prepare(
-        `INSERT INTO studio_org_members (org_id, user_id, role, created_at)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT(org_id, user_id) DO NOTHING`,
-      )
-      .bind(orgId, targetUserId, normalizedRole, nowIso)
-      .run();
-    if (inserted.meta.changes === 0) {
-      const raced: MemberChangeRefusal = {
-        status: 409,
-        code: "MEMBER_CHANGED",
-        message: "This member changed while the request ran; reload the members and try again",
-      };
-      await auditMemberRefusal(
-        db,
-        resolved.caller,
+    // Story 11.16: everyone else gets a pending invite, the same answer whether or not the email has an account. The
+    // audit names the email typed, never a user it may belong to.
+    const email = inviteEmail as string;
+    const invite = await writeOrgInvite(db, { orgId, email, role: normalizedRole, callerUserId: resolved.caller.userId, nowIso: new Date().toISOString() });
+    if (!invite) {
+      await recordStudioAuditLog(db, {
         orgId,
-        "org.member.add",
-        targetUserId,
-        raced,
-        { requestedRole: normalizedRole, callerRole: callerMember.role },
-        c.req.raw,
-      );
-      return c.json({ error: { code: raced.code, message: raced.message } }, raced.status);
+        actorType: resolved.caller.author.type,
+        actorId: resolved.caller.author.id,
+        action: "org.member.invite",
+        status: "forbidden",
+        details: { code: "FORBIDDEN_ROLE", email, requestedRole: normalizedRole, callerRole: callerMember.role, changedDuringRequest: true },
+        request: c.req.raw,
+      });
+      return c.json({ error: { code: "FORBIDDEN_ROLE", message: "Your role in this organization changed; you can no longer make this invite" } }, 403);
     }
-
     await recordStudioAuditLog(db, {
       orgId,
       actorType: resolved.caller.author.type,
       actorId: resolved.caller.author.id,
-      action: "org.member.add",
+      action: "org.member.invite",
       status: "succeeded",
-      details: { targetUserId, role: normalizedRole },
+      targetRef: invite.id,
+      details: { inviteId: invite.id, email, role: normalizedRole },
+      request: c.req.raw,
     });
+    return c.json({ invite: { id: invite.id, email, role: normalizedRole, status: "pending", createdAt: invite.createdAt, expiresAt: invite.expiresAt } }, 202);
+  });
 
-    const memberPayload = {
+  // Story 11.16: an owner or admin cancels an open invite (only an owner cancels an invite to be an owner). Cancelling one
+  // already cancelled answers the same; one already answered is closed.
+  router.delete("/api/orgs/:orgId/invites/:inviteId", async (c) => {
+    const resolved = await resolveStudioCaller(c.env, c.req.raw);
+    if (!resolved.ok) {
+      return c.json({ error: resolved.error }, 401);
+    }
+    const orgId = c.req.param("orgId");
+    const inviteId = c.req.param("inviteId");
+    const db = c.env.STUDIO_DB;
+    const inviteIdValid = INVITE_ID_PATTERN.test(inviteId);
+    const auditInviteId = inviteIdValid ? inviteId : null;
+
+    const tokenRefusal = await refuseTokenOnMembersRoute(db, resolved.caller, "org.member.invite_cancel", orgId, null, c.req.raw);
+    if (tokenRefusal) {
+      return c.json({ error: tokenRefusal }, 403);
+    }
+    const callerMember = await db
+      .prepare("SELECT role FROM studio_org_members WHERE org_id = ? AND user_id = ? LIMIT 1")
+      .bind(orgId, resolved.caller.userId)
+      .first<{ role: StudioOrgRole }>();
+    if (!callerMember || !canManageOrg(callerMember.role)) {
+      await recordStudioAuditLog(db, {
+        orgId,
+        actorType: resolved.caller.author.type,
+        actorId: resolved.caller.author.id,
+        action: "org.member.invite_cancel",
+        status: "forbidden",
+        targetRef: auditInviteId,
+        details: { code: "FORBIDDEN_ROLE", inviteId: auditInviteId, callerRole: callerMember?.role ?? null },
+        request: c.req.raw,
+      });
+      return c.json({ error: { code: "FORBIDDEN_ROLE", message: "Only owner or admin can manage organization members" } }, 403);
+    }
+    const notFound = { error: { code: "INVITE_NOT_FOUND", message: "No invite with that id in this organization" } };
+    if (!inviteIdValid) {
+      return c.json(notFound, 404);
+    }
+    const invite = await db
+      .prepare("SELECT role, email, status FROM studio_org_invites WHERE id = ? AND org_id = ? LIMIT 1")
+      .bind(inviteId, orgId)
+      .first<{ role: StudioOrgRole; email: string; status: string }>();
+    if (!invite) {
+      return c.json(notFound, 404);
+    }
+    const roles = inviteCallerRoles(invite.role);
+    const nowIso = new Date().toISOString();
+    const res = await db
+      .prepare(
+        `UPDATE studio_org_invites SET status = 'cancelled', responded_at = ?, responded_by = ?
+         WHERE id = ? AND org_id = ? AND status = 'pending' AND role = ? AND ${callerStillAllowedSql(roles)}`,
+      )
+      .bind(nowIso, resolved.caller.userId, inviteId, orgId, invite.role, orgId, resolved.caller.userId, ...roles)
+      .run();
+    if (res.meta.changes === 0) {
+      const now = await db
+        .prepare("SELECT status, role FROM studio_org_invites WHERE id = ? AND org_id = ? LIMIT 1")
+        .bind(inviteId, orgId)
+        .first<{ status: string; role: StudioOrgRole }>();
+      if (now?.status === "cancelled") {
+        return c.json({ ok: true, id: inviteId, status: "cancelled" }, 200);
+      }
+      if (now && now.status !== "pending") {
+        return c.json({ error: { code: "INVITE_CLOSED", message: "This invite was already answered" } }, 409);
+      }
+      await recordStudioAuditLog(db, {
+        orgId,
+        actorType: resolved.caller.author.type,
+        actorId: resolved.caller.author.id,
+        action: "org.member.invite_cancel",
+        status: "forbidden",
+        targetRef: inviteId,
+        details: { code: "FORBIDDEN_ROLE", inviteId, email: invite.email, inviteRole: now?.role ?? invite.role, callerRole: callerMember.role },
+        request: c.req.raw,
+      });
+      return c.json({ error: { code: "FORBIDDEN_ROLE", message: "Only an organization owner can cancel an invite to be an owner" } }, 403);
+    }
+    await recordStudioAuditLog(db, {
       orgId,
-      userId: targetUserId,
-      role: normalizedRole,
-      createdAt: nowIso,
-    };
+      actorType: resolved.caller.author.type,
+      actorId: resolved.caller.author.id,
+      action: "org.member.invite_cancel",
+      status: "succeeded",
+      targetRef: inviteId,
+      details: { inviteId, email: invite.email, role: invite.role },
+      request: c.req.raw,
+    });
+    return c.json({ ok: true, id: inviteId, status: "cancelled" }, 200);
+  });
 
-    return c.json({ member: memberPayload, ...memberPayload }, 201);
+  // Story 11.16: the signed-in person's own open invites (by their account's email), with the org and who invited them.
+  // Human sessions only: a token never answers an invite.
+  const refuseTokenOnMyInvites = (caller: StudioCaller) =>
+    caller.kind === "session" ? null : { code: "FORBIDDEN_TOKEN_CALLER", message: "MCP tokens cannot see or answer invites; sign in to Studio" };
+
+  router.get("/api/me/invites", async (c) => {
+    const resolved = await resolveStudioCaller(c.env, c.req.raw);
+    if (!resolved.ok) {
+      return c.json({ error: resolved.error }, 401);
+    }
+    const refusal = refuseTokenOnMyInvites(resolved.caller);
+    if (refusal || resolved.caller.kind !== "session") {
+      return c.json({ error: refusal }, 403);
+    }
+    const db = c.env.STUDIO_DB;
+    const rows = await db
+      .prepare(
+        `SELECT i.id, i.org_id, o.name AS org_name, i.role, i.created_at, i.expires_at, u."name" AS invited_by_name
+         FROM studio_org_invites i
+         JOIN studio_orgs o ON o.id = i.org_id
+         LEFT JOIN "user" u ON u."id" = i.invited_by
+         WHERE i.email = ? AND i.status = 'pending' AND i.expires_at > ?
+           AND NOT EXISTS (SELECT 1 FROM studio_org_members m WHERE m.org_id = i.org_id AND m.user_id = ?)
+         ORDER BY i.created_at ASC, i.id ASC`,
+      )
+      .bind(normalizeInviteEmail(resolved.caller.email), new Date().toISOString(), resolved.caller.userId)
+      .all<{ id: string; org_id: string; org_name: string; role: StudioOrgRole; created_at: string; expires_at: string; invited_by_name: string | null }>();
+    const invites = (rows.results ?? []).map((row) => ({
+      id: row.id,
+      orgId: row.org_id,
+      orgName: row.org_name,
+      role: row.role,
+      invitedByName: row.invited_by_name,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+    }));
+    return c.json({ invites }, 200);
+  });
+
+  // Story 11.16: accept an invite. The membership is made with the invite's role, and only then is the person's unused
+  // personal org cleaned up.
+  router.post("/api/me/invites/:inviteId/accept", async (c) => {
+    const resolved = await resolveStudioCaller(c.env, c.req.raw);
+    if (!resolved.ok) {
+      return c.json({ error: resolved.error }, 401);
+    }
+    const refusal = refuseTokenOnMyInvites(resolved.caller);
+    if (refusal || resolved.caller.kind !== "session") {
+      return c.json({ error: refusal }, 403);
+    }
+    const inviteId = c.req.param("inviteId");
+    if (!INVITE_ID_PATTERN.test(inviteId)) {
+      return c.json({ error: { code: INVITE_NOT_FOUND.code, message: INVITE_NOT_FOUND.message } }, 404);
+    }
+    const parsed = AcceptInviteBodySchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: { code: "INVALID_INVITE_ANSWER", message: "Say which role you are accepting (expectedRole)", issues: parsed.error.issues } }, 400);
+    }
+    const db = c.env.STUDIO_DB;
+    const nowIso = new Date().toISOString();
+    const result = await acceptOrgInvite(db, {
+      inviteId,
+      userId: resolved.caller.userId,
+      email: normalizeInviteEmail(resolved.caller.email),
+      nowIso,
+      expectedRole: parsed.data.expectedRole,
+    });
+    if ("status" in result) {
+      return c.json({ error: { code: result.code, message: result.message } }, result.status);
+    }
+    await recordStudioAuditLog(db, {
+      orgId: result.orgId,
+      actorType: resolved.caller.author.type,
+      actorId: resolved.caller.author.id,
+      action: "org.member.invite_accept",
+      status: "succeeded",
+      targetRef: inviteId,
+      details: {
+        inviteId,
+        userId: resolved.caller.userId,
+        role: result.role,
+        joined: result.joined,
+        emailVerified: result.emailVerified,
+        accountCreatedAfterInvite: result.accountAfterInvite,
+      },
+      request: c.req.raw,
+    });
+    const member = await db
+      .prepare("SELECT role, created_at FROM studio_org_members WHERE org_id = ? AND user_id = ? LIMIT 1")
+      .bind(result.orgId, resolved.caller.userId)
+      .first<{ role: StudioOrgRole; created_at: string }>();
+    return c.json(
+      { member: { orgId: result.orgId, userId: resolved.caller.userId, role: member?.role ?? result.role, joinedAt: member?.created_at ?? nowIso } },
+      200,
+    );
+  });
+
+  router.post("/api/me/invites/:inviteId/decline", async (c) => {
+    const resolved = await resolveStudioCaller(c.env, c.req.raw);
+    if (!resolved.ok) {
+      return c.json({ error: resolved.error }, 401);
+    }
+    const refusal = refuseTokenOnMyInvites(resolved.caller);
+    if (refusal || resolved.caller.kind !== "session") {
+      return c.json({ error: refusal }, 403);
+    }
+    const inviteId = c.req.param("inviteId");
+    if (!INVITE_ID_PATTERN.test(inviteId)) {
+      return c.json({ error: { code: INVITE_NOT_FOUND.code, message: INVITE_NOT_FOUND.message } }, 404);
+    }
+    const db = c.env.STUDIO_DB;
+    const nowIso = new Date().toISOString();
+    const email = normalizeInviteEmail(resolved.caller.email);
+    const declined = await db
+      .prepare(
+        `UPDATE studio_org_invites SET status = 'declined', responded_at = ?, responded_by = ?
+         WHERE id = ? AND email = ? AND status = 'pending'
+         RETURNING org_id`,
+      )
+      .bind(nowIso, resolved.caller.userId, inviteId, email)
+      .first<{ org_id: string }>();
+    if (!declined) {
+      const miss = await explainInviteAnswerMiss(db, inviteId, email, nowIso);
+      return c.json({ error: { code: miss.code, message: miss.message } }, miss.status);
+    }
+    await recordStudioAuditLog(db, {
+      orgId: declined.org_id,
+      actorType: resolved.caller.author.type,
+      actorId: resolved.caller.author.id,
+      action: "org.member.invite_decline",
+      status: "succeeded",
+      targetRef: inviteId,
+      details: { inviteId, userId: resolved.caller.userId },
+      request: c.req.raw,
+    });
+    return c.json({ ok: true, id: inviteId, status: "declined" }, 200);
   });
 
   router.patch("/api/orgs/:orgId/members/:userId", async (c) => {

@@ -345,3 +345,26 @@ export function templateExtras(template: { entities: readonly string[]; workflow
   if (flows > 0) parts.push(`${flows} ${flows === 1 ? "workflow" : "workflows"}`);
   return parts.join(" and ");
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Story 11.9: the failing workflows "Needs attention" lists.
+
+/** A workflow that failed in the environment in view, by name (its id when the blueprint no longer has it). */
+export interface FailingWorkflow {
+  workflowId: string;
+  name: string;
+  failedCount: number;
+}
+
+/** The health summary's failing workflows (most failed first, as the server orders them), named from the blueprint. */
+export function failingWorkflows(
+  top: ReadonlyArray<{ workflowId: string; failedCount: number }> | undefined,
+  workflows: ReadonlyArray<{ id: string; name?: string }> | undefined,
+): FailingWorkflow[] {
+  return (top ?? [])
+    .filter((w) => w.failedCount > 0)
+    .map((w) => {
+      const name = workflows?.find((candidate) => candidate.id === w.workflowId)?.name?.trim();
+      return { workflowId: w.workflowId, name: name || w.workflowId, failedCount: w.failedCount };
+    });
+}

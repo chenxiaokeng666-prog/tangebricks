@@ -14,6 +14,7 @@ import { createStudioApiApp } from "../src/index.ts";
 import type { StudioApiEnv } from "../src/index.ts";
 import { buildFlipDateSql, buildRouteGroupTrafficSql, buildTimeline, floorToHourIso, summarizeTrafficRows } from "../src/connected-projects.ts";
 import { queryAnalyticsEngineSql, sharedRequestBudget } from "../../../packages/deploy/src/provisioner/cloudflare.ts";
+import { joinOrgDirectly } from "./org-member.ts";
 
 const rawEnv = env as unknown as StudioApiEnv;
 const studioDb = rawEnv.STUDIO_DB as D1Like;
@@ -220,7 +221,7 @@ beforeEach(async () => {
   other = await signup("other-cp@example.com");
   orgId = (await call("/api/orgs", { token: owner.token, body: { name: "Shop Org", slug: "shop-org" } })).json.id;
   otherOrgId = (await call("/api/orgs", { token: other.token, body: { name: "Other Org", slug: "other-org" } })).json.id;
-  await call(`/api/orgs/${orgId}/members`, { token: owner.token, body: { userId: viewer.userId, role: "viewer" } });
+  await joinOrgDirectly(studioDb, orgId, viewer.userId, "viewer");
   const created = await call(`/api/orgs/${orgId}/cloudflare-tokens`, { token: owner.token, body: { accountId: ACCOUNT_ID, token: CF_TOKEN } });
   expect(created.status).toBe(201);
   tokenRef = created.json.tokenRef;

@@ -1087,8 +1087,29 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
         console.error("studio_connections_metadata.authorized_at column not added:", error instanceof Error ? error.message : error);
       }
     });
+  // Story 11.16: in-app invites to an organization (migration 0014 is a no-op; the table is made here). An invite is
+  // pending until the invited person accepts or declines it, an owner or admin cancels it, or it expires. At most one
+  // pending invite per org and email.
+  await db.batch([
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS studio_org_invites (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, email TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'builder', 'viewer')), invited_by TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined', 'cancelled')), created_at TEXT NOT NULL, expires_at TEXT NOT NULL, responded_at TEXT, responded_by TEXT, issued_at TEXT)",
+    ),
+    db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS studio_org_invites_pending_idx ON studio_org_invites(org_id, email) WHERE status = 'pending'"),
+    db.prepare("CREATE INDEX IF NOT EXISTS studio_org_invites_email_idx ON studio_org_invites(email, status)"),
+  ]);
+  // Story 11.16 review: when the invite was first issued (a refresh never moves it; created_at and expires_at do). The
+  // account-age check for an owner or admin accept compares against it. Earlier builds of this story made the table
+  // without the column, so it is added here too; a row without it falls back to created_at.
+  await db
+    .prepare("ALTER TABLE studio_org_invites ADD COLUMN issued_at TEXT")
+    .run()
+    .catch((error: unknown) => {
+      if (!/duplicate column name/i.test(error instanceof Error ? `${error.message} ${String((error as { cause?: unknown }).cause ?? "")}` : String(error))) {
+        console.error("studio_org_invites.issued_at column not added:", error instanceof Error ? error.message : error);
+      }
+    });
   // Story 11.11: a token saved while it still lacks a permission (the connect sheet's Re-check finishes it). Added here
-  // only, as last_used_at is (migration 0014 is a no-op for the same reason as 0011).
+  // only, as last_used_at is (migration 0015 is a no-op for the same reason as 0011).
   await db
     .prepare("ALTER TABLE deploy_tokens ADD COLUMN pending_at TEXT")
     .run()

@@ -672,6 +672,41 @@ describe("Story 5.5 — Studio API Drift Detection & One-Click Rollback", () => 
     expect(cp.calls.some((call) => call.action === "restore_d1")).toBe(false);
   });
 
+  it("story 11.5: a rollback bound to the deploy its dry run showed is refused (409 ROLLBACK_LIVE_CHANGED) when another is live, and changes nothing", async () => {
+    const project = `cp5-live-changed-${testCounter}`;
+    const { depV1, depV2 } = await deployTwiceWithMigration(project);
+    const dry = await callStudio(`/api/projects/${project}/environments/preview/rollback`, {
+      token: ownerSessionToken,
+      body: { targetDeploymentId: depV1.deployId, dryRun: true },
+    });
+    expect(dry.status).toBe(200);
+    expect(((await dry.json()) as { rollbackFromDeploymentId: string }).rollbackFromDeploymentId).toBe(depV2.deployId);
+
+    // reviewed against another deploy than the live one: refused, nothing recorded
+    const stale = await callStudio(`/api/projects/${project}/environments/preview/rollback`, {
+      token: ownerSessionToken,
+      body: { targetDeploymentId: depV1.deployId, expectedCurrentDeploymentId: "dep_reviewed_before" },
+    });
+    expect(stale.status).toBe(409);
+    const refused = (await stale.json()) as { ok: boolean; error: { code: string; currentDeploymentId: string; expectedCurrentDeploymentId: string } };
+    expect(refused.ok).toBe(false);
+    expect(refused.error).toMatchObject({
+      code: "ROLLBACK_LIVE_CHANGED",
+      currentDeploymentId: depV2.deployId,
+      expectedCurrentDeploymentId: "dep_reviewed_before",
+    });
+    const countRow = await studioDb.prepare("SELECT COUNT(*) AS n FROM deployments WHERE project_id = ?").bind(project).first<{ n: number }>();
+    expect(Number(countRow!.n)).toBe(2);
+
+    // the dry run's own live deploy: the rollback runs (and without the field, as before)
+    const bound = await callStudio(`/api/projects/${project}/environments/preview/rollback`, {
+      token: ownerSessionToken,
+      body: { targetDeploymentId: depV1.deployId, expectedCurrentDeploymentId: depV2.deployId },
+    });
+    expect(bound.status).toBe(200);
+    expect(((await bound.json()) as { rollbackFromDeploymentId: string }).rollbackFromDeploymentId).toBe(depV2.deployId);
+  });
+
   it("a deploy that migrates and then fails still leaves its restore point, and a later restoreData rollback uses it", async () => {
     const project = `cp5-restore-failed-${testCounter}`;
     await seedProjectRevision1(project);

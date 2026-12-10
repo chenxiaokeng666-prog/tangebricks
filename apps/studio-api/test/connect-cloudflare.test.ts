@@ -7,6 +7,7 @@ import studioSecretVaultSql from "../migrations/0002_studio_secret_vault.sql?raw
 import cp5DeployTokensSql from "../migrations/0003_cp5_deploy_tokens.sql?raw";
 import { app as studioApp } from "../src/index.ts";
 import type { StudioApiEnv } from "../src/index.ts";
+import { joinOrgDirectly } from "./org-member.ts";
 
 const rawEnv = env as unknown as StudioApiEnv;
 const studioDb = rawEnv.STUDIO_DB as D1Like;
@@ -116,10 +117,7 @@ describe("Story 5.2 — Connect Cloudflare API, Per-Permission Verifier, Environ
     const orgData = (await createOrgRes.json()) as { id: string };
     orgId = orgData.id;
 
-    await callStudio(`/api/orgs/${orgId}/members`, {
-      token: ownerSessionToken,
-      body: { userId: viewerData.user.id, role: "viewer" },
-    });
+    await joinOrgDirectly(studioDb, orgId, viewerData.user.id, "viewer");
 
     const createProjRes = await callStudio(`/api/orgs/${orgId}/projects`, {
       token: ownerSessionToken,
