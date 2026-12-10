@@ -1655,7 +1655,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
   // Mount Better Auth (/api/auth/*) and Organizations / Members / MCP Tokens (/api/orgs/*)
   app.route("/", createStudioAuthAndOrgRoutes({ sandboxPlatformFor: studioSandboxPlatformFor }));
   // Story 11.17: project routes added since index.ts stopped growing (routes/projects.ts: the rename).
-  app.route("/", createProjectRoutes());
+  app.route("/", createProjectRoutes({ sandboxPlatformFor: studioSandboxPlatformFor }));
 
   // Studio MCP endpoint (/mcp and /api/mcp) enforcing scoped MCP tokens, org isolation, RBAC, and audit log
   const handleStudioMcp = async (c: { req: { raw: Request }; env: StudioApiEnv }) => {

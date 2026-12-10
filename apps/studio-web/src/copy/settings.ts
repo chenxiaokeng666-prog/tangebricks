@@ -1,8 +1,8 @@
 import type { StudioOrgRole } from "../types.ts";
 
 // Story 11.16 (AD-10; EXPERIENCE.md Settings): the Settings page's words, and the invite the invited person answers.
-// Story 11.17 adds Project (the display name and the read-only slug) and Retention (moved from History); Danger zone
-// comes with story 11.18.
+// Story 11.17 adds Project (the display name and the read-only slug) and Retention (moved from History); story 11.18
+// adds Danger zone (deleting the project).
 
 const ROLE_WORD: Record<StudioOrgRole, string> = { owner: "Owner", admin: "Admin", builder: "Builder", viewer: "Viewer" };
 
@@ -18,7 +18,7 @@ export const SETTINGS_COPY = {
   title: "Settings",
   description: "Your project's name, who is in your organization, and how long Studio keeps your data.",
   sectionsLabel: "Settings sections",
-  sections: { project: "Project", members: "Members", retention: "Data retention" },
+  sections: { project: "Project", members: "Members", retention: "Data retention", danger: "Danger zone" },
 
   project: {
     heading: "Project",
@@ -38,6 +38,37 @@ export const SETTINGS_COPY = {
     copySlug: "Copy slug",
     copied: "Slug copied.",
     copyFailed: "Couldn't copy. Select the slug and copy it by hand.",
+  },
+
+  // Story 11.18: deleting the project. Honest about what goes (Studio's copy of the project) and what stays (the app
+  // on the user's Cloudflare account, which Studio never deletes).
+  danger: {
+    heading: "Delete this project",
+    intro: (name: string) => `Deleting ${name} removes it from Studio for everyone in your organization. It can't be undone.`,
+    deletedTitle: "What Studio deletes",
+    deleted: [
+      "The blueprint and its whole history: revisions, suggested changes and approval requests",
+      "Secrets and connections saved for this project",
+      "The hosted sandbox and its test data",
+      "Agent tokens that only work on this project",
+      "The project's name and data retention settings",
+    ],
+    keptTitle: "What keeps running",
+    keptNone: "Nothing of this project is deployed to your Cloudflare account, so nothing else is left behind.",
+    keptSome: "Studio doesn't touch your Cloudflare account. These environments keep running there until you remove them in Cloudflare:",
+    keptEnvironment: (env: string, account: string, revision: number | null) =>
+      `${env === "production" ? "Production" : "Preview"} on ${account}${revision !== null ? `, revision ${revision}` : ""}`,
+    environmentsLoading: "Checking where this project is deployed...",
+    environmentsFailed: "Studio couldn't check where this project is deployed. Anything deployed to your Cloudflare account keeps running.",
+    auditNote: "The organization's audit log keeps a record of who deleted the project and when.",
+    confirmLabel: (slug: string) => `Type ${slug} to confirm`,
+    confirmHelper: "The project's slug, exactly as shown.",
+    mismatch: "Type the slug exactly as shown.",
+    submit: "Delete project",
+    deleting: "Studio is deleting the project.",
+    typeFirst: "Type the project's slug first.",
+    deletedToast: (name: string) => `Deleted ${name}.`,
+    pendingToast: (name: string) => `Deleted ${name}. Studio is still clearing some of its data.`,
   },
 
   members: {

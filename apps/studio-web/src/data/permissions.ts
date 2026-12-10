@@ -25,6 +25,7 @@ export const STUDIO_ACTIONS = [
   "move_sandbox_to_byoc",
   "manage_members",
   "manage_agents",
+  "delete_project",
 ] as const;
 
 export type StudioAction = (typeof STUDIO_ACTIONS)[number];
@@ -53,6 +54,8 @@ export const PERMISSIONS: Record<StudioAction, readonly StudioOrgRole[]> = {
   manage_members: ["owner", "admin"],
   // Story 11.13: the org's agents (MCP tokens): their scopes and revoke, as the mcp-tokens API allows.
   manage_agents: ["owner", "admin"],
+  // Story 11.18: deleting a project (Settings, Danger zone), as DELETE /api/projects/:project allows.
+  delete_project: ["owner", "admin"],
 };
 
 /** What each action is, as the end of "Viewers can't …". */
@@ -73,6 +76,7 @@ const ACTION_PHRASE: Record<StudioAction, string> = {
   move_sandbox_to_byoc: "move the sandbox",
   manage_members: "manage members",
   manage_agents: "manage agents",
+  delete_project: "delete this project",
 };
 
 const ROLE_PLURAL: Record<StudioOrgRole, string> = { owner: "Owners", admin: "Admins", builder: "Builders", viewer: "Viewers" };

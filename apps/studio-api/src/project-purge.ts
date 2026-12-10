@@ -6,8 +6,8 @@ import type { SandboxDoNamespace, SandboxDoRpc } from "./sandbox-do.ts";
 // A project slug is global (`projects.project_id` is the primary key), and everything Studio keeps per project is keyed
 // by it: the Blueprint DO (named by the slug), each sandbox DO (`<slug>/<sandboxId>`), the test store (`<slug>/test`,
 // story 11.25) and the per-project STUDIO_DB rows.
-// When a project goes (today: with its org), all of that goes with it, so a later project with the same slug, in any
-// org, starts empty.
+// When a project goes (with its org, or on its own from Settings' Danger zone, story 11.18), all of that goes with it, so
+// a later project with the same slug, in any org, starts empty.
 //
 // Design (fix/reused-project-slug-state):
 //  1. Org delete writes a purge marker (studio_project_purges) for each of its projects in the same batch that removes
@@ -28,7 +28,9 @@ import type { SandboxDoNamespace, SandboxDoRpc } from "./sandbox-do.ts";
 // Purges are idempotent: a retry deletes what is left and is a no-op once nothing is.
 //
 // Kept on purpose: the audit logs (studio_audit_log, studio_audit_logs) and the onboarding analytics are org-scoped
-// records of what an org did; every read of them is scoped to the reader's org, so they are not project state.
+// records of what an org did; every read of them is scoped to the reader's org, so they are not project state. Also kept:
+// the org's own things a project only uses (its Cloudflare deploy tokens, pending or not, its connected apps, its
+// invites and members), and everything on the user's Cloudflare account: Studio never deletes a deployed app.
 
 /**
  * STUDIO_DB tables that hold state of one project, keyed by its slug (`column`). A table that does not exist yet (made
@@ -59,6 +61,9 @@ const PROJECT_STATE_TABLES: ReadonlyArray<{ table: string; column: string }> = [
   { table: "px_logs", column: "project_id" },
   { table: "px_http_rollups", column: "project_id" },
   { table: "px_queue_metrics", column: "project_id" },
+  // Story 11.18: agent tokens bound to the project (an org-wide token has no project_id) and its starter template.
+  { table: "studio_mcp_tokens", column: "project_id" },
+  { table: "studio_project_templates", column: "project_id" },
 ];
 
 /** The sandbox id Studio gives a project's sandbox when the caller names none (one per project). */
@@ -265,4 +270,64 @@ export async function hasLeftoverProjectState(db: D1Like, project: string, orgId
     if (isMissingTableOrColumn(error)) return false;
     throw error;
   }
+}
+
+/**
+ * Story 11.18: how recent a deploy's last sign of life must be for it to count as running. A sandbox deploy is recorded
+ * as running (story 8.11's 120 s rule); an environment deploy writes a deployment_steps row as each step finishes and
+ * its deployments row only at the end, so one with steps and no deployments row whose newest step is this recent is
+ * still running (or stopped a moment ago).
+ */
+const SANDBOX_DEPLOY_RUNNING_MS = 120_000;
+const ENV_DEPLOY_RUNNING_MS = 5 * 60_000;
+
+/**
+ * The SQL condition "no deploy of ?1 is running" (?2: sandbox deploys started after; ?3: environment deploy steps
+ * written after). A table that does not exist yet has nothing running.
+ */
+const NO_DEPLOY_RUNNING = `NOT EXISTS (SELECT 1 FROM sandbox_deploys WHERE project_id = ?1 AND status = 'running' AND started_at > ?2)
+  AND NOT EXISTS (
+    SELECT 1 FROM deployment_steps s
+    WHERE s.project_id = ?1 AND s.created_at > ?3
+      AND NOT EXISTS (SELECT 1 FROM deployments d WHERE d.deploy_id = s.deploy_id)
+      AND NOT EXISTS (SELECT 1 FROM sandbox_deploys sd WHERE sd.deploy_id = s.deploy_id)
+  )`;
+
+export type DeleteProjectResult = { deleted: true; pendingPurge: boolean } | { deleted: false; reason: "DEPLOY_RUNNING" | "PROJECT_NOT_FOUND" };
+
+/**
+ * Story 11.18: deletes one project of `orgId` and purges its state. One D1 batch (a transaction) writes the purge
+ * marker, deletes the project's agent tokens and template, and deletes the projects row, every statement guarded by the
+ * same "no deploy running" condition, so a deploy that is running refuses the whole delete and nothing changes. Then the
+ * state is purged (purgeDeletedProjects): a purge that fails keeps its marker, so the slug is claimed only through
+ * project create, which finishes it first. The caller has checked who may delete and the typed confirmation.
+ */
+export async function deleteProject(
+  env: StudioApiEnv,
+  project: string,
+  orgId: string,
+  options: Omit<PurgeProjectStateOptions, "claimedByOrgId"> & { now?: number } = {},
+): Promise<DeleteProjectResult> {
+  const db = env.STUDIO_DB;
+  const now = options.now ?? Date.now();
+  const deletedAt = new Date(now).toISOString();
+  const sandboxSince = new Date(now - SANDBOX_DEPLOY_RUNNING_MS).toISOString();
+  const envSince = new Date(now - ENV_DEPLOY_RUNNING_MS).toISOString();
+  const owned = `EXISTS (SELECT 1 FROM projects WHERE project_id = ?1 AND org_id = ?4) AND ${NO_DEPLOY_RUNNING}`;
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO studio_project_purges (project_id, org_id, requested_at)
+         SELECT ?1, ?4, ?5 WHERE ${owned}
+         ON CONFLICT(project_id) DO UPDATE SET org_id = excluded.org_id, requested_at = excluded.requested_at`,
+      )
+      .bind(project, sandboxSince, envSince, orgId, deletedAt),
+    db.prepare(`DELETE FROM studio_mcp_tokens WHERE project_id = ?1 AND ${owned}`).bind(project, sandboxSince, envSince, orgId),
+    db.prepare(`DELETE FROM studio_project_templates WHERE project_id = ?1 AND ${owned}`).bind(project, sandboxSince, envSince, orgId),
+    db.prepare(`DELETE FROM projects WHERE project_id = ?1 AND org_id = ?4 AND ${NO_DEPLOY_RUNNING}`).bind(project, sandboxSince, envSince, orgId),
+  ]);
+  const left = await db.prepare("SELECT org_id FROM projects WHERE project_id = ? LIMIT 1").bind(project).first<{ org_id: string }>();
+  if (left) return { deleted: false, reason: left.org_id === orgId ? "DEPLOY_RUNNING" : "PROJECT_NOT_FOUND" };
+  const pending = await purgeDeletedProjects(env, [project], orgId, options);
+  return { deleted: true, pendingPurge: pending.length > 0 };
 }

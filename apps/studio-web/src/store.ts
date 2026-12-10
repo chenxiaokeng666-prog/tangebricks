@@ -956,8 +956,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       ...(projectId !== state.activeProjectId ? projectSwitchReset(state, projectId) : {}),
       activeProjectId: projectId,
       selection: null,
-      // The connected page is the org's; a project opens on its own page.
-      ...(state.activeNav === "connected" ? { activeNav: "overview" as StudioNavTab } : {}),
+      // The connected page and the project list are the org's; a project opens on its own page.
+      ...(state.activeNav === "connected" || state.activeNav === "projects" ? { activeNav: "overview" as StudioNavTab } : {}),
     }));
     navigate();
   },

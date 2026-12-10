@@ -68,11 +68,9 @@ export const CONNECTED_WINDOWS = ["24h", "7d", "30d"] as const;
 export type ConnectedWindow = (typeof CONNECTED_WINDOWS)[number];
 /**
  * Story 11.16: the Settings page's sections (`section`). Members is the default. Story 11.17 builds Project and
- * Retention (the retention form moved from History); Danger zone arrives with story 11.18, and until then its links
- * open Members.
+ * Retention (the retention form moved from History); story 11.18 builds Danger zone (deleting the project).
  */
-const SETTINGS_SECTIONS = ["project", "members", "retention", "danger"] as const;
-export const BUILT_SETTINGS_SECTIONS = ["project", "members", "retention"] as const;
+export const BUILT_SETTINGS_SECTIONS = ["project", "members", "retention", "danger"] as const;
 type SettingsSection = (typeof BUILT_SETTINGS_SECTIONS)[number];
 
 /** How the current page is viewed: the search params of the routes, mirrored in the store. */
@@ -271,10 +269,13 @@ export const connectedSearchSchema = z.object({
   window: choice(CONNECTED_WINDOWS, "7d"),
 });
 
+/** Story 11.18 (AD-2): the org's project list has no view of its own: only the common params. */
+export const projectsSearchSchema = z.object({ ...commonSearch });
+
 /** Story 11.16 (AD-2): the Settings page's view: the environment (the common `env`) and the section (`section`). */
 export const settingsSearchSchema = z.object({
   ...commonSearch,
-  section: choice(SETTINGS_SECTIONS, "members"),
+  section: choice(BUILT_SETTINGS_SECTIONS, "members"),
 });
 
 /** Story 8.8: the Overview has no view of its own to keep (the backend health panel left it for Monitor). */
@@ -704,7 +705,7 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
     view.connectedApp = search.app ?? "";
     view.connectedWindow = search.window === "24h" || search.window === "30d" ? search.window : "7d";
   } else if (nav === "settings") {
-    view.settingsSection = search.section === "project" || search.section === "retention" ? search.section : "members";
+    view.settingsSection = BUILT_SETTINGS_SECTIONS.find((s) => s === search.section) ?? "members";
   } else if (nav === "monitor") {
     view.monitorWindow = search.window === "7d" ? "7d" : "24h";
     view.monitorTab = search.tab === "logs" || search.tab === "failing" ? search.tab : "runs";
@@ -780,7 +781,12 @@ export function hrefForState(state: StudioNavigationState): string | null {
   };
   let path: string;
   const nav = state.activeNav;
-  if (nav === "connected") {
+  if (nav === "projects") {
+    // Story 11.18: the org's project list (where Studio goes after a project is deleted). No search of its own.
+    const org = state.activeOrgId ?? state.orgs[0]?.id;
+    if (!org) return null;
+    path = `/o/${enc(org)}/projects`;
+  } else if (nav === "connected") {
     const org = state.activeOrgId ?? state.orgs[0]?.id;
     if (!org) return null;
     path = `/o/${enc(org)}/connected`;
