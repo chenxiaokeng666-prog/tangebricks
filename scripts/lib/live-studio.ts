@@ -443,7 +443,7 @@ export async function nodeBundler(input: { project: string; envName: string; fil
 /**
  * Story 11.2: the kits the live commands give Studio, built from this working tree (and from each release tree the
  * upgrade drill cut): Studio composes every real Worker from them with the same compose hosted Studio runs, so the CLI
- * uploads the bytes a hosted Studio would. Each release's kit is kept in its own folder (same catalog, other platform).
+ * uploads the bytes a hosted Studio would. Kits are kept by kit hash, so a release with the same catalog keeps its own kit.
  */
 export async function nodeKits(releaseRoots: ReadonlyArray<{ tag: string; root: string }> = []): Promise<NonNullable<StudioDeployOptions["kits"]>> {
   const { LOCAL_KITS_DIR, buildLocalKit, createFsKitSource } = await import("../../packages/deploy/src/kit/fs-source.ts");
@@ -456,7 +456,7 @@ export async function nodeKits(releaseRoots: ReadonlyArray<{ tag: string; root: 
   }
   const own = await buildLocalKit();
   pins.push(own);
-  return { source: createFsKitSource(dirs), pins, current: own.catalogVersion };
+  return { source: createFsKitSource(dirs), pins, current: own.kitHash };
 }
 
 /**

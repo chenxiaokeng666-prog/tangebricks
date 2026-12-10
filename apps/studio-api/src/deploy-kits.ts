@@ -1,50 +1,65 @@
-import { catalog } from "@tangebricks/assembler/catalog";
 import kitsLockJson from "../../../packages/deploy/kits.lock.json" with { type: "json" };
 import { ComposeRefusal, compose } from "../../../packages/deploy/src/kit/compose.ts";
 import type { ComposeResult } from "../../../packages/deploy/src/kit/compose.ts";
-import { KitsLockSchema } from "../../../packages/deploy/src/kit/manifest.ts";
+import { KitManifestSchema, KitsLockSchema } from "../../../packages/deploy/src/kit/manifest.ts";
 import type { KitPin } from "../../../packages/deploy/src/kit/manifest.ts";
-import { createAssetsKitSource, loadKitOncePerIsolate, lockedBricks, mismatchedBricks, selectKitPin } from "../../../packages/deploy/src/kit/source.ts";
+import {
+  KIT_MANIFEST_FILE,
+  createAssetsKitSource,
+  loadKitOncePerIsolate,
+  lockedBricks,
+  mismatchedBricks,
+  readCurrentKitPin,
+  selectKitPin,
+} from "../../../packages/deploy/src/kit/source.ts";
 import type { KitSource } from "../../../packages/deploy/src/kit/source.ts";
 
-// Story 11.2: how Studio builds a real Worker without a bundler. The build's assembled files and the kit for the build's
-// lock go through compose (packages/deploy/src/kit/compose.ts), the same function the CLI runs, so a hosted deploy and a
-// CLI deploy of one build upload the same bytes. Which kits exist: the released ones pinned in
-// packages/deploy/kits.lock.json, plus this Studio's own kit (pinned by PX_KIT_HASH at its deploy). Where they are read
-// from: Studio's static assets (KITS), or a source the caller injects (the CLI's kits on disk, tests).
+// Story 11.2: how Studio builds a real Worker without a bundler. The build's assembled files and a kit go through compose
+// (packages/deploy/src/kit/compose.ts), the same function the CLI runs, so a hosted deploy and a CLI deploy of one build
+// upload the same bytes. Which kits exist: the released ones pinned in packages/deploy/kits.lock.json, plus this
+// Studio's own kit (its pin written into its assets by `pnpm kit:build -- --assets` at its build). Where they are read
+// from: Studio's static assets (KITS), or a source the caller injects (the CLI's kits on disk, tests). Kits are keyed by
+// their hash everywhere: one catalog can have several kits (a release that changed only platform code).
 
 export interface StudioKitConfig {
   source: KitSource;
   /** Every kit Studio may compose with, oldest first. */
   pins: KitPin[];
-  /** This Studio's own catalog version: its kit is preferred when it fits a build's lock. */
+  /** The kit hash a new deploy prefers when it fits the build's lock (this Studio's own kit). */
   current?: string;
+  /** Studio's own kit, read once from its assets; added to `pins` and preferred. */
+  ownPin?: () => Promise<KitPin | null>;
 }
 
 const releasedPins: KitPin[] = KitsLockSchema.parse(kitsLockJson).kits;
-/** The catalog version Studio serves (its own kit's). */
-const currentCatalogVersion = catalog.catalogVersion ?? "current";
 
-/** The brick versions of the catalog Studio serves. */
-function currentBricks(): Record<string, string> {
-  return Object.fromEntries(Object.entries(catalog.bricks).map(([id, b]) => [id, b.manifest.version]));
+type StudioApiKitsBinding = { fetch(request: Request): Promise<Response> };
+
+// The assets of one Studio deployment never change, so its own pin is read once per isolate (per binding).
+const ownPins = new WeakMap<StudioApiKitsBinding, Promise<KitPin | null>>();
+function ownPinOf(assets: StudioApiKitsBinding): Promise<KitPin | null> {
+  let pin = ownPins.get(assets);
+  if (!pin) {
+    pin = readCurrentKitPin(assets).catch(() => null);
+    ownPins.set(assets, pin);
+  }
+  return pin;
 }
 
 /**
  * The kits a deploy composes with: an injected config (the CLI, tests), else Studio's KITS assets with the released pins
- * and this Studio's own kit. Null when there are none: the deploy then needs an injected bundler.
+ * and this Studio's own kit. Null when there is no KITS binding: the deploy then needs an injected bundler.
  */
-function studioKitConfig(env: { KITS?: StudioApiKitsBinding; PX_KIT_HASH?: string }, injected?: StudioKitConfig): StudioKitConfig | null {
+function studioKitConfig(env: { KITS?: StudioApiKitsBinding }, injected?: StudioKitConfig): StudioKitConfig | null {
   if (injected) return injected;
-  if (!env.KITS) return null;
-  const own = typeof env.PX_KIT_HASH === "string" && /^[0-9a-f]{64}$/.test(env.PX_KIT_HASH.trim()) ? env.PX_KIT_HASH.trim() : null;
-  const pins = [...releasedPins];
-  if (own && !pins.some((p) => p.kitHash === own))
-    pins.push({ catalogVersion: currentCatalogVersion, kitHash: own, release: "this-studio", bricks: currentBricks() });
-  return { source: createAssetsKitSource(env.KITS), pins, current: currentCatalogVersion };
+  const assets = env.KITS;
+  if (!assets) return null;
+  return {
+    source: createAssetsKitSource(assets),
+    pins: [...releasedPins],
+    ownPin: () => ownPinOf(assets),
+  };
 }
-
-type StudioApiKitsBinding = { fetch(request: Request): Promise<Response> };
 
 /** A deploy that cannot be composed: the code, the message and the details Studio answers with (nothing is uploaded). */
 interface KitDeployRefusal {
@@ -53,9 +68,29 @@ interface KitDeployRefusal {
   details?: Record<string, unknown>;
 }
 
+/** The pins and the preferred kit, with Studio's own kit added. */
+async function resolvePins(config: StudioKitConfig): Promise<{ pins: KitPin[]; current?: string }> {
+  const own = config.ownPin ? await config.ownPin() : null;
+  const pins = own && !config.pins.some((p) => p.kitHash === own.kitHash) ? [...config.pins, own] : config.pins;
+  const current = own?.kitHash ?? config.current;
+  return { pins, ...(current ? { current } : {}) };
+}
+
+/** A recorded kit the pins do not list, if its source still holds it (its manifest names its catalog). */
+async function pinFromSource(source: KitSource, kitHash: string): Promise<KitPin | null> {
+  const bytes = await source.read({ kitHash, catalogVersion: "" }, KIT_MANIFEST_FILE).catch(() => null);
+  if (!bytes) return null;
+  try {
+    const manifest = KitManifestSchema.parse(JSON.parse(new TextDecoder().decode(bytes)));
+    return { catalogVersion: manifest.catalogVersion, kitHash, release: "recorded", bricks: manifest.bricks };
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Composes one build for a deploy. `kitHash` (a rollback or redeploy of a recorded deployment) asks for exactly that kit;
- * otherwise the kit is chosen by the build's lock. Throws a KitDeployRefusal (as { refusal }) when it cannot.
+ * Composes one build for a deploy. `kitHash` (a rollback or a promotion of a recorded deployment) asks for exactly that
+ * kit; otherwise the kit is chosen by the build's lock, this Studio's own kit first. Throws a KitDeployRefusalError.
  */
 export async function composeBuildForDeploy(params: {
   config: StudioKitConfig;
@@ -66,10 +101,11 @@ export async function composeBuildForDeploy(params: {
   kitHash?: string;
 }): Promise<ComposeResult> {
   const { config, files } = params;
+  const { pins, current } = await resolvePins(config);
   const locked = lockedBricks(files);
   let pin: KitPin | null;
   if (params.kitHash) {
-    pin = config.pins.find((p) => p.kitHash === params.kitHash) ?? null;
+    pin = pins.find((p) => p.kitHash === params.kitHash) ?? (await pinFromSource(config.source, params.kitHash));
     if (!pin)
       throw kitRefusal({
         code: "KIT_NOT_FOUND",
@@ -77,9 +113,14 @@ export async function composeBuildForDeploy(params: {
         details: { kitHash: params.kitHash },
       });
   } else {
-    pin = selectKitPin(config.pins, locked, config.current);
+    if (pins.length === 0)
+      throw kitRefusal({
+        code: "KITS_NOT_CONFIGURED",
+        message: "This Studio has no deploy kit installed (build its assets with `pnpm kit:build -- --assets`); nothing was uploaded.",
+      });
+    pin = selectKitPin(pins, locked, current);
     if (!pin) {
-      const nearest = config.pins.find((p) => p.catalogVersion === config.current) ?? config.pins[config.pins.length - 1];
+      const nearest = pins.find((p) => p.kitHash === current) ?? pins[pins.length - 1];
       const mismatched = mismatchedBricks(nearest, locked);
       throw kitRefusal({
         code: "BUILD_SOURCE_MISMATCH",
@@ -120,7 +161,7 @@ function kitRefusal(refusal: KitDeployRefusal): KitDeployRefusalError {
  * "esbuild" asked for (deploy option `builder`, or PX_DEPLOY_BUILDER) while a bundler is there (a dev fallback).
  */
 export function kitsForDeploy(
-  env: { KITS?: StudioApiKitsBinding; PX_KIT_HASH?: string; PX_DEPLOY_BUILDER?: string },
+  env: { KITS?: StudioApiKitsBinding; PX_DEPLOY_BUILDER?: string },
   deploy: { kits?: StudioKitConfig; builder?: "kit" | "esbuild"; bundle?: unknown } | undefined,
 ): StudioKitConfig | null {
   const config = studioKitConfig(env, deploy?.kits);
@@ -133,6 +174,8 @@ export interface ComposedUploadFields {
   modules?: ComposeResult["modules"];
   mainModule?: string;
   kit?: { kitHash: string; catalogVersion: string };
+  /** The Workflow class the composed Worker exports (the kit's, not this Studio's current one). */
+  workflowClass?: string;
 }
 
 /** Composes for a deploy, a refusal thrown as the caller's own refusal error (`refuse`); nothing is uploaded on one. */
@@ -152,7 +195,12 @@ export async function composeOrRefuse(
   return {
     ...composed,
     bundleCode: new TextDecoder().decode(main.content),
-    fields: { modules: composed.modules, mainModule: composed.mainModule, kit: { kitHash: composed.kitHash, catalogVersion: composed.catalogVersion } },
+    fields: {
+      modules: composed.modules,
+      mainModule: composed.mainModule,
+      kit: { kitHash: composed.kitHash, catalogVersion: composed.catalogVersion },
+      workflowClass: composed.workflowClass,
+    },
   };
 }
 
@@ -164,4 +212,28 @@ export function kitRecordOf(upload: ComposedUploadFields | null | undefined): { 
 /** The composed parts of an upload, for the provisioner's bundle (none for a bundler-built one). */
 export function composedBundleParts(upload: ComposedUploadFields | null | undefined): { modules?: ComposeResult["modules"]; mainModule?: string } {
   return upload?.modules && upload.mainModule ? { modules: upload.modules, mainModule: upload.mainModule } : {};
+}
+
+/**
+ * Story 11.2: the kit a promotion composes with: the one the source environment was deployed with, when it runs the same
+ * build, so Production runs exactly the kit Preview tested. Undefined otherwise (the build's lock chooses).
+ */
+export async function promotedKitHash(
+  db: { prepare(sql: string): { bind(...values: unknown[]): { first<T>(): Promise<T | null> } } },
+  project: string,
+  fromEnv: string | undefined,
+  buildHash: string,
+): Promise<string | undefined> {
+  if (!fromEnv) return undefined;
+  const row = await db
+    .prepare("SELECT build_hash, deployed_state_json FROM project_environments WHERE project_id = ? AND env_name = ? LIMIT 1")
+    .bind(project, fromEnv)
+    .first<{ build_hash: string | null; deployed_state_json: string | null }>();
+  if (!row || row.build_hash !== buildHash || !row.deployed_state_json) return undefined;
+  try {
+    const kitHash = (JSON.parse(row.deployed_state_json) as { kitHash?: unknown }).kitHash;
+    return typeof kitHash === "string" ? kitHash : undefined;
+  } catch {
+    return undefined;
+  }
 }

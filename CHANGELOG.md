@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Real deploys from the hosted Studio (story 11.2).** A Studio running as a Worker now builds the app's Worker from a
   prebuilt deploy kit (`pnpm kit:build`) kept in its own static assets, instead of refusing with
   `DEPLOY_BUNDLER_NOT_CONFIGURED`. The CLI composes the same way, so both upload the same bytes. Each deployment records
-  its kit, and a rollback replays exactly that kit. See "Deploy kits" in [docs/live-deploy.md](docs/live-deploy.md).
+  its kit; a rollback replays exactly that kit and a promotion keeps the kit Preview ran. Kits are kept by their hash, so a
+  release that changes only platform code keeps its older kit too. See "Deploy kits" in [docs/live-deploy.md](docs/live-deploy.md).
 
 ### Changed
 

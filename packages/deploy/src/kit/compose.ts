@@ -89,6 +89,8 @@ export interface ComposeResult {
   bundleSha: string;
   kitHash: string;
   catalogVersion: string;
+  /** The GraphRunner Workflow class the entry exports (the kit's): what the Workflow binding names. */
+  workflowClass: string;
   publicMode: boolean;
 }
 
@@ -241,7 +243,19 @@ export async function compose(input: ComposeInput): Promise<ComposeResult> {
       throw new ComposeRefusal("COMPOSE_DYNAMIC_IMPORT", `${path} loads a module at run time (import() or require()), which a deploy cannot resolve.`, {
         file: path,
       });
+    const written = new Set<string>();
     const rewritten = rewriteSpecifiers(stripped, lexed.specifiers, (specifier) => {
+      const to = mapSpecifier(specifier);
+      written.add(to);
+      return to;
+    });
+    // Fail closed: the rewritten module is parsed again, and every import site in it must be one this pass wrote.
+    const again = lexModule(rewritten);
+    const stray = again.specifiers.map((site) => site.specifier).filter((specifier) => !written.has(specifier));
+    if (again.dynamic.length > 0 || stray.length > 0 || again.specifiers.length !== lexed.specifiers.length)
+      throw new ComposeRefusal("COMPOSE_UNREADABLE_MODULE", `${path} has an import this deploy could not account for.`, { file: path, stray });
+    appModules.set(name, rewritten);
+    function mapSpecifier(specifier: string): string {
       if (isRuntimeModule(specifier)) {
         if (specifier.startsWith("node:")) usesNode = true;
         return specifier;
@@ -265,8 +279,7 @@ export async function compose(input: ComposeInput): Promise<ComposeResult> {
         );
       kitRoots.add(mapped);
       return relativeSpecifier(name, `${KIT_PREFIX}${mapped}`);
-    });
-    appModules.set(name, rewritten);
+    }
   }
 
   // 3. The deploy entry, as bundleWorker writes it.
@@ -331,6 +344,7 @@ export async function compose(input: ComposeInput): Promise<ComposeResult> {
     bundleSha,
     kitHash: kit.kitHash,
     catalogVersion: manifest.catalogVersion,
+    workflowClass: manifest.workflowClass,
     publicMode,
   };
 }

@@ -136,7 +136,7 @@ import type {
 import { computeSecretKeyHint, decryptSecretValue, deriveAesGcmVaultKey, encryptSecretValue } from "./secrets-vault.ts";
 import type { SealedSecretRecord } from "./secrets-vault.ts";
 import { realUploadCompatibilityFlags, storeGeneratedSecrets } from "./generated-secrets.ts";
-import { composeOrRefuse, composedBundleParts, kitRecordOf, kitsForDeploy } from "./deploy-kits.ts";
+import { composeOrRefuse, composedBundleParts, kitRecordOf, kitsForDeploy, promotedKitHash } from "./deploy-kits.ts";
 import type { ComposedUploadFields } from "./deploy-kits.ts";
 import {
   CLOUDFLARE_API_TOKENS_DASHBOARD_URL,
@@ -11250,7 +11250,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     configuredSecretValues: Record<string, string>;
     /** Story 3.3: the Worker's own public origin (its workers.dev address), bound as PX_APP_BASE_URL for links in emails. */
     appOrigin?: string;
-    kitHash?: string;
+    kitHash?: string | undefined;
   }): Promise<
     ComposedUploadFields & {
       bundleCode: string;
@@ -11391,7 +11391,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       assets,
       ...(identity ? { identity } : {}),
       accessKey: secrets.POC_ACCESS_KEY!,
-      workflows: [{ name: workflowName, className: WORKFLOW_CLASS }],
+      workflows: [{ name: workflowName, className: composed?.fields.workflowClass ?? WORKFLOW_CLASS }],
       compatibilityFlags: composed?.compatibilityFlags ?? realUploadCompatibilityFlags(built!),
       workerBindings: [
         { type: "plain_text", name: "PX_ENVIRONMENT", text: envName },
@@ -11707,6 +11707,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           target: ctx.envRecord.target,
           configuredSecretValues: ctx.configuredSecretValues,
           ...(appOrigin ? { appOrigin } : {}),
+          kitHash: await promotedKitHash(db, project, params.promotedFromEnv, ctx.buildHash), // story 11.2: the kit Preview ran
         });
       } catch (error) {
         return failRealDeploy(error, { db, orgId, project, envName, deployId, caller, controlPlane, steps: [], hideValues: [env.PX_TELEMETRY_SECRET ?? ""] });

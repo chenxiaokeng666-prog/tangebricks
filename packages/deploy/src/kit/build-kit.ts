@@ -188,9 +188,9 @@ export async function buildKit(options: BuildKitOptions = {}): Promise<BuiltKit>
   return { manifest, kitHash: await kitHashOf(manifest), pack };
 }
 
-/** Writes a built kit as <dir>/<catalogVersion>/{manifest.json,kit.pack}; returns that folder. */
+/** Writes a built kit as <dir>/<kitHash>/{manifest.json,kit.pack}; returns that folder. */
 export function writeKit(dir: string, kit: BuiltKit): string {
-  const folder = join(dir, kit.manifest.catalogVersion);
+  const folder = join(dir, kit.kitHash);
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, KIT_MANIFEST_FILE), canonicalJson(kit.manifest));
   writeFileSync(join(folder, KIT_PACK_FILE), kit.pack);

@@ -400,6 +400,10 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
     sentence: "The build was made from brick versions this Studio no longer has a deploy kit for.",
     fix: "Deploy a new revision to build it with the current bricks.",
   },
+  KITS_NOT_CONFIGURED: {
+    sentence: "This Studio server has no deploy kit installed, so it can't build apps for deploying.",
+    fix: "Ask the person who runs this Studio to build its kits (pnpm kit:build).",
+  },
   KIT_NOT_FOUND: {
     sentence: "This Studio doesn't have the deploy kit this build needs.",
     fix: "Deploy a new revision; it builds with the kit this Studio has.",

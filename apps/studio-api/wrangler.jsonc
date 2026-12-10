@@ -5,8 +5,9 @@
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
   // Story 11.2: the deploy kits, in Studio's own static assets (laid out by `pnpm kit:build -- --assets ./kit-assets`, which
-  // prints the PX_KIT_HASH var to set). Read only through the KITS binding: every request runs the Worker first, so no
-  // kit is served at a public path.
+  // the dev and deploy scripts run first; it also writes the pin of this Studio's own kit). Read only through the KITS
+  // binding: every request runs the Worker first, so no kit is served at a public path. A fresh clone has an empty folder:
+  // Studio starts, and its deploys refuse with KITS_NOT_CONFIGURED until the kits are built.
   "assets": {
     "directory": "./kit-assets",
     "binding": "KITS",

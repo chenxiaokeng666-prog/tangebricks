@@ -82,7 +82,7 @@ export function kitHashOf(manifest: KitManifest): Promise<string> {
 }
 
 /** One released (or locally built) kit Studio may compose with: its catalog version, its pinned hash and its bricks. */
-const KitPinSchema = z.object({
+export const KitPinSchema = z.object({
   catalogVersion: z.string().min(1),
   kitHash: z.string().regex(/^[0-9a-f]{64}$/),
   /** The release it shipped in ("local" for a kit built from a working tree). */

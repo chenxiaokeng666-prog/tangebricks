@@ -1186,6 +1186,9 @@ importers:
       '@tangebricks/sdk':
         specifier: workspace:*
         version: link:../sdk
+      acorn:
+        specifier: 8.19.0
+        version: 8.19.0
       esbuild:
         specifier: 0.28.2
         version: 0.28.2

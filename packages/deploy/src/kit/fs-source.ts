@@ -3,12 +3,11 @@ import { join } from "node:path";
 import { REPO_ROOT } from "../bundle.ts";
 import { buildKit, writeKit } from "./build-kit.ts";
 import type { BuildKitOptions } from "./build-kit.ts";
-import { KitManifestSchema, KitsLockSchema, kitHashOf } from "./manifest.ts";
+import { KitsLockSchema } from "./manifest.ts";
 import type { KitPin, KitsLock } from "./manifest.ts";
-import { KIT_MANIFEST_FILE } from "./source.ts";
-import type { KitRef, KitSource } from "./source.ts";
+import type { KitSource } from "./source.ts";
 
-// Story 11.2, Node side: kits on disk (<dir>/<catalogVersion>/{manifest.json,kit.pack}), the committed pin file, and the
+// Story 11.2, Node side: kits on disk (<dir>/<kitHash>/{manifest.json,kit.pack}), the committed pin file, and the
 // kit the CLI composes with, built from the working tree. The CLI and hosted Studio run the same compose; a kit built from
 // the same commit has the same hash, so they upload the same bytes.
 
@@ -16,34 +15,17 @@ export const KITS_LOCK_FILE = join(REPO_ROOT, "packages", "deploy", "kits.lock.j
 /** Where the CLI keeps the kits it builds (git-ignored). */
 export const LOCAL_KITS_DIR = join(REPO_ROOT, "out", "kits");
 
-/**
- * Kits on disk under one or more folders (<dir>/<catalogVersion>/...). With several folders (the upgrade drill keeps one
- * per release), the kit read is the one whose manifest has the asked-for hash.
- */
+/** Kits on disk under one or more folders (<dir>/<kitHash>/...); the first folder that holds the kit answers. */
 export function createFsKitSource(dirs: string | readonly string[]): KitSource {
   const folders = typeof dirs === "string" ? [dirs] : dirs;
-  const folderOf = async (kit: KitRef): Promise<string | null> => {
-    if (!/^[A-Za-z0-9._-]+$/.test(kit.catalogVersion)) return null;
-    let first: string | null = null;
-    for (const dir of folders) {
-      const folder = join(dir, kit.catalogVersion);
-      const manifest = join(folder, KIT_MANIFEST_FILE);
-      if (!existsSync(manifest)) continue;
-      first ??= folder;
-      try {
-        if ((await kitHashOf(KitManifestSchema.parse(JSON.parse(readFileSync(manifest, "utf8"))))) === kit.kitHash) return folder;
-      } catch {
-        // an unreadable manifest is answered as it is: loadKit refuses it
-      }
-    }
-    return first;
-  };
   return {
     async read(kit, file) {
-      const folder = await folderOf(kit);
-      if (!folder) return null;
-      const path = join(folder, file);
-      return existsSync(path) ? new Uint8Array(readFileSync(path)) : null;
+      if (!/^[0-9a-f]{64}$/.test(kit.kitHash)) return null;
+      for (const dir of folders) {
+        const path = join(dir, kit.kitHash, file);
+        if (existsSync(path)) return new Uint8Array(readFileSync(path));
+      }
+      return null;
     },
   };
 }

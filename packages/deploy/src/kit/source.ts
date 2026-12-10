@@ -1,6 +1,6 @@
 import { ComposeRefusal } from "./compose.ts";
 import type { LoadedKit } from "./compose.ts";
-import { KitManifestSchema, kitHashOf, sha256Hex } from "./manifest.ts";
+import { KitManifestSchema, KitPinSchema, kitHashOf, sha256Hex } from "./manifest.ts";
 import type { KitManifest, KitPin } from "./manifest.ts";
 
 // Story 11.2: where kits are read from, which kit a build composes with, and the check that a kit is the pinned one.
@@ -9,8 +9,10 @@ import type { KitManifest, KitPin } from "./manifest.ts";
 
 export const KIT_MANIFEST_FILE = "manifest.json";
 export const KIT_PACK_FILE = "kit.pack";
-/** The path prefix of kits in Studio's static assets. */
+/** The path prefix of kits in Studio's static assets: one folder per kit, named by its kit hash. */
 export const KITS_ASSET_PREFIX = "/__kits";
+/** Studio's own kit (the one built with it), written by `pnpm kit:build -- --assets` next to the kits. */
+export const CURRENT_KIT_FILE = "current.json";
 
 /** The kit a source is asked for: its catalog version and the hash it is pinned to. */
 export type KitRef = Pick<KitPin, "catalogVersion" | "kitHash">;
@@ -20,17 +22,34 @@ export interface KitSource {
   read(kit: KitRef, file: typeof KIT_MANIFEST_FILE | typeof KIT_PACK_FILE): Promise<Uint8Array | null>;
 }
 
-/** A static-assets binding (or any fetcher): kits at /__kits/<catalogVersion>/<file>. */
+const KIT_HASH = /^[0-9a-f]{64}$/;
+
+/**
+ * A static-assets binding (or any fetcher): kits at /__kits/<kitHash>/<file>. Keyed by the kit hash, not the catalog
+ * version: a release that changes only platform code has the same catalog and another kit, and both are kept.
+ */
 export function createAssetsKitSource(assets: { fetch(request: Request): Promise<Response> }): KitSource {
   return {
-    async read({ catalogVersion }, file) {
-      if (!/^[A-Za-z0-9._-]+$/.test(catalogVersion)) return null;
-      const response = await assets.fetch(new Request(`https://kits.invalid${KITS_ASSET_PREFIX}/${catalogVersion}/${file}`));
+    async read({ kitHash }, file) {
+      if (!KIT_HASH.test(kitHash)) return null;
+      const response = await assets.fetch(new Request(`https://kits.invalid${KITS_ASSET_PREFIX}/${kitHash}/${file}`));
       if (response.status === 404) return null;
-      if (!response.ok) throw new Error(`the kit file ${catalogVersion}/${file} answered ${response.status}`);
+      if (!response.ok) throw new Error(`the kit file ${kitHash.slice(0, 12)}/${file} answered ${response.status}`);
       return new Uint8Array(await response.arrayBuffer());
     },
   };
+}
+
+/** Studio's own kit pin from its assets (/__kits/current.json), or null when the assets hold none (a fresh clone). */
+export async function readCurrentKitPin(assets: { fetch(request: Request): Promise<Response> }): Promise<KitPin | null> {
+  const response = await assets.fetch(new Request(`https://kits.invalid${KITS_ASSET_PREFIX}/${CURRENT_KIT_FILE}`));
+  if (!response.ok) return null;
+  try {
+    const pin = KitPinSchema.parse(await response.json());
+    return KIT_HASH.test(pin.kitHash) ? pin : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The bricks and versions a build was assembled for (its project.json lock); [] when it records none. */
@@ -44,14 +63,14 @@ export function lockedBricks(files: Readonly<Record<string, string>>): Array<{ i
 }
 
 /**
- * The kit a build composes with: a pin whose bricks are exactly the build's locked versions. The preferred catalog
- * version (the Studio's own kit) wins when it qualifies; otherwise the newest qualifying pin (pins are oldest first).
+ * The kit a new deploy composes with: a pin whose bricks are exactly the build's locked versions. The preferred kit
+ * (`preferKitHash`, the Studio's own) wins when it qualifies; otherwise the newest qualifying pin (pins are oldest first).
  * Null when none qualifies: the build was assembled for brick versions no kept kit has (BUILD_SOURCE_MISMATCH).
  */
-export function selectKitPin(pins: readonly KitPin[], locked: ReadonlyArray<{ id: string; version: string }>, prefer?: string): KitPin | null {
+export function selectKitPin(pins: readonly KitPin[], locked: ReadonlyArray<{ id: string; version: string }>, preferKitHash?: string): KitPin | null {
   const fits = pins.filter((pin) => locked.every((b) => pin.bricks[b.id] === b.version));
   if (fits.length === 0) return null;
-  return fits.find((p) => p.catalogVersion === prefer) ?? fits[fits.length - 1]!;
+  return fits.find((p) => p.kitHash === preferKitHash) ?? fits[fits.length - 1]!;
 }
 
 /** For BUILD_SOURCE_MISMATCH's details: the locked bricks the nearest pin has at other versions. */
@@ -67,7 +86,7 @@ const decoder = new TextDecoder();
  */
 export async function loadKit(source: KitSource, pin: KitRef, options: { verifyModules: boolean }): Promise<LoadedKit> {
   const manifestBytes = await source.read(pin, KIT_MANIFEST_FILE);
-  if (!manifestBytes) throw new ComposeRefusal("KIT_NOT_FOUND", `The kit for catalog ${pin.catalogVersion.slice(0, 12)} is not stored with this Studio.`, pin);
+  if (!manifestBytes) throw new ComposeRefusal("KIT_NOT_FOUND", `The kit ${pin.kitHash.slice(0, 12)} is not stored with this Studio.`, pin);
   let manifest: KitManifest;
   try {
     manifest = KitManifestSchema.parse(JSON.parse(decoder.decode(manifestBytes)));
@@ -100,23 +119,18 @@ export async function loadKit(source: KitSource, pin: KitRef, options: { verifyM
   };
 }
 
-// Verified once per isolate (the owner's pick): a kit's bytes are hashed on its first load in this isolate; later
-// deploys reuse the checked copy. Keyed by source, so a test's sources never share a cache.
-const verifiedKits = new WeakMap<KitSource, Map<string, Promise<LoadedKit>>>();
+// Verified once per isolate (the owner's pick): a kit's bytes are hashed on its first load in this isolate; later deploys
+// reuse the checked copy, whichever source object (one per request) read it. Keyed by the kit hash: the bytes were checked
+// against exactly that hash, so the same hash is the same kit.
+const verifiedKits = new Map<string, Promise<LoadedKit>>();
 
 export function loadKitOncePerIsolate(source: KitSource, pin: KitRef): Promise<LoadedKit> {
-  let bySource = verifiedKits.get(source);
-  if (!bySource) {
-    bySource = new Map();
-    verifiedKits.set(source, bySource);
-  }
-  const key = `${pin.catalogVersion}:${pin.kitHash}`;
-  let loaded = bySource.get(key);
+  let loaded = verifiedKits.get(pin.kitHash);
   if (!loaded) {
     loaded = loadKit(source, pin, { verifyModules: true });
     // A failed load is not cached: the next deploy tries again (the refusal is answered every time it still applies).
-    loaded.catch(() => bySource!.delete(key));
-    bySource.set(key, loaded);
+    loaded.catch(() => verifiedKits.delete(pin.kitHash));
+    verifiedKits.set(pin.kitHash, loaded);
   }
   return loaded;
 }

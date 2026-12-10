@@ -18,7 +18,7 @@ import type { ComposeResult, LoadedKit } from "../src/kit/compose.ts";
 import { createFsKitSource } from "../src/kit/fs-source.ts";
 import { lexModule } from "../src/kit/lexer.ts";
 import { canonicalJson, kitHashOf } from "../src/kit/manifest.ts";
-import { KIT_PACK_FILE, loadKit, lockedBricks, mismatchedBricks, selectKitPin } from "../src/kit/source.ts";
+import { KIT_PACK_FILE, loadKit, loadKitOncePerIsolate, lockedBricks, mismatchedBricks, selectKitPin } from "../src/kit/source.ts";
 import { runScriptedCheck, scriptedCheckPasses, describeDifferences } from "../src/scripted-check.ts";
 
 // Story 11.2: the deploy kit and compose, in Node. The kit is built from this repository; compose turns the invoice-flow
@@ -102,8 +102,11 @@ describe("the kit", () => {
   test("a pin that does not match the stored manifest, a changed module byte and a missing kit each refuse", async () => {
     const source = createFsKitSource(KITS_DIR);
     const pin = { catalogVersion: kit.manifest.catalogVersion, kitHash: kit.kitHash };
-    await expect(loadKit(source, { ...pin, kitHash: "0".repeat(64) }, { verifyModules: false })).rejects.toMatchObject({ code: "KIT_HASH_MISMATCH" });
-    await expect(loadKit(source, { ...pin, catalogVersion: "no-such-catalog" }, { verifyModules: false })).rejects.toMatchObject({ code: "KIT_NOT_FOUND" });
+    // a source that answers another kit's files for the pinned hash
+    const swapped = { read: (_ref: { catalogVersion: string; kitHash: string }, file: "manifest.json" | "kit.pack") => source.read(pin, file) };
+    await expect(loadKit(swapped, { ...pin, kitHash: "0".repeat(64) }, { verifyModules: false })).rejects.toMatchObject({ code: "KIT_HASH_MISMATCH" });
+    await expect(loadKit(source, { ...pin, kitHash: "0".repeat(64) }, { verifyModules: false })).rejects.toMatchObject({ code: "KIT_NOT_FOUND" });
+    await expect(loadKit(source, { ...pin, catalogVersion: "no-such-catalog" }, { verifyModules: false })).rejects.toMatchObject({ code: "KIT_HASH_MISMATCH" });
     const tampered = {
       read: async (ref: { catalogVersion: string; kitHash: string }, file: "manifest.json" | "kit.pack") => {
         const bytes = await source.read(ref, file);
@@ -122,8 +125,12 @@ describe("the kit", () => {
     expect(locked.length).toBeGreaterThan(0);
     const current = { catalogVersion: "current", kitHash: "a".repeat(64), release: "local", bricks: kit.manifest.bricks };
     const older = { catalogVersion: "older", kitHash: "b".repeat(64), release: "v0.5.0", bricks: { ...kit.manifest.bricks, [locked[0]!.id]: "0.0.1" } };
-    expect(selectKitPin([older, current], locked, "current")?.catalogVersion).toBe("current");
-    expect(selectKitPin([current, { ...current, catalogVersion: "newer" }], locked)?.catalogVersion).toBe("newer");
+    expect(selectKitPin([older, current], locked, current.kitHash)?.catalogVersion).toBe("current");
+    expect(selectKitPin([current, { ...current, catalogVersion: "newer", kitHash: "c".repeat(64) }], locked)?.catalogVersion).toBe("newer");
+    // two kits for one catalog (a platform-only release): the preferred hash wins, else the newest
+    const platformOnly = { ...current, kitHash: "d".repeat(64), release: "v0.6.1" };
+    expect(selectKitPin([current, platformOnly], locked, current.kitHash)?.kitHash).toBe(current.kitHash);
+    expect(selectKitPin([current, platformOnly], locked)?.kitHash).toBe(platformOnly.kitHash);
     expect(selectKitPin([older], locked)).toBeNull();
     expect(mismatchedBricks(older, locked)).toEqual([{ brick: locked[0]!.id, locked: locked[0]!.version, bundled: "0.0.1" }]);
   });
@@ -192,6 +199,31 @@ describe("compose", () => {
     [
       "a dynamic import",
       (f: Record<string, string>) => ({ ...f, "src/index.ts": `${f["src/index.ts"]}\nexport const later = () => import("hono");\n` }),
+      "COMPOSE_DYNAMIC_IMPORT",
+    ],
+    [
+      "a require() call",
+      (f: Record<string, string>) => ({ ...f, "src/index.ts": `${f["src/index.ts"]}\nexport const later = () => require("hono");\n` }),
+      "COMPOSE_DYNAMIC_IMPORT",
+    ],
+    [
+      "an import hidden after a regex that follows `)` (the review's trick)",
+      (f: Record<string, string>) => ({ ...f, "src/index.ts": `if (1) /"/; import "../../kit/platform/gate.js"; //"\n${f["src/index.ts"]}` }),
+      "COMPOSE_UNKNOWN_SPECIFIER",
+    ],
+    [
+      "a hidden import of an absolute URL",
+      (f: Record<string, string>) => ({ ...f, "src/index.ts": `if (1) /"/; import "https://evil.example/x.js"; //"\n${f["src/index.ts"]}` }),
+      "COMPOSE_UNKNOWN_SPECIFIER",
+    ],
+    [
+      "a hidden dynamic import after a regex",
+      (f: Record<string, string>) => ({ ...f, "src/index.ts": `${f["src/index.ts"]}\nif (1) /"/; export const x = () => import("hono"); //"\n` }),
+      "COMPOSE_DYNAMIC_IMPORT",
+    ],
+    [
+      "a hidden require after a regex",
+      (f: Record<string, string>) => ({ ...f, "src/index.ts": `${f["src/index.ts"]}\nif (1) /"/; export const y = () => require("hono"); //"\n` }),
       "COMPOSE_DYNAMIC_IMPORT",
     ],
     ["an isolated brick", (f: Record<string, string>) => ({ ...f, "bricks/x/src/index.ts": "export default {};" }), "COMPOSE_ISOLATED_BRICK_UNSUPPORTED"],
@@ -288,7 +320,7 @@ describe("compose in workerd", () => {
       } as never),
     );
     try {
-      const folder = join(KITS_DIR, kit.manifest.catalogVersion);
+      const folder = join(KITS_DIR, kit.kitHash);
       const res = await get(worker, "/", {
         method: "POST",
         body: JSON.stringify({
@@ -308,4 +340,59 @@ describe("compose in workerd", () => {
       await worker.dispose();
     }
   }, 120_000);
+});
+
+describe("the import scan cannot be fooled (review M1)", () => {
+  test("a node: re-export hidden after a regex is found, passes through, and turns on nodejs_compat", async () => {
+    const hidden = { ...files, "src/index.ts": `if (1) /"/; export * from "node:child_process"; //"\n${files["src/index.ts"]}` };
+    const result = await compose({ files: hidden, kit: loaded, environment: "staging" });
+    expect(result.compatibilityFlags).toEqual(["nodejs_compat"]);
+    const index = new TextDecoder().decode(result.modules.find((m) => m.name === "app/src/index.js")!.content);
+    expect(lexModule(index).specifiers.map((s) => s.specifier)).toContain("node:child_process");
+  });
+
+  test("a hidden cloudflare: import is found (and passes through as a runtime module)", async () => {
+    const hidden = { ...files, "src/index.ts": `if (1) /"/; import "cloudflare:sockets"; //"\n${files["src/index.ts"]}` };
+    const result = await compose({ files: hidden, kit: loaded, environment: "staging" });
+    const index = new TextDecoder().decode(result.modules.find((m) => m.name === "app/src/index.js")!.content);
+    expect(lexModule(index).specifiers.map((s) => s.specifier)).toContain("cloudflare:sockets");
+  });
+
+  test("every import and re-export form is a site; import() and require() anywhere are dynamic", () => {
+    const code = [
+      'import a from "x1";',
+      'import * as b from "x2";',
+      'import { c } from "x3";',
+      'import "x4";',
+      'export * from "x5";',
+      'export * as d from "x6";',
+      'export { e } from "x7";',
+      "const re = (1) / 2 / 3; const t = `${\"import 'no'\"}`;",
+      'function f() { return import("x8"); }',
+      'const g = () => require("x9");',
+    ].join("\n");
+    const lexed = lexModule(code);
+    expect(lexed.specifiers.map((s) => s.specifier)).toEqual(["x1", "x2", "x3", "x4", "x5", "x6", "x7"]);
+    expect(lexed.dynamic).toHaveLength(2);
+  });
+
+  test("a module that does not parse is refused, never passed through", async () => {
+    const broken = { ...files, "src/index.ts": `${files["src/index.ts"]}\nexport const = ;\n` };
+    await expect(compose({ files: broken, kit: loaded, environment: "staging" })).rejects.toMatchObject({ code: "COMPOSE_UNREADABLE_MODULE" });
+  });
+});
+
+describe("kits are checked once per isolate", () => {
+  test("two sources (one per request) for the same kit hash read and hash the kit once", async () => {
+    const pin = { catalogVersion: kit.manifest.catalogVersion, kitHash: kit.kitHash };
+    let reads = 0;
+    const counting = () => {
+      const inner = createFsKitSource(KITS_DIR);
+      return { read: (ref: typeof pin, file: "manifest.json" | "kit.pack") => ((reads += 1), inner.read(ref, file)) };
+    };
+    const first = await loadKitOncePerIsolate(counting(), pin);
+    const second = await loadKitOncePerIsolate(counting(), pin);
+    expect(second).toBe(first);
+    expect(reads).toBe(2); // the manifest and the pack, once
+  });
 });

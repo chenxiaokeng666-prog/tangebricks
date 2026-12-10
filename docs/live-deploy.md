@@ -498,17 +498,21 @@ bytes from the same commit). A deploy then runs `compose` (`packages/deploy/src/
 the build's own files (sucrase), points their imports at the kit's modules, and uploads a multi-module Worker with only
 the kit modules the build reaches. Nothing is fetched and no code is evaluated.
 
-- **Where kits live.** In Studio's own static assets, under `/__kits/<catalogVersion>/{manifest.json,kit.pack}`, read only
-  through the `KITS` binding (`run_worker_first`, so no kit is served publicly). `pnpm kit:build -- --assets
-  apps/studio-api/kit-assets` lays them out and prints `PX_KIT_HASH`, the var that pins Studio's own kit. Older kits are
-  pinned in `packages/deploy/kits.lock.json` (append-only, `pnpm kit:build -- --pin <tag>` at a release) and collected with
-  `--from <dir>` from the files a release attaches (`--release-files`). The source is a small interface
-  (`KitSource`), so R2 can be added later.
-- **Which kit.** The one whose brick versions are exactly the build's lock (this Studio's own kit first). None:
-  `BUILD_SOURCE_MISMATCH`, nothing uploaded. Each kit is checked against its pinned hash once per isolate:
-  `KIT_HASH_MISMATCH` otherwise.
-- **Recorded.** Each deployment records its `kitHash`; a rollback composes with exactly that kit again, or refuses with
-  `KIT_NOT_FOUND`.
+- **Where kits live.** In Studio's own static assets, under `/__kits/<kitHash>/{manifest.json,kit.pack}`, read only
+  through the `KITS` binding (`run_worker_first`, so no kit is served publicly). Kits are keyed by their hash, not the
+  catalog version: a release that changes only platform code keeps the catalog and gets another kit, and both are kept.
+  `pnpm kit:build -- --assets apps/studio-api/kit-assets` lays them out and writes `/__kits/current.json`, the pin of
+  this Studio's own kit (nothing is set by hand); Studio's `dev` and `deploy` scripts run it first. Released kits are
+  pinned in `packages/deploy/kits.lock.json` (append-only, guarded by `test/kits-lock.node.test.ts`; a release appends
+  its kit with `pnpm kit:build -- --pin <tag>`) and collected with `--from <dir>` from the files a release attaches
+  (`--release-files`). The source is a small interface (`KitSource`), so R2 can be added later.
+- **Which kit.** A new deploy: the kit whose brick versions are exactly the build's lock, this Studio's own kit first.
+  None: `BUILD_SOURCE_MISMATCH`, nothing uploaded. No kit installed at all (a fresh clone, an empty `kit-assets`):
+  `KITS_NOT_CONFIGURED`. Each kit is checked against its hash once per isolate: `KIT_HASH_MISMATCH` otherwise.
+- **Recorded.** Each deployment records its `kitHash`. A rollback composes with exactly that kit again (read by its hash
+  from the assets), or refuses with `KIT_NOT_FOUND`; a promotion composes with the kit the source environment ran.
+- **Imports are parsed, not scanned.** compose finds every import, re-export, `import()` and `require()` with a real
+  JavaScript parser (acorn), and parses each rewritten module again: an import it did not rewrite is refused.
 - **The CLI does the same.** The live script and `poc-deploy` compose from a kit built from the working tree (and from
   each release tree in the upgrade drill), so a CLI deploy and a hosted deploy of one build upload the same bytes.
   `PX_DEPLOY_BUILDER=esbuild` keeps `bundleWorker` as a dev fallback; it stays the tests' oracle.
