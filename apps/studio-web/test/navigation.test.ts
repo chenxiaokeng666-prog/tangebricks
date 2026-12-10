@@ -20,6 +20,7 @@ import {
   viewFromSearch,
   workflowsSearchSchema,
   monitorSearchSchema,
+  connectedSearchSchema,
 } from "../src/navigation.ts";
 import type { StudioNavigationState } from "../src/navigation.ts";
 import { useStudioStore } from "../src/store.ts";
@@ -82,6 +83,15 @@ describe("search schemas", () => {
 
   it("keeps free text exactly as typed (no trimming that would fight the input)", () => {
     expect(monitorSearchSchema.parse({ tab: "logs", q: "charge " }).q).toBe("charge ");
+  });
+
+  it("story 11.19: the Connected apps page keeps its app and window (7 days by default; an unknown window is dropped)", () => {
+    expect(connectedSearchSchema.parse({ app: "cpj_shop", window: "30d" })).toMatchObject({ app: "cpj_shop", window: "30d" });
+    expect(connectedSearchSchema.parse({ app: "cpj_shop", window: "7d" }).window).toBeUndefined();
+    expect(connectedSearchSchema.parse({ window: "1y" }).window).toBeUndefined();
+    const view = viewFromSearch("connected", connectedSearchSchema.parse({ app: "cpj_shop", window: "24h" }), DEFAULT_VIEW);
+    expect([view.connectedApp, view.connectedWindow]).toEqual(["cpj_shop", "24h"]);
+    expect(viewFromSearch("connected", connectedSearchSchema.parse({}), view)).toMatchObject({ connectedApp: "", connectedWindow: "7d" });
   });
 
   it("only returns to a path inside Studio after sign-in", () => {

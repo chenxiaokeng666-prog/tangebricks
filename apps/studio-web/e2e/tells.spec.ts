@@ -24,8 +24,9 @@ import { TELLS, countTells, measureTells } from "./tells.ts";
 import type { TellFinding } from "./tells.ts";
 
 // Story 8.7: History is a new page now (src/pages/history), measured below with no baseline entry; so is Overview
-// (story 8.8, src/pages/overview), and Connections (story 11.10, src/pages/connections).
-const LEGACY_NAV = ["bricks", "data", "workflows", "connected"] as const;
+// (story 8.8, src/pages/overview), Connections (story 11.10, src/pages/connections) and Connected apps (story 11.19,
+// src/pages/connected).
+const LEGACY_NAV = ["bricks", "data", "workflows"] as const;
 
 // The same two revisions global-setup commits to acme-saas, committed to this spec's own project (see below).
 const SEED_REVISIONS: Array<{ author: Record<string, string>; summary: string; ops: Op[] }> = [
@@ -160,9 +161,9 @@ const KEY_PAGES: KeyPage[] = [
   // Each legacy page is opened at its own URL (story 7.8) and keyed by that URL's route (re-keyed in 7.11 from its old
   // `/?nav=<page>` link, which rekeyTells maps).
   ...LEGACY_NAV.map((nav): KeyPage => ({
-    key: nav === "connected" ? "/o/$org/connected" : `/p/$project/${nav}`,
-    async open(page, { project, orgId }) {
-      await page.goto(nav === "connected" ? `/o/${encodeURIComponent(orgId)}/connected` : `/p/${project}/${nav}`);
+    key: `/p/$project/${nav}`,
+    async open(page, { project }) {
+      await page.goto(`/p/${project}/${nav}`);
       await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
       await expect(page.getByTestId(`view-${nav}`)).toBeVisible({ timeout: 15_000 });
     },
@@ -212,6 +213,15 @@ const KEY_PAGES: KeyPage[] = [
     async open(page, { project }) {
       await page.goto(`/p/${project}/monitor`);
       await expect(page.locator('[data-testid="view-monitor"]:not([data-state="loading"])')).toBeVisible({ timeout: 15_000 });
+    },
+  },
+  // Story 11.19: Connected apps, an org page rebuilt from ui components. Its legacy baseline entry is gone, so any tell
+  // on it fails (the seeded org has no connected app: the teaching empty state and the page actions).
+  {
+    key: "/o/$org/connected",
+    async open(page, { orgId }) {
+      await page.goto(`/o/${encodeURIComponent(orgId)}/connected`);
+      await expect(page.locator('[data-testid="view-connected"]:not([data-state="loading"])')).toBeVisible({ timeout: 15_000 });
     },
   },
   // Story 11.13: Agents, a new page with no baseline entry (the seeded project's agents, as its owner sees them).
