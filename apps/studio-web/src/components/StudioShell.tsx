@@ -3,9 +3,14 @@ import { useRouter } from "@tanstack/react-router";
 import type { UseNavigateResult } from "@tanstack/react-router";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { createOrgProject, deployProjectToSandbox, describeUpgradeIndicator, fetchEnvironmentUpgrades, promoteSandboxToByoc } from "../api.ts";
+import { StudioApiError, createOrgProject, deployProjectToSandbox, describeUpgradeIndicator, fetchEnvironmentUpgrades, promoteSandboxToByoc } from "../api.ts";
 import type { EnvironmentUpgradesPayload, ProjectDeployEnvironmentRecord, StudioSandboxSummaryPayload } from "../api.ts";
 import { AccountMenu } from "../shell/account-menu.tsx";
+import type { AccountMenuProps } from "../shell/account-menu.tsx";
+import { InviteDialog } from "../shell/invite-dialog.tsx";
+import { INVITE_COPY } from "../copy/settings.ts";
+import { describeError } from "../copy/errors.ts";
+import { useAnswerInvite, useMyInvites } from "../data/members.ts";
 import { EnvironmentChip } from "../shell/environment-chip.tsx";
 import { LegacyPageToolbar } from "../shell/legacy-page-toolbar.tsx";
 import { OfflineBanner } from "../shell/offline-banner.tsx";
@@ -34,7 +39,6 @@ import { Toaster, toast } from "../ui/toast.tsx";
 import { useProjectLoad } from "../useProjectLoad.ts";
 import { useOpenDeployListener } from "../shell/open-deploy.ts";
 import { ENVIRONMENTS_UPDATED_EVENT, fetchEnvironments } from "../data/environments.ts";
-import { ConnectedProjectsView } from "./ConnectedProjectsView.tsx";
 import { DeployPlanSheet } from "../pages/deploys/plan-sheet.tsx";
 import type { SheetEnvironment } from "../pages/deploys/plan-sheet.tsx";
 import { navigateToTarget } from "../shell/navigate-target.ts";
@@ -45,7 +49,9 @@ import { ConnectionsPage } from "../pages/connections/index.tsx";
 import { DataPage } from "../pages/data/index.tsx";
 import { DeploysPage } from "../pages/deploys/index.tsx";
 import { MonitorPage } from "../pages/monitor/index.tsx";
+import { ConnectedAppsPage } from "../pages/connected/index.tsx";
 import { AgentsPage } from "../pages/agents/index.tsx";
+import { SettingsPage } from "../pages/settings/index.tsx";
 import { WorkflowsPage } from "../pages/workflows/index.tsx";
 
 /** The pages the sidebar remembers a place on. */
@@ -60,6 +66,7 @@ const SIDEBAR_PAGES: StudioNavTab[] = [
   "monitor",
   "agents",
   "connections",
+  "settings",
   "connected",
 ];
 
@@ -78,7 +85,8 @@ export interface StudioShellProps {
 export function StudioPageView({ nav }: { nav: StudioNavTab }) {
   switch (nav) {
     case "connected":
-      return <ConnectedProjectsView />;
+      // Story 11.19: the Connected apps page (src/pages/connected); its route renders it too.
+      return <ConnectedAppsPage />;
     case "bricks":
     case "data":
     case "overview":
@@ -89,13 +97,69 @@ export function StudioPageView({ nav }: { nav: StudioNavTab }) {
     case "connections":
     case "monitor":
     case "agents":
+    case "settings":
       // Story 8.1: the Inbox is a new page (src/pages/inbox), which its route renders itself; so is History (story 8.7,
       // src/pages/history), Overview (story 8.8, src/pages/overview), Workflows (story 9.1, src/pages/workflows),
       // Bricks (story 10.1, src/pages/bricks), Data (story 10.7, src/pages/data), Deploys (story 11.1, src/pages/deploys),
-      // Monitor (story 11.6, src/pages/monitor), Connections (story 11.10, src/pages/connections) and Agents (story 11.13,
-      // src/pages/agents).
+      // Monitor (story 11.6, src/pages/monitor), Connections (story 11.10, src/pages/connections), Agents (story 11.13,
+      // src/pages/agents) and Settings (story 11.16, src/pages/settings).
       return null;
   }
+}
+
+/**
+ * Story 11.16: the account menu of someone signed in, with their open invites; one opens in a dialog to accept or
+ * decline. Rendered only with a user, so signing out leaves no invites query behind.
+ */
+function SignedInAccountMenu(props: Omit<AccountMenuProps, "invites" | "onOpenInvite">) {
+  const myInvites = useMyInvites(true);
+  const answerInvite = useAnswerInvite();
+  const [openInviteId, setOpenInviteId] = useState<string | null>(null);
+  // Story 11.16 review: the invite changed to another role while open; the dialog stays, showing the new role.
+  const [changedInviteId, setChangedInviteId] = useState<string | null>(null);
+  const openInvite = myInvites.data?.find((invite) => invite.id === openInviteId) ?? null;
+  const openOrClose = (inviteId: string | null) => {
+    setChangedInviteId(null);
+    setOpenInviteId(inviteId);
+  };
+  const answer = (choice: "accept" | "decline") => {
+    if (!openInvite) return;
+    answerInvite.mutate(
+      { inviteId: openInvite.id, orgId: openInvite.orgId, role: openInvite.role, answer: choice },
+      {
+        onSuccess: (joinOrg) => {
+          openOrClose(null);
+          void toast(choice === "accept" ? INVITE_COPY.joined(openInvite.orgName) : INVITE_COPY.declined(openInvite.orgName));
+          joinOrg?.();
+        },
+        onError: (error) => {
+          if (error instanceof StudioApiError && error.code === "INVITE_CHANGED") {
+            // The invites query refetches on settle; the dialog then shows the new role and a note.
+            setChangedInviteId(openInvite.id);
+            return;
+          }
+          openOrClose(null);
+          void toast(describeError(error).text, { tone: "error" });
+        },
+      },
+    );
+  };
+  return (
+    <>
+      <AccountMenu {...props} invites={myInvites.data ?? []} onOpenInvite={openOrClose} />
+      {openInvite ? (
+        <InviteDialog
+          orgName={openInvite.orgName}
+          role={openInvite.role}
+          invitedByName={openInvite.invitedByName}
+          answering={answerInvite.isPending ? (answerInvite.variables?.answer ?? null) : null}
+          onAnswer={answer}
+          onClose={() => openOrClose(null)}
+          changed={changedInviteId === openInvite.id}
+        />
+      ) : null}
+    </>
+  );
 }
 
 export function StudioShell({ children }: StudioShellProps = {}) {
@@ -499,14 +563,28 @@ export function StudioShell({ children }: StudioShellProps = {}) {
         onDeploy={handleDeploy}
         deployDisabledReason={deployGate.reason ?? (!projectState ? "The project is still loading" : undefined)}
         account={
-          <AccountMenu
-            userName={user?.name || user?.email || "you"}
-            email={user?.email ?? ""}
-            orgs={orgs.map((org) => ({ id: org.id, name: org.name, role: formatRoleLabel(org.role) }))}
-            activeOrgId={activeOrg?.id ?? null}
-            onSwitchOrg={selectOrg}
-            onSignOut={handleSignOut}
-          />
+          // Invites are server state: without a query client (some shell tests) the menu has none.
+          user && queryClient ? (
+            <SignedInAccountMenu
+              userName={user.name || user.email || "you"}
+              email={user.email ?? ""}
+              orgs={orgs.map((org) => ({ id: org.id, name: org.name, role: formatRoleLabel(org.role) }))}
+              activeOrgId={activeOrg?.id ?? null}
+              onSwitchOrg={selectOrg}
+              onSignOut={handleSignOut}
+              onOpenMembers={() => setActiveNav("settings")}
+            />
+          ) : (
+            <AccountMenu
+              userName={user?.name || user?.email || "you"}
+              email={user?.email ?? ""}
+              orgs={orgs.map((org) => ({ id: org.id, name: org.name, role: formatRoleLabel(org.role) }))}
+              activeOrgId={activeOrg?.id ?? null}
+              onSwitchOrg={selectOrg}
+              onSignOut={handleSignOut}
+              onOpenMembers={() => setActiveNav("settings")}
+            />
+          )
         }
       />
       {/* Story 7.9: under the top bar, the offline banner while Studio cannot reach its server */}
@@ -737,11 +815,15 @@ export function StudioShell({ children }: StudioShellProps = {}) {
                 ) : activeNav === "agents" ? (
                   // Story 11.13: the Agents page (src/pages/agents), on the store's filter.
                   <AgentsPage />
+                ) : activeNav === "settings" ? (
+                  // Story 11.16: the Settings page (src/pages/settings), on the store's section.
+                  <SettingsPage />
                 ) : activeNav === "connections" ? (
                   // Story 11.10: the Connections page (src/pages/connections).
                   <ConnectionsPage />
                 ) : activeNav === "connected" ? (
-                  <ConnectedProjectsView />
+                  // Story 11.19: the Connected apps page (src/pages/connected), on the store's app and window.
+                  <ConnectedAppsPage />
                 ) : (
                   <HistoryAndLedgerView />
                 )}
@@ -755,7 +837,8 @@ export function StudioShell({ children }: StudioShellProps = {}) {
             activeNav === "deploys" ||
             activeNav === "monitor" ||
             activeNav === "connections" ||
-            activeNav === "agents" ? null : (
+            activeNav === "agents" ||
+            activeNav === "settings" ? null : (
               <RightDock />
             )}
           </div>

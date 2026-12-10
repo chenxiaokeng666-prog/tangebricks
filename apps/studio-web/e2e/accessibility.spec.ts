@@ -134,11 +134,13 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await expect(page.getByTestId("view-history")).toBeVisible();
     await assertZeroCriticalOrSeriousAxeViolations(page, "8. History & AI Change Ledger");
 
-    // 9. Connected projects (list and add form; the timeline is audited in connected-projects.spec.ts)
+    // 9. Connected apps (story 11.19: the list and the add sheet; the timeline is audited in connected-projects.spec.ts)
     await page.getByTestId("sidebar-item-connected-apps").click();
-    await expect(page.getByTestId("view-connected")).toBeVisible();
-    await expect(page.getByTestId("connected-add-form")).toBeVisible();
-    await assertZeroCriticalOrSeriousAxeViolations(page, "9. Connected projects");
+    await expect(page.locator('[data-testid="view-connected"]:not([data-state="loading"])')).toBeVisible();
+    await page.getByTestId("connected-add").click();
+    await expect(page.getByTestId("connected-add-form")).toBeAttached();
+    await assertZeroCriticalOrSeriousAxeViolations(page, "9. Connected apps");
+    await page.keyboard.press("Escape");
   });
 
   // Story 3.11 (deferred from 3.1): the public page files section of a review (AssetsDiffSection) is audited too. The

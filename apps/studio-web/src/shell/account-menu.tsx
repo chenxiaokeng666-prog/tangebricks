@@ -1,12 +1,15 @@
-import { SignOutIcon, UserCircleIcon, UsersIcon } from "@phosphor-icons/react";
+import { EnvelopeSimpleIcon, SignOutIcon, UserCircleIcon, UsersIcon } from "@phosphor-icons/react";
+import { INVITE_COPY } from "../copy/settings.ts";
+import type { StudioOrgRole } from "../types.ts";
 import { Button } from "../ui/button.tsx";
 import { Menu } from "../ui/menu.tsx";
 
 // Story 7.14 (EXPERIENCE.md Shell; component-specs 7): the top bar's account menu. The avatar opens, top to bottom: a
 // header naming who is signed in (name, email, and their role in the current org; plain text, as there is no profile
-// page yet), "Switch org" with the user's orgs and their role in each (story 7.7), Members (disabled until Settings
-// brings members and roles, and it says so), then a separator and Sign out. Props only: the shell passes the user and
-// runs the sign-out.
+// page yet), "Switch org" with the user's orgs and their role in each (story 7.7), Members (story 11.16: it opens
+// Settings on its Members section), then a separator and Sign out. Story 11.16 adds the signed-in person's open invites
+// as a group ("Join Acme", with the role and who invited them); choosing one opens it, to accept or decline. Props
+// only: the shell passes the user, the invites, and runs the actions.
 
 export interface AccountOrg {
   id: string;
@@ -23,10 +26,19 @@ export interface AccountMenuProps {
   activeOrgId: string | null;
   onSwitchOrg: (orgId: string) => void;
   onSignOut: () => void;
+  /** Opens Settings on its Members section. */
+  onOpenMembers: () => void;
+  /** The signed-in person's open invites (story 11.16). */
+  invites?: AccountInvite[];
+  onOpenInvite?: (inviteId: string) => void;
 }
 
-/** Why Members is not available yet (epic decision 2026-12-04: no members API until Settings). */
-export const MEMBERS_DISABLED_REASON = "Members and roles arrive with Settings";
+interface AccountInvite {
+  id: string;
+  orgName: string;
+  role: StudioOrgRole;
+  invitedByName: string | null;
+}
 
 /** The header's lines under the name: the email, and the role in the current org ("Owner in Acme"). */
 export function accountHeaderLines(email: string, activeOrg: AccountOrg | undefined): string[] {
@@ -36,15 +48,41 @@ export function accountHeaderLines(email: string, activeOrg: AccountOrg | undefi
   return lines;
 }
 
-export function AccountMenu({ userName, email, orgs, activeOrgId, onSwitchOrg, onSignOut }: AccountMenuProps) {
+export function AccountMenu({ userName, email, orgs, activeOrgId, onSwitchOrg, onSignOut, onOpenMembers, invites = [], onOpenInvite }: AccountMenuProps) {
   const activeOrg = orgs.find((org) => org.id === activeOrgId);
+  const inviteGroup =
+    invites.length > 0
+      ? [
+          {
+            group: INVITE_COPY.menuGroup,
+            items: invites.map((invite) => ({
+              label: INVITE_COPY.menuItem(invite.orgName),
+              description: INVITE_COPY.menuDetail(invite.role, invite.invitedByName),
+              icon: EnvelopeSimpleIcon,
+              status: "info" as const,
+              onSelect: () => onOpenInvite?.(invite.id),
+              testId: `account-invite-${invite.id}`,
+            })),
+          },
+          { separator: true as const, key: "after-invites" },
+        ]
+      : [];
   return (
     <Menu
       align="end"
-      trigger={<Button variant="ghost" iconOnly icon={UserCircleIcon} aria-label={`Account: ${userName}`} data-testid="account-menu-trigger" />}
+      trigger={
+        <Button
+          variant="ghost"
+          iconOnly
+          icon={UserCircleIcon}
+          aria-label={INVITE_COPY.triggerLabel(userName, invites.length)}
+          data-testid="account-menu-trigger"
+        />
+      }
       items={[
         { header: userName, lines: accountHeaderLines(email, activeOrg), testId: "account-menu-header" },
         { separator: true, key: "after-header" },
+        ...inviteGroup,
         {
           radioGroup: "Switch org",
           value: activeOrgId ?? "",
@@ -53,7 +91,7 @@ export function AccountMenu({ userName, email, orgs, activeOrgId, onSwitchOrg, o
           },
           options: orgs.map((org) => ({ value: org.id, label: org.name, description: org.role, testId: `account-org-${org.id}` })),
         },
-        { label: "Members", icon: UsersIcon, disabledReason: MEMBERS_DISABLED_REASON, testId: "account-members" },
+        { label: "Members", icon: UsersIcon, onSelect: onOpenMembers, testId: "account-members" },
         { separator: true, key: "before-sign-out" },
         { label: "Sign out", icon: SignOutIcon, onSelect: onSignOut, testId: "account-sign-out" },
       ]}
