@@ -1,7 +1,9 @@
-// Story 12.5 (AD-9, AD-12, AD-13): a risky Inbox item is reject-only on the phone, and studio-api enforces it. An accept
-// or approve marked as coming from the phone (`x-studio-client: phone`) of a risky item is refused with 403
-// RISKY_NEEDS_DESKTOP and an audit row; the same call unmarked (a computer) goes through; reject is never refused for
-// risk; a normal item is accepted from the phone; no session and an MCP token are refused on the marked path.
+// Story 12.5 (AD-9, AD-12, AD-13): a risky Inbox item is reject-only in the phone UI, and studio-api backs that up. An
+// accept or approve marked as the phone UI's (`x-studio-client: phone`) of a risky item is refused with 403
+// RISKY_NEEDS_DESKTOP and an audit row. An unmarked call is treated as coming from a computer and goes through: the mark
+// is a client header, so this guards the phone UI against its own bugs, not the signed-in person (who may approve on a
+// computer). Reject is never refused for risk; a normal item is accepted from the phone; an unknown risk fails closed;
+// no session and an MCP token are refused on the marked path.
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { applyMigration } from "@tangebricks/sdk";
@@ -12,6 +14,7 @@ import cp5DeployTokensSql from "../migrations/0003_cp5_deploy_tokens.sql?raw";
 import approvalsSql from "../migrations/0006_approval_requests.sql?raw";
 import { app as studioApp } from "../src/index.ts";
 import type { StudioApiEnv } from "../src/index.ts";
+import { phoneAcceptRefusal, phoneApproveRefusal } from "../src/phone-decisions.ts";
 
 const rawEnv = env as unknown as StudioApiEnv;
 const studioDb = rawEnv.STUDIO_DB as D1Like;
@@ -220,5 +223,64 @@ describe("Story 12.5: risky items are reject-only on the phone (RISKY_NEEDS_DESK
     // Still pending: nobody without a session decided anything.
     const still = await call(`/api/projects/${w.project}/proposals?proposalId=${proposalId}`, { token: w.owner });
     expect(still.body.proposal.status).toBe("pending");
+  });
+});
+
+describe("Story 12.5: an unknown risk fails closed on the phone path", () => {
+  const marked = new Request("https://example.test/x", { method: "POST", headers: PHONE });
+  const actor = { type: "human" as const, id: "user:usr_phone_check" };
+  const blueprintAnswering = (answer: () => Response | Promise<Response>, seen: string[] = []) => ({
+    fetch: async (input: string) => {
+      seen.push(input);
+      return answer();
+    },
+  });
+
+  it("refuses a marked accept when the suggestion can't be read, has no risk, or the read throws; a missing one is left to the accept", async () => {
+    const w = await world();
+    const base = { db: studioDb, request: marked, orgId: w.orgId, project: w.project, actor, proposalId: "prop_unknown" };
+    for (const blueprint of [
+      blueprintAnswering(() => Response.json({ error: { code: "INTERNAL" } }, { status: 500 })),
+      blueprintAnswering(() => Response.json({ proposal: { proposalId: "prop_unknown" } })),
+      blueprintAnswering(() => Response.json({ proposal: { risk: { level: "odd", reasons: [] } } })),
+      blueprintAnswering(() => Promise.reject(new Error("do down"))),
+    ]) {
+      const refused = await phoneAcceptRefusal({ ...base, blueprint });
+      expect(refused?.error).toMatchObject({ code: "RISKY_NEEDS_DESKTOP", reasons: ["Studio couldn't check how risky this is"] });
+    }
+    const audited = await auditRows(w.project, "project.proposal.accept");
+    expect(audited.filter((r) => r.details.riskUnknown === true)).toHaveLength(4);
+    expect(await phoneAcceptRefusal({ ...base, blueprint: blueprintAnswering(() => Response.json({ error: {} }, { status: 404 })) })).toBeNull();
+  });
+
+  it("reads the suggestion as the Inbox listing does, with the live-production answer", async () => {
+    const w = await world();
+    const seen: string[] = [];
+    const normal = blueprintAnswering(() => Response.json({ proposal: { risk: { level: "normal", reasons: [] } } }), seen);
+    expect(
+      await phoneAcceptRefusal({ db: studioDb, request: marked, orgId: w.orgId, project: w.project, actor, proposalId: "prop_x", blueprint: normal }),
+    ).toBeNull();
+    expect(new URL(seen[0]!).searchParams.get("liveProduction")).toBe("0");
+  });
+
+  it("refuses a marked approve when the request can't be read", async () => {
+    const w = await world();
+    const approvalId = await request(w, "normal");
+    // The approval requests table can't be read; everything else (the audit log) works.
+    const broken = new Proxy(studioDb as object, {
+      get(target, key) {
+        const value = Reflect.get(target, key) as unknown;
+        if (key !== "prepare" || typeof value !== "function") return typeof value === "function" ? value.bind(target) : value;
+        return (sql: string) => {
+          if (/SELECT[\s\S]*FROM studio_approval_requests/.test(sql)) throw new Error("d1 down");
+          return (value as (q: string) => unknown).call(target, sql);
+        };
+      },
+    }) as D1Like;
+    const refused = await phoneApproveRefusal({ db: broken, request: marked, orgId: w.orgId, project: w.project, actor, approvalId });
+    expect(refused?.error.code).toBe("RISKY_NEEDS_DESKTOP");
+    expect((await auditRows(w.project, "project.approval.approve")).some((r) => r.details.riskUnknown === true)).toBe(true);
+    // Readable and normal: allowed.
+    expect(await phoneApproveRefusal({ db: studioDb, request: marked, orgId: w.orgId, project: w.project, actor, approvalId })).toBeNull();
   });
 });

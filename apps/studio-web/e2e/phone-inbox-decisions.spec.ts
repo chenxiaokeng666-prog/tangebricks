@@ -1,7 +1,7 @@
 // Story 12.5 (AD-9, AD-12, AD-13): the phone Inbox decisions at 390px, against the local server. An agent's non-risky
 // suggestion (a real MCP propose) shows Reject and "Accept 1 change"; accepting it moves it out of To review. An agent's
 // request to deploy production (a real APPROVAL_REQUIRED, risky by the server's risk) shows only Reject and "Review on
-// desktop" with the item's link; a crafted phone-marked approve of it from the signed-in page is refused by studio-api
+// desktop" with the item's link; a phone-marked approve of it, sent from the signed-in page around the UI, is refused by studio-api
 // (RISKY_NEEDS_DESKTOP); Reject rejects it. Both screens pass axe, the tells check, the no-overflow check and the route
 // guard's check (accept and reject are the only controls) with the bar shown.
 import { expect, test } from "@playwright/test";
@@ -134,8 +134,9 @@ test.describe("Story 12.5: phone Inbox decisions", () => {
     await expect(page.getByTestId("phone-inbox-item-link")).toHaveText(new RegExp(`/p/${PROJECT}/inbox/${seeded.approvalId}$`));
     await expectCleanScreen(page, "phone Inbox risky request with the decision bar");
 
-    // A crafted phone approve, with the page's own session: studio-api refuses it.
-    const crafted = await page.evaluate(
+    // A phone-marked approve (the header the phone UI sends), with the page's own session, sent around the bar:
+    // studio-api refuses it. An unmarked request is treated as a computer's; the mark guards the phone UI, not the person.
+    const markedApprove = await page.evaluate(
       async ({ project, approvalId }) => {
         const res = await fetch(`/api/projects/${project}/approvals/${approvalId}/approve`, {
           method: "POST",
@@ -147,8 +148,8 @@ test.describe("Story 12.5: phone Inbox decisions", () => {
       },
       { project: PROJECT, approvalId: seeded.approvalId },
     );
-    expect(crafted.status).toBe(403);
-    expect(crafted.body.error?.code).toBe("RISKY_NEEDS_DESKTOP");
+    expect(markedApprove.status).toBe(403);
+    expect(markedApprove.body.error?.code).toBe("RISKY_NEEDS_DESKTOP");
 
     await page.getByTestId("phone-inbox-reject").click();
     await expect(page.getByTestId("phone-inbox-decided")).toHaveText("Rejected.");

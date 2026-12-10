@@ -18,8 +18,9 @@ import type { PhoneApproval } from "./use-phone-inbox.ts";
 // screen. A non-risky suggested change shows Reject and "Accept n changes" (the whole suggestion: choosing only some of
 // its changes stays on a computer); a non-risky approval request shows Reject and Approve. A risky item (the server's
 // risk; the phone never works it out) shows only Reject, and "Review on desktop" with why and the item's link to copy.
-// studio-api refuses a phone accept or approve of a risky item too (RISKY_NEEDS_DESKTOP), so a phone bug can't slip one
-// through. The buttons follow can('review_proposals') and can('approve_requests'): a viewer gets none, only what their
+// The phone UI marks its accepts and approves (api.ts), and studio-api refuses a marked one on a risky item
+// (RISKY_NEEDS_DESKTOP), so a bug in this bar can't accept one. That guards the phone UI, not the person: they may approve
+// on a computer. The buttons follow can('review_proposals') and can('approve_requests'): a viewer gets none, only what their
 // role can't do. A refusal shows the copy module's sentence, its code under Details (AD-10). After a decision made here,
 // a polite status line says what happened. The buttons are the only controls the phone route guard allows
 // (`data-phone-action` accept and reject).
