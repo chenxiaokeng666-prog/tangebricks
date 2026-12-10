@@ -197,6 +197,25 @@ describe("Story 2.2: Clean-room apps/studio-web scaffold, login flow, and 3-pane
     expect(screen.queryByTestId("studio-sidebar")).toBeNull();
   });
 
+  it("3b. the issues drawer claims nothing before the project's checks ran, and no check mark after (story 11.21)", () => {
+    const user = { id: "usr_1", email: "asha@example.com", name: "Asha" };
+    const orgs = [{ id: "org_1", slug: "acme", name: "Acme", role: "owner" as const }];
+    useStudioStore.getState().resetStore({ user, orgs, activeOrgId: "org_1", issuesDrawerOpen: true });
+    const view = render(<StudioApp />);
+    expect(screen.getByTestId("issues-drawer-title").textContent).toBe("Blueprint validation");
+    expect(screen.getByTestId("issues-drawer-empty").textContent).toBe("The project is still loading; its checks run once it has loaded.");
+    expect(screen.getByTestId("studio-issues-drawer").textContent).not.toMatch(/✓|valid\./);
+    view.unmount();
+
+    useStudioStore.getState().resetStore({ user, orgs, activeOrgId: "org_1", issuesDrawerOpen: true, projectState: sampleBlueprint, currentRevision: 4 });
+    render(<StudioApp />);
+    const title = screen.getByTestId("issues-drawer-title").textContent ?? "";
+    expect(title).toMatch(/^Blueprint validation: \d+ issues?$/);
+    if (title.endsWith(": 0 issues"))
+      expect(screen.getByTestId("issues-drawer-empty").textContent).toBe("Studio's checks found nothing to fix in revision r4.");
+    expect(screen.getByTestId("studio-issues-drawer").textContent).not.toContain("✓");
+  });
+
   it("4. the Right Dock holds the Inspector only (story 8.5) and supports collapsing/expanding (AC 4, AC 6)", () => {
     useStudioStore.getState().resetStore({
       user: { id: "usr_1", email: "asha@example.com", name: "Asha" },

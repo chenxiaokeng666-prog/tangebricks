@@ -9,7 +9,7 @@ import type { SidebarContext, SidebarItem, SidebarTarget } from "./sidebar-items
 // Story 7.13 (EXPERIENCE.md Shell, component-specs 6, DESIGN.md Layout): the grouped sidebar beside the main area, under
 // the top bar. Build, Review and Ship each have a small sentence-case label followed by a hairline; Settings is pinned at
 // the bottom. Items are icon + label + an optional count (the Inbox count is a platinum badge, "99+" above 99). The
-// item whose own page is shown is the current one (`aria-current="page"`); stand-ins never are (sidebar-items.ts).
+// item whose own page is shown is the current one (`aria-current="page"`).
 // Below 1280px (the `sidebar` breakpoint) it collapses to icons: tooltips carry the labels and the count is a dot. The
 // project switcher is in the top bar, not here. Props only: StudioShell reads the store and passes the data.
 
@@ -60,12 +60,11 @@ function Item({ item, context, shownPage, inboxCount, inboxCountUnknown, collaps
     countLabel: item.id === "inbox" ? "to review" : undefined,
     countUnknown: item.id === "inbox" ? inboxCountUnknown === true : undefined,
     "data-testid": `sidebar-item-${item.id}`,
-    "data-stand-in": item.page === null ? "true" : undefined,
   };
   const project = context.project;
   if (item.id !== "connected-apps" && project === null) return <NavItem {...common} to="/" disabled />;
   // The current item goes to its page's root; another real item goes back to where its page was left.
-  const remembered = item.page !== null && item.page !== shownPage ? places?.[item.page] : undefined;
+  const remembered = item.page !== shownPage ? places?.[item.page] : undefined;
   const target = sidebarTarget(item.id, { ...context, project: project ?? "" }, remembered);
   switch (target.to) {
     case "/o/$org/connected":

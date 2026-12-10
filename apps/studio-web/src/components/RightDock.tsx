@@ -70,9 +70,9 @@ export function RightDock() {
       return (
         <div data-testid="inspector-revision-detail" className="space-y-3 text-xs">
           <h3 className="text-sm font-bold text-text-primary">Revision #{rev.revision}</h3>
-          <div className="font-mono text-[11px] text-text-muted">Author: {authorText}</div>
+          <div className="font-mono type-micro text-text-muted">Author: {authorText}</div>
           <div className="text-text-secondary">{rev.summary ?? "Blueprint revision"}</div>
-          <div className="font-mono text-[10px] text-text-muted break-all">Hash: {rev.semanticHash}</div>
+          <div className="font-mono type-micro text-text-muted break-all">Hash: {rev.semanticHash}</div>
         </div>
       );
     }

@@ -324,16 +324,10 @@ export function StudioShell({ children }: StudioShellProps = {}) {
     };
     refreshEnvs();
     const onEnvUpdated = () => refreshEnvs();
-    // The sheet's open site asks the role helper too (AD-13).
-    const onOpenMoveToByoc = () => {
-      if (can("move_sandbox_to_byoc", activeRoleOf(useStudioStore.getState())).allowed) setMoveToByocModalOpen(true);
-    };
     window.addEventListener("studio:environments-updated", onEnvUpdated);
-    window.addEventListener("studio:open-move-to-byoc", onOpenMoveToByoc);
     return () => {
       cancelled = true;
       window.removeEventListener("studio:environments-updated", onEnvUpdated);
-      window.removeEventListener("studio:open-move-to-byoc", onOpenMoveToByoc);
     };
   }, [displayProjectName, activeOrg?.id, currentRevision, queryClient]);
 
@@ -627,7 +621,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
             <div
               role="status"
               data-testid="promoted-byoc-banner"
-              className="px-4 py-2 bg-emerald-950/80 border-b border-emerald-600/60 text-emerald-200 text-xs flex items-center justify-between gap-4 flex-wrap"
+              className="px-4 py-2 bg-status-ok/8 border-b border-status-ok/40 text-text-primary type-caption flex items-center justify-between gap-4 flex-wrap"
             >
               <div className="flex items-center gap-3 flex-wrap">
                 <span>
@@ -641,20 +635,20 @@ export function StudioShell({ children }: StudioShellProps = {}) {
                     </>
                   ) : null}
                 </span>
-                <span className="font-mono text-[11px]">
+                <span className="font-mono type-micro text-text-secondary">
                   sandboxBuildHash: <strong data-testid="promoted-sandbox-build-hash">{promotedByocResult.sandboxBuildHash}</strong>
                 </span>
-                <span className="font-mono text-[11px]">
+                <span className="font-mono type-micro text-text-secondary">
                   byocBuildHash: <strong data-testid="promoted-byoc-build-hash">{promotedByocResult.byocBuildHash}</strong>
                 </span>
-                <span className="font-mono text-[11px]">
+                <span className="font-mono type-micro text-text-secondary">
                   oldSandboxDestroyed: <strong data-testid="promoted-old-sandbox-destroyed">{sandboxDestroyedWord(promotedByocResult)}</strong>
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setPromotedByocResult(null)}
-                className="px-2 py-0.5 rounded bg-emerald-900/60 hover:bg-emerald-800 text-emerald-100 text-[11px]"
+                className="px-2 py-0.5 rounded bg-surface-3 hover:bg-surface-4 text-text-primary type-micro"
               >
                 Dismiss
               </button>
@@ -666,13 +660,13 @@ export function StudioShell({ children }: StudioShellProps = {}) {
             <div
               role="status"
               data-testid="viewer-readonly-banner"
-              className="px-4 py-1.5 bg-amber-500/15 border-b border-amber-500/30 text-amber-200 text-xs flex items-center justify-between"
+              className="px-4 py-1.5 bg-status-warn/8 border-b border-status-warn/30 text-text-primary type-caption flex items-center justify-between"
             >
               <span className="flex items-center gap-1.5">
                 <LockIcon size={14} aria-hidden="true" />
                 {editGate.reason}
               </span>
-              {activeOrg ? <span className="font-mono text-[11px]">Role: {formatRoleLabel(activeOrg.role)}</span> : null}
+              {activeOrg ? <span className="font-mono type-micro text-text-secondary">Role: {formatRoleLabel(activeOrg.role)}</span> : null}
             </div>
           )}
 
@@ -687,13 +681,13 @@ export function StudioShell({ children }: StudioShellProps = {}) {
             <div
               role="alert"
               data-testid="studio-error-banner"
-              className="px-4 py-2 bg-red-950/80 border-b border-red-700 text-red-200 text-xs flex items-center justify-between"
+              className="px-4 py-2 bg-status-danger/8 border-b border-status-danger/40 text-text-primary type-caption flex items-center justify-between"
             >
               <span>✕ {actionError}</span>
               <button
                 type="button"
                 onClick={() => setActionError(null)}
-                className="px-2 py-0.5 rounded bg-red-900/60 hover:bg-red-800 text-red-100 text-[11px]"
+                className="px-2 py-0.5 rounded bg-surface-3 hover:bg-surface-4 text-text-primary type-micro"
               >
                 Dismiss
               </button>
@@ -705,29 +699,36 @@ export function StudioShell({ children }: StudioShellProps = {}) {
             <section
               aria-label="Blueprint Validation Issues"
               data-testid="studio-issues-drawer"
-              className="px-4 py-3 bg-surface-raised border-b border-amber-500/40 shadow-lg max-h-72 overflow-y-auto space-y-2"
+              className="px-4 py-3 bg-surface-2 border-b border-border-2 max-h-inspector-min overflow-y-auto space-y-2"
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                    {validationIssues.length === 0 ? "✓ Blueprint Validation — 0 Issues" : `⚠ Blueprint Validation Issues (${validationIssues.length})`}
+                  {/* Story 11.21: the count is only said once the project's checks have run on loaded data. */}
+                  <span data-testid="issues-drawer-title" className="type-label text-text-primary">
+                    {!projectState
+                      ? "Blueprint validation"
+                      : `Blueprint validation: ${validationIssues.length} ${validationIssues.length === 1 ? "issue" : "issues"}`}
                   </span>
-                  <span className="text-[11px] text-text-muted">Click any issue to jump directly to the offending brick, entity, node, or field</span>
+                  {validationIssues.length > 0 ? (
+                    <span className="type-micro text-text-muted">Click an issue to jump to the brick, entity, step or field it names</span>
+                  ) : null}
                 </div>
                 <button
                   type="button"
                   data-testid="close-issues-drawer"
                   onClick={() => setIssuesDrawerOpen(false)}
-                  className="px-2 py-0.5 rounded bg-surface-control hover:bg-slate-700 border border-border text-[11px] text-text-secondary"
+                  className="px-2 py-0.5 rounded bg-surface-3 hover:bg-surface-4 border border-border-2 type-micro text-text-secondary"
                 >
-                  Close ✕
+                  Close
                 </button>
               </div>
 
               {validationIssues.length === 0 ? (
-                <div className="p-2.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300">
-                  ✓ All brick capabilities, secrets, entity relations, and workflow expressions are valid.
-                </div>
+                <p data-testid="issues-drawer-empty" className="p-2.5 rounded bg-surface-3 type-caption text-text-secondary">
+                  {projectState
+                    ? `Studio's checks found nothing to fix in revision r${currentRevision}.`
+                    : "The project is still loading; its checks run once it has loaded."}
+                </p>
               ) : (
                 <div className="space-y-1.5">
                   {validationIssues.map((issue, idx) => {
@@ -740,19 +741,19 @@ export function StudioShell({ children }: StudioShellProps = {}) {
                           data-testid={`issue-jump-item-${idx}`}
                           data-issue-target={issue.nodeId ?? issue.brickId ?? issue.entityName ?? issue.id}
                           onClick={() => jumpToValidationIssue(issue)}
-                          className="w-full p-2.5 rounded bg-surface-base hover:bg-surface-control border border-amber-500/30 text-left flex items-center justify-between gap-3 transition"
+                          className="w-full p-2.5 rounded bg-surface-1 hover:bg-surface-3 border border-border-2 text-left flex items-center justify-between gap-3 transition"
                         >
                           <div className="flex items-start gap-2.5 min-w-0">
-                            <span className={`mt-0.5 font-bold text-xs ${issue.severity === "error" ? "text-rose-400" : "text-amber-300"}`}>
+                            <span className={`mt-0.5 font-bold type-caption ${issue.severity === "error" ? "text-status-danger" : "text-status-warn"}`}>
                               {issue.severity === "error" ? "✕" : "⚠"}
                             </span>
                             <div className="min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 font-mono text-[10px] uppercase">{issue.category}</span>
+                                <span className="px-1.5 py-0.5 rounded bg-status-warn/8 text-status-warn font-mono type-micro uppercase">{issue.category}</span>
                                 {(issue.brickId || issue.nodeId || issue.entityName || issue.workflowId) && (
                                   <span
                                     data-testid={`issue-jump-target-${issue.nodeId ?? issue.brickId ?? issue.entityName ?? issue.workflowId}`}
-                                    className="px-1.5 py-0.5 rounded bg-surface-control border border-border font-mono text-[10px] text-accent"
+                                    className="px-1.5 py-0.5 rounded bg-surface-3 border border-border-2 font-mono type-micro text-text-secondary"
                                   >
                                     {issue.nodeId
                                       ? `node:${issue.nodeId}`
@@ -765,15 +766,15 @@ export function StudioShell({ children }: StudioShellProps = {}) {
                                   </span>
                                 )}
                               </div>
-                              <div className="text-xs text-text-primary mt-1">{copy.sentence}</div>
-                              {copy.fix && <div className="text-[11px] text-text-muted mt-0.5">{copy.fix}</div>}
+                              <div className="type-caption text-text-primary mt-1">{copy.sentence}</div>
+                              {copy.fix && <div className="type-micro text-text-muted mt-0.5">{copy.fix}</div>}
                             </div>
                           </div>
-                          <span className="shrink-0 px-2 py-1 rounded bg-amber-500/15 text-amber-200 border border-amber-500/30 text-[11px] font-semibold">
+                          <span className="shrink-0 px-2 py-1 rounded bg-surface-3 text-text-primary border border-border-2 type-micro font-semibold">
                             Jump to field →
                           </span>
                         </button>
-                        <details data-testid={`issue-details-${idx}`} className="px-2.5 text-[11px] text-text-muted">
+                        <details data-testid={`issue-details-${idx}`} className="px-2.5 type-micro text-text-muted">
                           <summary className="cursor-pointer">Details</summary>
                           <code className="font-mono">
                             {issue.code}: {issue.message}
@@ -935,9 +936,9 @@ export function StudioShell({ children }: StudioShellProps = {}) {
           aria-modal="true"
           aria-label="Deploy Backend"
           data-testid="zero-credential-deploy-modal"
-          className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 scrim flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-xl rounded-xl bg-surface-raised border border-border-strong shadow-2xl p-6 space-y-5">
+          <div className="w-full max-w-xl rounded-md bg-surface-2 border border-border-2 elev-4 p-6 space-y-5">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 className="text-base font-bold text-text-primary">Deploy Your Backend</h2>
@@ -949,7 +950,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
                 type="button"
                 data-testid="close-zero-cred-modal"
                 onClick={() => setZeroCredModalOpen(false)}
-                className="px-2 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border text-xs text-text-secondary"
+                className="px-2 py-1 rounded bg-surface-3 hover:bg-surface-4 border border-border-2 type-caption text-text-secondary"
               >
                 ✕
               </button>
@@ -977,7 +978,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
                     }
                   })();
                 }}
-                className="w-full p-4 rounded-lg bg-accent text-text-on-accent font-bold text-left hover:opacity-90 disabled:opacity-50 transition space-y-1"
+                className="w-full p-4 rounded-md platinum text-on-platinum font-bold text-left hover:opacity-90 disabled:opacity-50 transition space-y-1"
               >
                 <div className="text-sm">
                   {deployingSandbox
@@ -1002,7 +1003,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
                     openConnectCloudflare();
                   }, 50);
                 }}
-                className="w-full p-4 rounded-lg bg-surface-base hover:bg-surface-control border border-border-strong text-left transition space-y-1"
+                className="w-full p-4 rounded-md bg-surface-1 hover:bg-surface-3 border border-border-2 text-left transition space-y-1"
               >
                 <div className="text-sm font-bold text-text-primary">Connect my Cloudflare account (BYOC)</div>
                 <div className="text-xs text-text-secondary">Deploy directly into your own Cloudflare Workers &amp; D1 account with zero platform lock-in.</div>
@@ -1019,22 +1020,23 @@ export function StudioShell({ children }: StudioShellProps = {}) {
           aria-modal="true"
           aria-label="Move to my Cloudflare account"
           data-testid="move-to-byoc-modal"
-          className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 scrim flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-xl rounded-xl bg-surface-raised border border-border-strong shadow-2xl p-6 space-y-4">
+          <div className="w-full max-w-xl rounded-md bg-surface-2 border border-border-2 elev-4 p-6 space-y-4">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 className="text-base font-bold text-text-primary">Move to my Cloudflare account (BYOC)</h2>
                 <p className="text-xs text-text-secondary mt-1">
-                  Promotes your exact verified Sandbox artifact (<code className="font-mono text-amber-300">{topBarSandbox?.buildHash ?? "cached-build"}</code>)
-                  into your own Cloudflare account without re-running <code className="font-mono">assemble()</code>, then tears down the temporary sandbox.
+                  Promotes your exact verified Sandbox artifact (
+                  <code className="font-mono text-text-primary">{topBarSandbox?.buildHash ?? "cached-build"}</code>) into your own Cloudflare account without
+                  re-running <code className="font-mono">assemble()</code>, then tears down the temporary sandbox.
                 </p>
               </div>
               <button
                 type="button"
                 data-testid="close-move-to-byoc-modal"
                 onClick={() => setMoveToByocModalOpen(false)}
-                className="px-2 py-1 rounded bg-surface-control hover:bg-slate-700 border border-border text-xs text-text-secondary"
+                className="px-2 py-1 rounded bg-surface-3 hover:bg-surface-4 border border-border-2 type-caption text-text-secondary"
               >
                 ✕
               </button>
@@ -1125,7 +1127,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
                     }
                   })();
                 }}
-                className="px-4 py-1.5 rounded bg-amber-400 text-slate-950 font-bold text-xs hover:opacity-90 disabled:opacity-50"
+                className="px-4 py-1.5 rounded platinum text-on-platinum font-bold type-caption hover:opacity-90 disabled:opacity-50"
               >
                 {promotingToByoc ? "Promoting to BYOC…" : "Promote Sandbox to My Cloudflare Account"}
               </button>

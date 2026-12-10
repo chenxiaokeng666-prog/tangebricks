@@ -2493,7 +2493,8 @@ export function WorkflowCanvasView({ bar, renderEmpty, emptyCanvas, banner }: Wo
             outlineMode ? "bg-accent text-text-on-accent border-accent" : "bg-surface-control text-text-secondary border-border-strong hover:text-text-primary"
           }`}
         >
-          {outlineMode ? "✓ Outline View (Accessible)" : "≡ Outline View"}
+          {/* Story 11.21: the label never claims; whether it is on is aria-pressed and the button's fill. */}
+          Outline View
         </button>
       </div>
 

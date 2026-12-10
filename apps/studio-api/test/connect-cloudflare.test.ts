@@ -586,6 +586,37 @@ describe("Story 5.2 — Connect Cloudflare API, Per-Permission Verifier, Environ
     expect(await tokenRow(other)).toMatchObject({ status: "revoked", ciphertext: null });
   });
 
+  test("story 11.21: a pending token found invalid or expired loses its sealed copy, at the check and in the sweep", async () => {
+    // at the check: a Re-check that ends non-active wipes the blob (an active one with missing permissions keeps it)
+    const ref = await savePending("cf_missing_d1_edit_token_9191");
+    await markDeployTokenVerificationStatus(studioDb, ref, "active", undefined, {
+      ok: false,
+      status: "active",
+      isGlobalApiKey: false,
+      missingPermissions: ["D1:Edit"],
+    });
+    expect(await tokenRow(ref)).toMatchObject({ status: "active", ciphertext: expect.any(String) });
+    await markDeployTokenVerificationStatus(studioDb, ref, "expired", undefined, {
+      ok: false,
+      status: "expired",
+      isGlobalApiKey: false,
+      missingPermissions: [],
+    });
+    expect(await tokenRow(ref)).toMatchObject({ status: "expired", ciphertext: null });
+    expect((await tokenRow(ref))!.pending_at).toMatch(/.+/);
+
+    // in the sweep: a dead pending row left from before (any age, any non-active status) loses it on the next token call
+    const old = await savePending("cf_missing_queues_edit_token_9292");
+    await studioDb.prepare("UPDATE deploy_tokens SET status = 'revoked' WHERE token_ref = ?").bind(old).run();
+    expect(await tokenRow(old)).toMatchObject({ status: "revoked", ciphertext: expect.any(String) });
+    // a connected token of the org is never touched
+    const kept = await savePending("cf_missing_d1_edit_token_9393");
+    await studioDb.prepare("UPDATE deploy_tokens SET pending_at = NULL, status = 'expired' WHERE token_ref = ?").bind(kept).run();
+    expect((await callStudio(`/api/orgs/${orgId}/cloudflare-tokens`, { token: ownerSessionToken })).status).toBe(200);
+    expect(await tokenRow(old)).toMatchObject({ status: "revoked", ciphertext: null });
+    expect(await tokenRow(kept)).toMatchObject({ status: "expired", ciphertext: expect.any(String) });
+  });
+
   test("story 11.11: a pending token's Re-check checks the stored token only: a body token or test status gets 400", async () => {
     const ref = await savePending("cf_missing_d1_edit_token_7777");
     for (const body of [{ token: "cf_valid_token_swapped_in_7777" }, { simulatedStatus: "active" }]) {

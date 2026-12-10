@@ -20,14 +20,8 @@ import type { StudioNavTab } from "../types.ts";
 
 // Story 7.13 (EXPERIENCE.md Shell, component-specs 6): the sidebar's items, its groups, and where each item links.
 //
-// Every item of EXPERIENCE.md's Shell table is here, in its group. Eleven have a page today (story 7.8's routes, the
-// Inbox since story 8.1, Deploys since story 11.1, Monitor since story 11.6, Settings since story 11.16) and link to
-// it. The other one has no page until a later story, so it links to the nearest existing view (epic decision
-// 2026-12-04) and is a stand-in: it is never shown as the current item, even on the page it links to.
-//
-//   Agents         -> Overview, which holds the connect-an-agent snippet (epic 11)
-//
-// When a later epic gives one of these its page, set its `page` and its target here, and it becomes a real item.
+// Every item of EXPERIENCE.md's Shell table is here, in its group, and each links to its own page (story 11.21: the
+// last stand-ins, which linked to the nearest existing view, went with epic 11's pages).
 
 export type SidebarItemId =
   "overview" | "bricks" | "data" | "workflows" | "inbox" | "history" | "deploys" | "monitor" | "connections" | "agents" | "connected-apps" | "settings";
@@ -47,8 +41,8 @@ export interface SidebarItem {
   icon: Icon;
   /** Its group, or "pinned" for Settings at the bottom. */
   group: SidebarGroupId | "pinned";
-  /** The page that is this item's own (it is current there); null for a stand-in. */
-  page: StudioNavTab | null;
+  /** The page that is this item's own (it is current there). */
+  page: StudioNavTab;
 }
 
 export const SIDEBAR_ITEMS: readonly SidebarItem[] = [
@@ -66,9 +60,9 @@ export const SIDEBAR_ITEMS: readonly SidebarItem[] = [
   { id: "settings", label: "Settings", icon: GearSixIcon, group: "pinned", page: "settings" },
 ];
 
-/** Only the item whose own page is shown is current; a stand-in never is. */
+/** Only the item whose own page is shown is current. */
 export function isSidebarItemCurrent(item: SidebarItem, shownPage: StudioNavTab | null): boolean {
-  return item.page !== null && item.page === shownPage;
+  return item.page === shownPage;
 }
 
 /**
@@ -127,14 +121,13 @@ function clean(search: PageSearch): PageSearch {
 /**
  * Where an item links. A real item goes back to the last place visited on its page (`remembered`, see
  * sidebar-memory.ts) when there is one, with the environment and the suggested change under review taken from now; the
- * caller passes none for the page shown now, so clicking the current item goes to its page's root. A stand-in always
- * links to its fixed target.
+ * caller passes none for the page shown now, so clicking the current item goes to its page's root.
  */
 export function sidebarTarget(id: SidebarItemId, ctx: SidebarContext, remembered?: SidebarTarget): SidebarTarget {
   const params = { project: ctx.project };
   const carried = clean({ env: ctx.env, proposal: ctx.reviewing });
   const item = SIDEBAR_ITEMS.find((candidate) => candidate.id === id);
-  if (remembered && item?.page) {
+  if (remembered && item) {
     const kept = { ...remembered.search };
     for (const key of CARRIED_KEYS) delete kept[key];
     return { ...remembered, search: clean({ ...kept, ...carried }) } as SidebarTarget;
