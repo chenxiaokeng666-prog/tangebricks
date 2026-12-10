@@ -15,12 +15,15 @@
 // to with the new key (the sender, 12.7, skips them), and the browser re-subscribes on its next sign-in when the id it
 // holds differs (12.6).
 
+/** WebCrypto's key type, named without the DOM lib (studio-api is typed with the Node and Workers globals). */
+type SigningKey = Awaited<ReturnType<typeof crypto.subtle.importKey>>;
+
 export interface VapidConfig {
   publicKey: string;
   keyId: string;
   subject: string;
   /** Non-extractable: the value can't be read back out of it. */
-  privateKey: CryptoKey;
+  privateKey: SigningKey;
 }
 
 export interface VapidEnv {
@@ -72,8 +75,8 @@ async function load(publicKey: string, privateKey: string, subject: string): Pro
   if (!d || d.length !== 32) return "private key is malformed";
   const x = base64Url(point.slice(1, 33));
   const y = base64Url(point.slice(33, 65));
-  let signing: CryptoKey;
-  let verifying: CryptoKey;
+  let signing: SigningKey;
+  let verifying: SigningKey;
   try {
     verifying = await crypto.subtle.importKey("jwk", { kty: "EC", crv: "P-256", x, y, ext: true }, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
   } catch {

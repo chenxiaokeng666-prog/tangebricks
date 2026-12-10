@@ -16,9 +16,9 @@ function base64Url(bytes: Uint8Array): string {
 }
 
 export async function generateVapidPair(): Promise<VapidPair> {
-  const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
   const raw = new Uint8Array((await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer);
-  const jwk = (await crypto.subtle.exportKey("jwk", pair.privateKey)) as JsonWebKey;
+  const jwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
   if (!jwk.d) throw new Error("the generated private key has no d");
   return { publicKey: base64Url(raw), privateKey: jwk.d };
 }
