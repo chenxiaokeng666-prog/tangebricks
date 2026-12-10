@@ -1,5 +1,5 @@
 // Story 7.13, live: on a deployed Studio (one Worker serving studio-web's build with SPA fallback and the API), every
-// sidebar item lands on its route (stand-ins on the nearest existing view) with only the right item current, the Inbox
+// sidebar item lands on its own route with only the right item current, the Inbox
 // count shows the agent's pending suggested changes and Inbox opens its page (story 8.1), a real item goes back to where its page
 // was left (the current item to its page's root), the sidebar is icons only at 1200px, and no page or tab scrolls
 // sideways at 1024px with a suggested change under review. Runs only when STUDIO_LIVE_URL is set:

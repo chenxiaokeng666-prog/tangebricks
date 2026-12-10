@@ -40,6 +40,8 @@ import { Toaster, toast } from "../ui/toast.tsx";
 import { useProjectLoad } from "../useProjectLoad.ts";
 import { openDeploysUpgrades } from "../shell/open-upgrades.ts";
 import { promotedBuildClaim, promotedByocFacts, sandboxDestroyedWord } from "../shell/promoted-byoc.ts";
+import { SecretsCheckState, issuesDrawerFacts, projectCheckState } from "../shell/issues-drawer-facts.tsx";
+import type { CheckState } from "../shell/issues-drawer-facts.tsx";
 import type { PromotedByocFacts } from "../shell/promoted-byoc.ts";
 import { useOpenDeployListener } from "../shell/open-deploy.ts";
 import { ENVIRONMENTS_UPDATED_EVENT, fetchEnvironments } from "../data/environments.ts";
@@ -344,6 +346,11 @@ export function StudioShell({ children }: StudioShellProps = {}) {
   // A routed page whose project could not be loaded says so, with a retry (story 7.1's frame did; 7.8 keeps it).
   const projectLoadFailed = children !== undefined && projectLoad.status === "error" && projectState?.project !== activeProjectId;
 
+  // Story 11.21: the issues drawer's checks, on the blueprint of the project shown now and on its secrets list (which
+  // needs the app's query client; the unit tests that render the shell alone have none, so their secret checks wait).
+  const projectCheck = projectCheckState({ activeProjectId, loadedProject: projectState?.project, loadStatus: projectLoad.status });
+  const withSecretsCheck = (render: (secrets: CheckState) => ReactNode) =>
+    queryClient ? <SecretsCheckState projectId={activeProjectId}>{render}</SecretsCheckState> : render("loading");
   const validationIssues = useMemo(() => computeStudioValidationIssues(projectState, catalog, secrets, readiness), [projectState, catalog, secrets, readiness]);
   const totalIssueCount = Math.max(readiness.needs.length, validationIssues.length);
   // Story 7.10 (AD-10): the environment chip lists the first needs in plain words, each jumping to its field.
@@ -694,100 +701,103 @@ export function StudioShell({ children }: StudioShellProps = {}) {
             </div>
           )}
 
-          {/* Top Bar Issues Drawer */}
-          {issuesDrawerOpen && (
-            <section
-              aria-label="Blueprint Validation Issues"
-              data-testid="studio-issues-drawer"
-              className="px-4 py-3 bg-surface-2 border-b border-border-2 max-h-inspector-min overflow-y-auto space-y-2"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  {/* Story 11.21: the count is only said once the project's checks have run on loaded data. */}
-                  <span data-testid="issues-drawer-title" className="type-label text-text-primary">
-                    {!projectState
-                      ? "Blueprint validation"
-                      : `Blueprint validation: ${validationIssues.length} ${validationIssues.length === 1 ? "issue" : "issues"}`}
-                  </span>
-                  {validationIssues.length > 0 ? (
-                    <span className="type-micro text-text-muted">Click an issue to jump to the brick, entity, step or field it names</span>
-                  ) : null}
-                </div>
-                <button
-                  type="button"
-                  data-testid="close-issues-drawer"
-                  onClick={() => setIssuesDrawerOpen(false)}
-                  className="px-2 py-0.5 rounded bg-surface-3 hover:bg-surface-4 border border-border-2 type-micro text-text-secondary"
+          {/* Top Bar Issues Drawer. Story 11.21: it lists and counts only what the checks found on data loaded for this
+              project, and says which check is still running or could not run. */}
+          {issuesDrawerOpen &&
+            withSecretsCheck((secrets) => {
+              const drawer = issuesDrawerFacts({ project: projectCheck, secrets, issueCount: validationIssues.length, revision: currentRevision });
+              return (
+                <section
+                  aria-label="Blueprint Validation Issues"
+                  data-testid="studio-issues-drawer"
+                  className="px-4 py-3 bg-surface-2 border-b border-border-2 max-h-inspector-min overflow-y-auto space-y-2"
                 >
-                  Close
-                </button>
-              </div>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span data-testid="issues-drawer-title" className="type-label text-text-primary">
+                        {drawer.title}
+                      </span>
+                      {drawer.listIssues && validationIssues.length > 0 ? (
+                        <span className="type-micro text-text-muted">Click an issue to jump to the brick, entity, step or field it names</span>
+                      ) : null}
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="close-issues-drawer"
+                      onClick={() => setIssuesDrawerOpen(false)}
+                      className="px-2 py-0.5 rounded bg-surface-3 hover:bg-surface-4 border border-border-2 type-micro text-text-secondary"
+                    >
+                      Close
+                    </button>
+                  </div>
 
-              {validationIssues.length === 0 ? (
-                <p data-testid="issues-drawer-empty" className="p-2.5 rounded bg-surface-3 type-caption text-text-secondary">
-                  {projectState
-                    ? `Studio's checks found nothing to fix in revision r${currentRevision}.`
-                    : "The project is still loading; its checks run once it has loaded."}
-                </p>
-              ) : (
-                <div className="space-y-1.5">
-                  {validationIssues.map((issue, idx) => {
-                    // AD-10: the issue as a plain sentence and its fix; the code and the raw message wait under Details.
-                    const copy = readinessCopy(issue.code, subjectOfIssue(issue, projectState));
-                    return (
-                      <div key={issue.id} className="space-y-0.5">
-                        <button
-                          type="button"
-                          data-testid={`issue-jump-item-${idx}`}
-                          data-issue-target={issue.nodeId ?? issue.brickId ?? issue.entityName ?? issue.id}
-                          onClick={() => jumpToValidationIssue(issue)}
-                          className="w-full p-2.5 rounded bg-surface-1 hover:bg-surface-3 border border-border-2 text-left flex items-center justify-between gap-3 transition"
-                        >
-                          <div className="flex items-start gap-2.5 min-w-0">
-                            <span className={`mt-0.5 font-bold type-caption ${issue.severity === "error" ? "text-status-danger" : "text-status-warn"}`}>
-                              {issue.severity === "error" ? "✕" : "⚠"}
-                            </span>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="px-1.5 py-0.5 rounded bg-status-warn/8 text-status-warn font-mono type-micro uppercase">{issue.category}</span>
-                                {(issue.brickId || issue.nodeId || issue.entityName || issue.workflowId) && (
-                                  <span
-                                    data-testid={`issue-jump-target-${issue.nodeId ?? issue.brickId ?? issue.entityName ?? issue.workflowId}`}
-                                    className="px-1.5 py-0.5 rounded bg-surface-3 border border-border-2 font-mono type-micro text-text-secondary"
-                                  >
-                                    {issue.nodeId
-                                      ? `node:${issue.nodeId}`
-                                      : issue.brickId
-                                        ? `brick:${issue.brickId}`
-                                        : issue.entityName
-                                          ? `entity:${issue.entityName}`
-                                          : `workflow:${issue.workflowId}`}
-                                    {issue.fieldKey ? `.${issue.fieldKey}` : ""}
-                                  </span>
-                                )}
+                  {drawer.status ? (
+                    <p data-testid="issues-drawer-status" className="p-2.5 rounded bg-surface-3 type-caption text-text-secondary">
+                      {drawer.status}
+                    </p>
+                  ) : null}
+                  {!drawer.listIssues || validationIssues.length === 0 ? null : (
+                    <div className="space-y-1.5">
+                      {validationIssues.map((issue, idx) => {
+                        // AD-10: the issue as a plain sentence and its fix; the code and the raw message wait under Details.
+                        const copy = readinessCopy(issue.code, subjectOfIssue(issue, projectState));
+                        return (
+                          <div key={issue.id} className="space-y-0.5">
+                            <button
+                              type="button"
+                              data-testid={`issue-jump-item-${idx}`}
+                              data-issue-target={issue.nodeId ?? issue.brickId ?? issue.entityName ?? issue.id}
+                              onClick={() => jumpToValidationIssue(issue)}
+                              className="w-full p-2.5 rounded bg-surface-1 hover:bg-surface-3 border border-border-2 text-left flex items-center justify-between gap-3 transition"
+                            >
+                              <div className="flex items-start gap-2.5 min-w-0">
+                                <span className={`mt-0.5 font-bold type-caption ${issue.severity === "error" ? "text-status-danger" : "text-status-warn"}`}>
+                                  {issue.severity === "error" ? "✕" : "⚠"}
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="px-1.5 py-0.5 rounded bg-status-warn/8 text-status-warn font-mono type-micro uppercase">
+                                      {issue.category}
+                                    </span>
+                                    {(issue.brickId || issue.nodeId || issue.entityName || issue.workflowId) && (
+                                      <span
+                                        data-testid={`issue-jump-target-${issue.nodeId ?? issue.brickId ?? issue.entityName ?? issue.workflowId}`}
+                                        className="px-1.5 py-0.5 rounded bg-surface-3 border border-border-2 font-mono type-micro text-text-secondary"
+                                      >
+                                        {issue.nodeId
+                                          ? `node:${issue.nodeId}`
+                                          : issue.brickId
+                                            ? `brick:${issue.brickId}`
+                                            : issue.entityName
+                                              ? `entity:${issue.entityName}`
+                                              : `workflow:${issue.workflowId}`}
+                                        {issue.fieldKey ? `.${issue.fieldKey}` : ""}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="type-caption text-text-primary mt-1">{copy.sentence}</div>
+                                  {copy.fix && <div className="type-micro text-text-muted mt-0.5">{copy.fix}</div>}
+                                </div>
                               </div>
-                              <div className="type-caption text-text-primary mt-1">{copy.sentence}</div>
-                              {copy.fix && <div className="type-micro text-text-muted mt-0.5">{copy.fix}</div>}
-                            </div>
+                              <span className="shrink-0 px-2 py-1 rounded bg-surface-3 text-text-primary border border-border-2 type-micro font-semibold">
+                                Jump to field →
+                              </span>
+                            </button>
+                            <details data-testid={`issue-details-${idx}`} className="px-2.5 type-micro text-text-muted">
+                              <summary className="cursor-pointer">Details</summary>
+                              <code className="font-mono">
+                                {issue.code}: {issue.message}
+                                {issue.suggestedFix ? ` ${issue.suggestedFix}` : ""}
+                              </code>
+                            </details>
                           </div>
-                          <span className="shrink-0 px-2 py-1 rounded bg-surface-3 text-text-primary border border-border-2 type-micro font-semibold">
-                            Jump to field →
-                          </span>
-                        </button>
-                        <details data-testid={`issue-details-${idx}`} className="px-2.5 type-micro text-text-muted">
-                          <summary className="cursor-pointer">Details</summary>
-                          <code className="font-mono">
-                            {issue.code}: {issue.message}
-                            {issue.suggestedFix ? ` ${issue.suggestedFix}` : ""}
-                          </code>
-                        </details>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          )}
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
 
           {/* The main area and the right dock */}
           <div className="flex-1 flex min-h-0">
