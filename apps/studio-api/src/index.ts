@@ -11679,8 +11679,14 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     actionOverride?: "apply" | "promote";
     promotedFromEnv?: DeployEnvName;
     reusedCachedBuild?: boolean;
+    /**
+     * The revision the shipped build was made from, when it isn't the head's: a promote ships Preview's build, so it
+     * records (and answers) Preview's revision, and drift then shows Production behind the head.
+     */
+    shippedRevision?: number;
   }) {
     const { env, project, orgId, envName, caller, ctx } = params;
+    const shippedRevision = params.shippedRevision ?? ctx.current.revision;
     const db = env.STUDIO_DB;
     // Story 6.4 review: after a data restore whose outcome could not be verified, nothing deploys until it is reconciled.
     const unknownState = (ctx.deployedState as PersistedDeployedState).dataStateUnknown;
@@ -11765,7 +11771,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         step: "first_preview_deploy_started",
         metadata: {
           deployId,
-          revision: ctx.current.revision,
+          revision: shippedRevision,
           buildHash: ctx.buildHash,
         },
         onlyOncePerProject: true,
@@ -11847,7 +11853,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
                 event: "step",
                 deployId,
                 envName,
-                revision: ctx.current.revision,
+                revision: shippedRevision,
                 buildHash: ctx.buildHash,
                 codeHash: ctx.codeHash,
                 graphHash: ctx.graphHash,
@@ -11982,7 +11988,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
              updated_at = ?
          WHERE project_id = ? AND env_name = ?`,
       )
-      .bind(ctx.current.revision, ctx.buildHash, ctx.codeHash, ctx.graphHash, JSON.stringify(nextDeployedState), nowIso, project, envName)
+      .bind(shippedRevision, ctx.buildHash, ctx.codeHash, ctx.graphHash, JSON.stringify(nextDeployedState), nowIso, project, envName)
       .run();
 
     await db
@@ -11997,7 +12003,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         project,
         orgId,
         envName,
-        ctx.current.revision,
+        shippedRevision,
         ctx.buildHash,
         ctx.codeHash,
         ctx.graphHash,
@@ -12024,7 +12030,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         project,
         orgId,
         envName,
-        ctx.current.revision,
+        shippedRevision,
         ctx.buildHash,
         ctx.codeHash,
         ctx.graphHash,
@@ -12049,7 +12055,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           event: "completed",
           deployId,
           envName,
-          revision: ctx.current.revision,
+          revision: shippedRevision,
           buildHash: ctx.buildHash,
           codeHash: ctx.codeHash,
           graphHash: ctx.graphHash,
@@ -12072,7 +12078,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         step: "first_preview_deploy_succeeded",
         metadata: {
           deployId,
-          revision: ctx.current.revision,
+          revision: shippedRevision,
           buildHash: ctx.buildHash,
           workerUrl: applyResult.url,
         },
@@ -12086,7 +12092,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         step: "first_production_deploy_succeeded",
         metadata: {
           deployId,
-          revision: ctx.current.revision,
+          revision: shippedRevision,
           buildHash: ctx.buildHash,
           workerUrl: applyResult.url,
           action: params.actionOverride ?? "apply",
@@ -12122,7 +12128,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       details: {
         deployId,
         envName,
-        revision: ctx.current.revision,
+        revision: shippedRevision,
         buildHash: ctx.buildHash,
         codeHash: ctx.codeHash,
         graphHash: ctx.graphHash,
@@ -12157,7 +12163,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       project,
       orgId,
       envName,
-      revision: ctx.current.revision,
+      revision: shippedRevision,
       buildHash: ctx.buildHash,
       codeHash: ctx.codeHash,
       graphHash: ctx.graphHash,
@@ -12297,13 +12303,14 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         orgId: authz.orgId,
         envName,
         // Story 11.4: a plan of Preview's build is of the revision that build was made from (what ships), not the head's.
-        revision: previewBuildHash && typeof previewEnv?.deployedRev === "number" ? previewEnv.deployedRev : ctx.current.revision,
+        revision:
+          previewBuildHash && ctx.buildHash === previewBuildHash && typeof previewEnv?.deployedRev === "number" ? previewEnv.deployedRev : ctx.current.revision,
         deployedRev: ctx.envRecord.deployedRev,
         codeHash: ctx.codeHash,
         graphHash: ctx.graphHash,
         reusedCachedBuild: ctx.reusedCachedBuild,
         // Story 11.4: this plan is of Preview's deployed build (what promoting ships), not a build of the head revision.
-        ...(previewBuildHash ? { promotedFromEnv: "preview" as const } : {}),
+        ...(previewBuildHash && ctx.buildHash === previewBuildHash ? { promotedFromEnv: "preview" as const } : {}),
         assembleCount: ctx.assembleCount,
         liveWithoutRedeploy: ctx.plan.action === "hot_apply_graphs",
         identity: ctx.current.state.identity,
@@ -12853,6 +12860,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     });
     const previewEnv = environments.find((e) => e.envName === "preview") ?? null;
     const preferredBuildHash = previewEnv?.buildHash ?? undefined;
+    // What ships is Preview's build, made from Preview's revision: that is the revision Production records and answers.
+    const shippedRevision = preferredBuildHash && typeof previewEnv?.deployedRev === "number" ? previewEnv.deployedRev : undefined;
 
     const assembleCountBefore = getProjectAssembleCount(project);
     const customMigs = bodyData?.migrations ?? bodyData?.pendingMigrations;
@@ -12975,7 +12984,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         summary: {
           planAction: ctx.plan.action,
           promotedFromEnv: "preview",
-          revision: ctx.current.revision,
+          revision: shippedRevision ?? ctx.current.revision,
           deployedRev: ctx.envRecord.deployedRev,
           buildHash: ctx.buildHash,
           pendingMigrations: ctx.plan.d1.pendingMigrations,
@@ -13004,6 +13013,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       ctx,
       actionOverride: "promote",
       promotedFromEnv: "preview",
+      ...(shippedRevision !== undefined && ctx.buildHash === preferredBuildHash ? { shippedRevision } : {}),
       reusedCachedBuild,
     });
 
@@ -14183,6 +14193,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const reusedCachedBuild = ctx.reusedCachedBuild || !assembleCalledDuringPromote;
 
     // Step 3: Deploy the exact same build artifact to ByocCloudflareTarget (preview, and optionally production)
+    // What ships is the sandbox's build, made from the sandbox's revision: the records say that revision, not the head's
+    // (only when that build was found; otherwise the head was assembled and is what ships).
+    const sandboxRevision = (shipped: string) => (shipped === sandboxSummary.buildHash ? { shippedRevision: sandboxSummary.deployedRev } : {});
     const byocPreviewResult = await executeEnvironmentDeployment({
       env: c.env,
       project,
@@ -14192,6 +14205,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       ctx,
       actionOverride: "apply",
       reusedCachedBuild,
+      ...sandboxRevision(ctx.buildHash),
     });
 
     let byocProductionResult: Awaited<ReturnType<typeof executeEnvironmentDeployment>> | null = null;
@@ -14215,6 +14229,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           actionOverride: "promote",
           promotedFromEnv: "preview",
           reusedCachedBuild: true,
+          ...sandboxRevision(prodCtx.buildHash),
         });
       }
     }

@@ -546,7 +546,8 @@ describe("Deploy plan sheet (story 11.3)", () => {
     route(
       "POST",
       "/api/projects/acme/environments/production/promote",
-      deployedBody({ envName: "production", promotedFromEnv: "preview", buildHash: PREVIEW_BUILD }),
+      // The promote records and answers Preview's revision (r8), the one its build was made from.
+      deployedBody({ envName: "production", revision: 8, promotedFromEnv: "preview", buildHash: PREVIEW_BUILD }),
     );
     renderSheet();
     expect((await screen.findByTestId("deploy-plan-hot-apply")).textContent).toContain("Live without redeploy");
@@ -567,7 +568,7 @@ describe("Deploy plan sheet (story 11.3)", () => {
     fireEvent.click(screen.getByTestId("deploy-plan-deploy"));
     await waitFor(() => expect(sheet().getAttribute("data-state")).toBe("deployed"));
     expect(screen.getByTestId("deploy-plan-progress").textContent).toContain(
-      `Production now runs revision r9, promoted from Preview's build ${PREVIEW_BUILD.slice(0, 12)}.`,
+      `Production now runs revision r8, promoted from Preview's build ${PREVIEW_BUILD.slice(0, 12)}.`,
     );
     expect(calls.some((c) => c.path.endsWith("/production/promote"))).toBe(true);
     cleanup();
