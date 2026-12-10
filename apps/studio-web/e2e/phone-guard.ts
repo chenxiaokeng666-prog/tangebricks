@@ -65,8 +65,10 @@ const EDITING_SURFACES = [
 ].join(", ");
 
 /**
- * A control inside the phone page area that is not Inbox's accept or reject, or a Retry after a failed read (story 12.8:
- * `data-phone-action="retry"` refetches; it changes nothing).
+ * A control inside the phone page area that is not Inbox's accept or reject, a Retry after a failed read (story 12.8:
+ * `data-phone-action="retry"` refetches; it changes nothing), or the push panel's buttons (story 12.11:
+ * `data-phone-action="push"`, set only by src/phone/push-panel.tsx and PushControl's `phoneAction`; they turn push on or
+ * off for this device and remove the person's own devices, and never change the project).
  */
 const ACTION_CONTROLS = [
   "button",
@@ -81,7 +83,8 @@ const ACTION_CONTROLS = [
   '[role="menuitem"]',
 ]
   .map(
-    (control) => `[data-testid="phone-page"] ${control}:not([data-phone-action="accept"]):not([data-phone-action="reject"]):not([data-phone-action="retry"])`,
+    (control) =>
+      `[data-testid="phone-page"] ${control}:not([data-phone-action="accept"]):not([data-phone-action="reject"]):not([data-phone-action="retry"]):not([data-phone-action="push"])`,
   )
   .join(", ");
 

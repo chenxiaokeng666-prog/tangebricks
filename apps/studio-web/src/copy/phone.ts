@@ -20,6 +20,12 @@ export const PHONE_COPY = {
   phoneView: "Phone view",
 } as const;
 
+/** Story 12.11: turning push on from the phone (the Inbox header and the account menu). */
+export const PHONE_PUSH_COPY = {
+  entry: "Notify me on this phone",
+  close: "Done",
+} as const;
+
 /** Story 12.4: the phone Inbox (a list, then each item as its own screen); story 12.5: its decisions. */
 export const PHONE_INBOX_COPY = {
   title: "Inbox",
