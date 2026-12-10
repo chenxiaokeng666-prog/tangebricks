@@ -12,7 +12,7 @@ function usePageLink(): string {
   return typeof document === "undefined" ? href : new URL(href, document.baseURI).toString();
 }
 
-export function OpenOnDesktop({ page, title = PHONE_COPY.openOnDesktopTitle, body }: { page: string; title?: string; body?: string }) {
+export function OpenOnDesktop({ page, title, body }: { page: string; title: string; body: string }) {
   const link = usePageLink();
   const linkId = useId();
   return (
@@ -21,7 +21,7 @@ export function OpenOnDesktop({ page, title = PHONE_COPY.openOnDesktopTitle, bod
       <h1 id={`${linkId}-title`} className="type-h2 text-text-primary">
         {title}
       </h1>
-      <p className="type-body text-text-secondary">{body ?? PHONE_COPY.openOnDesktopBody(page)}</p>
+      <p className="type-body text-text-secondary">{body}</p>
       <p id={linkId} className="type-label text-text-secondary">
         {PHONE_COPY.linkLabel}
       </p>

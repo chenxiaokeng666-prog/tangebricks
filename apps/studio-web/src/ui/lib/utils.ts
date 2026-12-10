@@ -77,3 +77,9 @@ export const DIALOG_MOTION =
   "motion-safe:data-starting-style:translate-y-1.5 motion-safe:data-ending-style:translate-y-1.5 motion-reduce:transition-opacity";
 /** A floating card that mounts open (Inbox pop-up, toast content): it fades in plus 6px, or only fades. */
 export const ENTER_MOTION = "transition duration-slow ease-out starting:opacity-0 motion-safe:starting:-translate-y-1.5 motion-reduce:transition-opacity";
+
+/** A layout breakpoint from tokens.json, in px (story 12.1: `phone`, 1024; `hints`, 1180; `sidebar`, 1280). */
+export function breakpointPx(name: keyof typeof tokens.breakpoint): number {
+  const token = tokens.breakpoint[name] as { $value: { value: number } };
+  return token.$value.value;
+}

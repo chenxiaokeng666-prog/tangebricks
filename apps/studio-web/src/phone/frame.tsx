@@ -1,6 +1,6 @@
 import { SignOutIcon, UserCircleIcon } from "@phosphor-icons/react";
 import { useMatches, useRouter } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo } from "react";
 import { PHONE_COPY } from "../copy/phone.ts";
 import { useApprovalClock, useApprovals } from "../data/approvals.ts";
 import { useCan } from "../data/permissions.ts";
@@ -14,16 +14,18 @@ import { Menu } from "../ui/menu.tsx";
 import { Toaster } from "../ui/toast.tsx";
 import { useProjectLoad } from "../useProjectLoad.ts";
 import { OpenOnDesktop } from "./open-on-desktop.tsx";
-import { phonePageFor, phoneTabOf, routeName } from "./routes.ts";
+import { openOnDesktopCopy, phonePageFor, phoneTabOf } from "./routes.ts";
 import type { StudioRouteId } from "./routes.ts";
 import { PhoneTabBar } from "./tab-bar.tsx";
+import { UseDesktopLink } from "./view-switch.tsx";
 
 // Story 12.1 (AD-12; EXPERIENCE.md Responsive & Platform): below 1024px a project URL renders this frame instead of the
-// desktop shell, over the same routes. A header with the project's name and the account menu's sign-out, the page area,
-// and the bottom tab bar (Overview, Inbox, History, Deploys). The page area never renders the router Outlet's desktop
-// page: it shows the matched route's phone page (routes.ts), and "Open on desktop" for every route without one, so no
-// canvas, inspector or state-changing sheet mounts on the phone. The project still loads and stays live (the project
-// socket, through useProjectLoad), and the in-tab Inbox pop-ups keep running.
+// desktop shell, over the same routes. A header with the project's name, "Use desktop view" and the account menu's
+// sign-out, the page area, and the bottom tab bar (Overview, Inbox, History, Deploys). The page area never renders the
+// router Outlet's desktop page: it shows the matched route's phone page (routes.ts), and "Open on desktop" for every
+// route without one, so no canvas, inspector or state-changing sheet mounts on the phone. The project still loads and
+// stays live (the project socket, through useProjectLoad), and the in-tab Inbox pop-ups keep running. An org page shows
+// the org's name and no tab bar (no project is in its URL).
 
 /** The deepest matched route: the page the URL names. */
 function useMatchedRoute(): StudioRouteId | undefined {
@@ -34,18 +36,35 @@ function useMatchedRoute(): StudioRouteId | undefined {
 const phoneInboxTab = (): HTMLElement | null =>
   typeof document === "undefined" ? null : document.querySelector<HTMLElement>('[data-testid="phone-tab-inbox"]');
 
-export interface PhoneFrameProps {
-  /** The project the URL names; null on an org page with no project, or for a user with no project yet. */
-  project: string | null;
-  /** What the page area shows instead of the route's page (a user with no project yet). */
-  notice?: { title: string; body: string };
+/**
+ * While the phone frame is shown, the page may draw under a phone's notch and home indicator (`viewport-fit=cover`), and
+ * the frame pads itself by the safe-area insets. The desktop shell and the auth pages keep the default viewport.
+ */
+function useCoverViewport(): void {
+  useLayoutEffect(() => {
+    const meta = typeof document === "undefined" ? null : document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+    if (!meta) return;
+    const before = meta.content;
+    if (!before.includes("viewport-fit")) meta.content = `${before}, viewport-fit=cover`;
+    return () => {
+      meta.content = before;
+    };
+  }, []);
 }
 
-export function PhoneFrame({ project, notice }: PhoneFrameProps) {
+export type PhoneFrameProps = {
+  /** "Use desktop view": the desktop shell now, and for the session. */
+  onChooseDesktop: () => void;
+  /** What the page area shows instead of the route's page (a user with no project yet). */
+  notice?: { title: string; body: string };
+} & ({ project: string | null; org?: undefined } | { project?: undefined; org: { id: string; name: string } });
+
+export function PhoneFrame({ project = null, org, notice, onChooseDesktop }: PhoneFrameProps) {
   const user = useStudioStore((s) => s.user);
   const known = useStudioStore((s) => (project ? s.projects.find((p) => p.project === project) : undefined));
   const routeId = useMatchedRoute();
   const router = useRouter();
+  useCoverViewport();
   useProjectLoad(project);
   const proposalsQuery = useProposalList(project);
   const approvalsQuery = useApprovals(project, "pending");
@@ -55,15 +74,22 @@ export function PhoneFrame({ project, notice }: PhoneFrameProps) {
   const approveGate = useCan("approve_requests");
 
   const Page = notice ? null : phonePageFor(routeId);
-  const title = known ? projectLabel(known) : (project ?? PHONE_COPY.noProject);
+  const title = org ? org.name : known ? projectLabel(known) : (project ?? PHONE_COPY.noProject);
   const tab = phoneTabOf(routeId);
+  const fallback = notice ? { page: PHONE_COPY.noProject, ...notice } : openOnDesktopCopy(routeId);
 
   return (
-    <div data-testid="phone-frame" data-route={routeId ?? ""} className="flex h-dvh min-w-0 flex-col bg-surface-0 text-text-primary">
+    <div
+      data-testid="phone-frame"
+      data-route={routeId ?? ""}
+      data-scope={org ? "org" : "project"}
+      className="flex h-dvh min-w-0 flex-col bg-surface-0 pr-safe-right pl-safe-left text-text-primary"
+    >
       <header data-testid="phone-header" className="flex shrink-0 items-center gap-2 border-b border-border-1 bg-surface-0 pt-safe-top pr-2 pl-4">
-        <p data-testid="phone-project-name" className="flex h-topbar-height min-w-0 flex-1 items-center type-label text-text-primary">
+        <p data-testid="phone-header-title" className="flex h-topbar-height min-w-0 flex-1 items-center type-label text-text-primary">
           <span className="truncate">{title}</span>
         </p>
+        <UseDesktopLink onChoose={onChooseDesktop} />
         {user ? (
           <Menu
             align="end"
@@ -80,13 +106,7 @@ export function PhoneFrame({ project, notice }: PhoneFrameProps) {
       </header>
 
       <main data-testid="phone-page" className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
-        {notice ? (
-          <OpenOnDesktop page={PHONE_COPY.noProject} title={notice.title} body={notice.body} />
-        ) : Page && project ? (
-          <Page project={project} />
-        ) : (
-          <OpenOnDesktop page={routeName(routeId)} />
-        )}
+        {Page && project ? <Page project={project} /> : <OpenOnDesktop page={fallback.page} title={fallback.title} body={fallback.body} />}
       </main>
 
       {project ? <PhoneTabBar project={project} current={tab} /> : null}

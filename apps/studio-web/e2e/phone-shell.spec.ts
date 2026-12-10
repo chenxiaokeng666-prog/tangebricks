@@ -17,6 +17,7 @@ import {
   expectTabTargets,
   fillRoute,
   routeTreePaths,
+  SHEET_SEARCHES,
   settlePhone,
   walkTabs,
 } from "./phone-guard.ts";
@@ -37,6 +38,7 @@ async function signUpWithProject(request: APIRequestContext): Promise<{ project:
   const ops = [
     { opId: "p-1", type: "enable_brick", brickId: "multi-workspace", config: {} },
     { opId: "p-2", type: "enable_brick", brickId: "dynamic-entities", config: {} },
+    { opId: "p-2b", type: "enable_brick", brickId: "integration-connections", config: {} },
     {
       opId: "p-3",
       type: "add_entity",
@@ -83,11 +85,14 @@ test.describe("phone shell", () => {
     const { project } = seeded;
     await page.goto(`/p/${project}/overview`);
     await expect(page.getByTestId("phone-frame")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId("phone-project-name")).toHaveText(project);
+    await expect(page.getByTestId("phone-header-title")).toHaveText(project);
     await expect(page.getByTestId("phone-tab-bar")).toBeVisible();
     await expect(page.getByTestId("phone-tab-overview")).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("studio-shell")).toHaveCount(0);
     await expectTabTargets(page);
+    // A tab whose phone page has not landed says so plainly, and never claims the other tabs work (review M1).
+    await expect(page.getByTestId("phone-open-on-desktop").getByRole("heading")).toHaveText("Overview is coming to the phone");
+    await expect(page.getByTestId("phone-open-on-desktop")).not.toContainText("On your phone you can");
     await walkTabs(page, project);
 
     await page.goto(`/p/${project}/bricks`);
@@ -100,14 +105,97 @@ test.describe("phone shell", () => {
     await expect(page.getByTestId("phone-sign-out")).toBeVisible();
     await page.keyboard.press("Escape");
 
+    await expect(page.getByTestId("phone-open-on-desktop").getByRole("heading")).toHaveText("Open on desktop");
+
+    // Widening the window does not swap the frame mid-page; loading the same URL at 1280px is the desktop shell.
     await page.setViewportSize(DESKTOP_VIEWPORT);
+    await expect(page.getByTestId("phone-frame")).toBeVisible();
+    await page.reload();
     await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("view-bricks")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("phone-frame")).toHaveCount(0);
+    await expect(page.getByTestId("desktop-phone-view")).toHaveCount(0);
+  });
+
+  // Review of #230 (H1): narrowing a desktop window never unmounts the page, so an unsaved edit is kept; the next
+  // navigation applies the phone frame, through the leave guard.
+  test("narrowing the window mid-edit keeps the edit; the next navigation applies the phone frame after the leave guard", async ({ page }) => {
+    const { project } = seeded;
+    await page.setViewportSize(DESKTOP_VIEWPORT);
+    await page.goto(`/p/${project}/bricks/integration-connections`);
+    const inspector = page.locator("[data-slot=inspector]");
+    await expect(inspector).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId("inspector-setting-oauthStateTtlSeconds").getByRole("slider").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(inspector.locator("footer [role=status]")).toHaveText("1 unsaved field");
+
+    await page.setViewportSize(PHONE_VIEWPORT);
+    await expect(page.getByTestId("desktop-phone-view")).toBeVisible();
+    await expect(page.getByTestId("studio-shell")).toBeVisible();
+    await expect(page.getByTestId("phone-frame")).toHaveCount(0);
+    await expect(inspector.locator("footer [role=status]")).toHaveText("1 unsaved field");
+
+    // "Phone view" is a navigation: the leave guard asks first. Keep editing keeps the edit and the desktop shell.
+    await page.getByTestId("desktop-phone-view").click();
+    const dialog = page.getByRole("dialog", { name: "Discard changes?" });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Keep editing" }).click();
+    await expect(inspector.locator("footer [role=status]")).toHaveText("1 unsaved field");
+    await expect(page.getByTestId("phone-frame")).toHaveCount(0);
+    await page.getByTestId("desktop-phone-view").click();
+    await dialog.getByRole("button", { name: "Discard changes" }).click();
+    await expect(page).toHaveURL(new RegExp(`/p/${project}/overview$`));
+    await expect(page.getByTestId("phone-frame")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("phone-tab-overview")).toHaveAttribute("aria-current", "page");
+  });
+
+  test("a narrowed window with nothing unsaved switches at the next navigation, not before", async ({ page }) => {
+    const { project } = seeded;
+    await page.setViewportSize(DESKTOP_VIEWPORT);
+    await page.goto(`/p/${project}/bricks`);
+    await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
+    await page.setViewportSize(PHONE_VIEWPORT);
+    await expect(page.getByTestId("desktop-phone-view")).toBeVisible();
+    await expect(page.getByTestId("studio-shell")).toBeVisible();
+    await page.getByTestId("sidebar-item-overview").click();
+    await expect(page).toHaveURL(new RegExp(`/p/${project}/overview$`));
+    await expect(page.getByTestId("phone-frame")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("studio-shell")).toHaveCount(0);
+  });
+
+  test("Use desktop view holds across navigation and reload in the session; Phone view goes back", async ({ page }) => {
+    const { project } = seeded;
+    await page.goto(`/p/${project}/overview`);
+    await expect(page.getByTestId("phone-frame")).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId("phone-use-desktop").click();
+    await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("phone-frame")).toHaveCount(0);
+    await page.getByTestId("sidebar-item-history").click();
+    await expect(page).toHaveURL(new RegExp(`/p/${project}/history$`));
+    await expect(page.getByTestId("studio-shell")).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("phone-frame")).toHaveCount(0);
+    await page.getByTestId("desktop-phone-view").click();
+    await expect(page).toHaveURL(new RegExp(`/p/${project}/overview$`));
+    await expect(page.getByTestId("phone-frame")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("phone-tab-overview")).toHaveAttribute("aria-current", "page");
+    await page.reload();
+    await expect(page.getByTestId("phone-frame")).toBeVisible({ timeout: 15_000 });
+  });
+
+  test("an org page shows the org's name and no project tab bar", async ({ page }) => {
+    const { orgId } = seeded;
+    await page.goto(`/o/${encodeURIComponent(orgId)}/connected`);
+    await expect(page.getByTestId("phone-frame")).toHaveAttribute("data-scope", "org", { timeout: 15_000 });
+    await expect(page.getByTestId("phone-header-title")).toHaveText("Phone Org");
+    await expect(page.getByTestId("phone-tab-bar")).toHaveCount(0);
+    await expect(page.locator('[data-testid="phone-frame"] a[href*="/p/"]')).toHaveCount(0);
+    await expect(page.getByTestId("phone-open-on-desktop")).toHaveAttribute("data-page", "Connected apps");
   });
 
   test("route-tree guard: no editing surface mounts on any route at 390px", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(600_000);
     const { project, orgId } = seeded;
     const params = {
       project,
@@ -122,11 +210,18 @@ test.describe("phone shell", () => {
     const walked: string[] = [];
     for (const pattern of routeTreePaths()) {
       if (pattern in NOT_WALKED) continue;
-      const url = fillRoute(pattern, params);
-      await page.goto(url);
-      await expect(page.locator('[data-testid="phone-frame"], [data-testid="not-found-page"]').first()).toBeVisible({ timeout: 15_000 });
-      await settlePhone(page);
-      await expectNoEditingSurface(page, `${pattern} (${url})`);
+      // Each route plain, and (project and org pages) with each search param that opens a sheet on the desktop page.
+      const searches = pattern.startsWith("/p/") || pattern.startsWith("/o/") ? ["", ...SHEET_SEARCHES] : [""];
+      for (const search of searches) {
+        const url = `${fillRoute(pattern, params)}${search}`;
+        await page.goto(url);
+        await expect(page.locator('[data-testid="phone-frame"], [data-testid="not-found-page"]').first()).toBeVisible({ timeout: 15_000 });
+        await settlePhone(page, 3_000);
+        await expectNoEditingSurface(page, `${pattern} (${url})`);
+        // Every page without a phone page names itself ("Open on desktop" never says "This page").
+        const fallback = page.getByTestId("phone-open-on-desktop");
+        if ((await fallback.count()) > 0) expect(await fallback.getAttribute("data-page"), url).not.toBe("This page");
+      }
       walked.push(pattern);
     }
     // Every project page was walked, and nothing in the tree was skipped without a reason.

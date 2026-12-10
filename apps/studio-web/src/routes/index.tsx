@@ -4,7 +4,7 @@ import { StudioShell } from "../components/StudioShell.tsx";
 import { PHONE_COPY } from "../copy/phone.ts";
 import { legacyRedirectHref, legacySearchSchema } from "../navigation.ts";
 import { PhoneFrame } from "../phone/frame.tsx";
-import { usePhone } from "../phone/use-phone.ts";
+import { useFrameMode } from "../phone/use-phone.ts";
 import { RequireUser } from "../pages/_shared/studio-route.tsx";
 import { useStudioStore } from "../store.ts";
 
@@ -33,7 +33,7 @@ function LegacyRedirect() {
   const href = search.benchmark ? null : legacyRedirectHref(search, { projects, orgs, activeProjectId, activeOrgId });
 
   const newProject = search.newProject ?? "";
-  const phone = usePhone();
+  const mode = useFrameMode();
   useLayoutEffect(() => {
     if (href) void router.navigate({ href, replace: true });
     // No project to redirect to: `?newProject=<slug>` still names the slug "+ New Project" uses.
@@ -42,5 +42,9 @@ function LegacyRedirect() {
 
   if (href) return null;
   // Story 12.1: on the phone, a user with no project yet is told to start one on a computer (no new-project form).
-  return phone ? <PhoneFrame project={null} notice={{ title: PHONE_COPY.noProject, body: PHONE_COPY.noProjectBody }} /> : <StudioShell />;
+  return mode.phone ? (
+    <PhoneFrame project={null} notice={{ title: PHONE_COPY.noProject, body: PHONE_COPY.noProjectBody }} onChooseDesktop={mode.chooseDesktopView} />
+  ) : (
+    <StudioShell />
+  );
 }

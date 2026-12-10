@@ -5,7 +5,8 @@ import type { ReactNode } from "react";
 import { StudioPageView, StudioShell } from "../../components/StudioShell.tsx";
 import { canonicalPath, sameSearch } from "../../navigation.ts";
 import { PhoneFrame } from "../../phone/frame.tsx";
-import { usePhone } from "../../phone/use-phone.ts";
+import { useFrameMode } from "../../phone/use-phone.ts";
+import { PhoneViewLink } from "../../phone/view-switch.tsx";
 import { isSigningOut } from "../../shell/sign-out.ts";
 import type { StudioRoute, StudioSearch } from "../../navigation.ts";
 import { useStudioStore } from "../../store.ts";
@@ -96,35 +97,44 @@ export function ProjectFrame({ project }: { project: string }) {
   const activeOrgId = useStudioStore((s) => s.activeOrgId);
   const route: StudioRoute = { project, org: known?.orgId };
   const ready = useLayoutRoute(route, !known || (activeProjectId === project && activeOrgId === known.orgId));
-  const phone = usePhone();
+  const mode = useFrameMode();
   if (!known) return <NotFoundPage kind="project" name={project} />;
   if (!ready) return null;
-  // Story 12.1 (AD-12): below 1024px, the phone frame over the same routes; it never renders the desktop page.
-  if (phone) return <PhoneFrame project={project} />;
+  // Story 12.1 (AD-12): below 1024px, the phone frame over the same routes; it never renders the desktop page. The
+  // frame is chosen at load and on navigation only, never mid-page (review of #230, H1).
+  if (mode.phone) return <PhoneFrame project={project} onChooseDesktop={mode.chooseDesktopView} />;
   return (
-    <StudioShell>
-      <Outlet />
-    </StudioShell>
+    <>
+      <StudioShell>
+        <Outlet />
+      </StudioShell>
+      <PhoneViewLink href={`/p/${encodeURIComponent(project)}/overview`} />
+    </>
   );
 }
 
 /** `/o/$org`: the legacy shell for an org the signed-in user belongs to, on one of its projects (if it has any). */
 export function OrgFrame({ org }: { org: string }) {
-  const known = useStudioStore((s) => s.orgs.some((o) => o.id === org));
+  const orgName = useStudioStore((s) => s.orgs.find((o) => o.id === org)?.name);
+  const known = orgName !== undefined;
   const projects = useStudioStore((s) => s.projects);
   const activeOrgId = useStudioStore((s) => s.activeOrgId);
   const activeProjectId = useStudioStore((s) => s.activeProjectId);
   const orgProjects = projects.filter((p) => p.orgId === org);
   const project = orgProjects.some((p) => p.project === activeProjectId) ? activeProjectId : (orgProjects[0]?.project ?? null);
   const ready = useLayoutRoute({ org, project }, !known || (activeOrgId === org && activeProjectId === project));
-  const phone = usePhone();
+  const mode = useFrameMode();
   if (!known) return <NotFoundPage kind="org" name={org} />;
   if (!ready) return null;
-  if (phone) return <PhoneFrame project={project} />; // story 12.1: the org's pages say "Open on desktop" on the phone
+  // Story 12.1: on the phone the org's pages say "Open on desktop", under the org's name (no project, no tab bar).
+  if (mode.phone) return <PhoneFrame org={{ id: org, name: orgName ?? org }} onChooseDesktop={mode.chooseDesktopView} />;
   return (
-    <StudioShell>
-      <Outlet />
-    </StudioShell>
+    <>
+      <StudioShell>
+        <Outlet />
+      </StudioShell>
+      <PhoneViewLink />
+    </>
   );
 }
 

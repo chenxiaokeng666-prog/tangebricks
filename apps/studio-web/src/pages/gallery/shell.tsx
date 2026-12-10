@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { ProjectDeployEnvironmentRecord, StudioSandboxSummaryPayload } from "../../api.ts";
 import { readinessCopy } from "../../copy/readiness.ts";
 import { OpenOnDesktop } from "../../phone/open-on-desktop.tsx";
+import { openOnDesktopCopy } from "../../phone/routes.ts";
 import { PhoneTabBar } from "../../phone/tab-bar.tsx";
 import { can } from "../../data/permissions.ts";
 import { AccountMenu } from "../../shell/account-menu.tsx";
@@ -259,7 +260,12 @@ export function ShellGallery() {
           ))}
           <State component="phone-open-on-desktop" state="default" label="Open on desktop: Bricks">
             <div className="w-sheet-min max-w-full rounded-md bg-surface-0 ring-1 ring-border-1">
-              <OpenOnDesktop page="Bricks" />
+              <OpenOnDesktop {...openOnDesktopCopy("/p/$project/bricks")} />
+            </div>
+          </State>
+          <State component="phone-open-on-desktop" state="coming" label="A tab whose phone page is still coming: History">
+            <div className="w-sheet-min max-w-full rounded-md bg-surface-0 ring-1 ring-border-1">
+              <OpenOnDesktop {...openOnDesktopCopy("/p/$project/history")} />
             </div>
           </State>
         </div>

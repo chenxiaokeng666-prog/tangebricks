@@ -248,11 +248,11 @@ const RULES = [
   },
   {
     // Story 12.1 (epic 12 Notes): the phone frame is built from the shared layers only, never from a desktop page, the
-    // desktop shell or the canvas, so no editing surface can reach the phone through an import.
+    // desktop shell or the canvas. This rule checks direct imports; the next one checks what they reach.
     name: "studio-web-phone-imports",
     comment:
-      "apps/studio-web/src/phone/ imports only src/data, src/copy, src/ui, src/notifications, pages/_shared, its own files and " +
-      "the shared root modules (store, types, useProjectLoad, the design tokens and the generated route tree).",
+      "apps/studio-web/src/phone/ imports directly only src/data, src/copy, src/ui, src/notifications, pages/_shared, its " +
+      "own files and the shared root modules store.ts, types.ts and useProjectLoad.ts.",
     from: { path: "^apps/studio-web/src/phone/" },
     to: {
       path: "^apps/studio-web/src/",
@@ -260,9 +260,23 @@ const RULES = [
         "^apps/studio-web/src/(phone|data|copy|ui|notifications)/",
         "^apps/studio-web/src/pages/_shared/",
         "^apps/studio-web/src/(store|types|useProjectLoad)\\.ts$",
-        "^apps/studio-web/src/routeTree\\.gen\\.ts$",
-        "^apps/studio-web/src/design/tokens\\.json$",
       ],
+    },
+  },
+  {
+    // Review of #230 (M3): nothing src/phone imports may lead, through any chain of imports, to an editing surface.
+    name: "studio-web-phone-no-editing-surface",
+    comment:
+      "apps/studio-web/src/phone/ never reaches (transitively) the desktop shell (StudioShell), the workflow canvas " +
+      "(WorkflowCanvasView) or an inspector (any inspector module under src/components or src/pages).",
+    from: { path: "^apps/studio-web/src/phone/" },
+    to: {
+      path: [
+        "^apps/studio-web/src/components/StudioShell\\.tsx$",
+        "^apps/studio-web/src/components/WorkflowCanvasView\\.tsx$",
+        "^apps/studio-web/src/(components|pages/[^/]+)/[^/]*[Ii]nspector[^/]*\\.tsx?$",
+      ],
+      reachable: true,
     },
   },
 ];

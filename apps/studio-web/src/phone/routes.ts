@@ -1,14 +1,16 @@
 import { ClockCounterClockwiseIcon, RocketLaunchIcon, SquaresFourIcon, TrayIcon } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
+import type { RegisteredRouter, RouteIds } from "@tanstack/react-router";
 import type { ComponentType } from "react";
-import type { FileRouteTypes } from "../routeTree.gen.ts";
+import { PHONE_COPY } from "../copy/phone.ts";
 
 // Story 12.1 (AD-12; epic 12 Notes, 2026-12-10): the phone frame never renders the router Outlet's desktop page. It maps
 // the matched route to a phone page here; every route without one shows "Open on desktop". So no canvas, inspector or
 // state-changing sheet can mount on the phone by construction, and each phone tab lands with its own story (12.4 Inbox,
 // 12.8 Overview, 12.9 History, 12.13 Deploys) by adding its page to PHONE_PAGES.
 
-export type StudioRouteId = FileRouteTypes["id"];
+/** Every route id of the registered route tree (src/router.tsx), so the maps below stay typed without importing it. */
+export type StudioRouteId = RouteIds<RegisteredRouter["routeTree"]>;
 
 export type PhoneTabId = "overview" | "inbox" | "history" | "deploys";
 
@@ -61,7 +63,9 @@ const ROUTE_NAMES: Partial<Record<StudioRouteId, string>> = {
   "/p/$project/connections": "Connections",
   "/p/$project/agents": "Agents",
   "/p/$project/settings": "Settings",
+  "/o/$org": "Organization",
   "/o/$org/connected": "Connected apps",
+  "/o/$org/projects": "Projects",
 };
 
 /** The phone page for a route, or null ("Open on desktop"). */
@@ -69,9 +73,17 @@ export function phonePageFor(routeId: StudioRouteId | undefined): PhonePage | nu
   return (routeId && PHONE_PAGES[routeId]) || null;
 }
 
-/** The plain name of a routed page ("This page" for one without a name). */
-export function routeName(routeId: StudioRouteId | undefined): string {
+/** The plain name of a routed page ("This page" for one without a name; the guard test fails on that). */
+function routeName(routeId: StudioRouteId | undefined): string {
   return (routeId && ROUTE_NAMES[routeId]) || "This page";
+}
+
+/** What "Open on desktop" says for a route: a tab whose phone page is still coming says so; any other page is desktop work. */
+export function openOnDesktopCopy(routeId: StudioRouteId | undefined): { page: string; title: string; body: string } {
+  const page = routeName(routeId);
+  return phoneTabOf(routeId)
+    ? { page, title: PHONE_COPY.comingToPhoneTitle(page), body: PHONE_COPY.comingToPhoneBody(page) }
+    : { page, title: PHONE_COPY.openOnDesktopTitle, body: PHONE_COPY.openOnDesktopBody(page) };
 }
 
 /** The tab a route belongs to, or null. */

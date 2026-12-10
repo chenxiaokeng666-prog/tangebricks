@@ -1,6 +1,6 @@
 // Story 12.1 (AD-12): what may mount on the phone. Shared by the local route-tree guard (phone-shell.spec.ts) and the
 // deployed Studio's check (e2e-live/phone-shell.live.spec.ts); later phone stories keep it green.
-import { readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
@@ -10,7 +10,7 @@ import type { Page } from "@playwright/test";
 export const PHONE_VIEWPORT = { width: 390, height: 844 };
 export const DESKTOP_VIEWPORT = { width: 1280, height: 900 };
 
-const ROUTES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "routes");
+const ROUTE_TREE = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "routeTree.gen.ts");
 
 /** Routes the walk leaves out, each with its reason. */
 export const NOT_WALKED: Record<string, string> = {
@@ -18,18 +18,30 @@ export const NOT_WALKED: Record<string, string> = {
   "/_gallery": "the dev-only component catalogue, absent from production builds",
 };
 
-/** Every route of the route tree, as a path pattern ("/p/$project/data/$table"), from the files in src/routes. */
+/**
+ * Every navigable path of the route tree, as a pattern ("/p/$project/data/$table"), read from the generated route tree
+ * (routeTree.gen.ts, `FileRouteTypes.fullPaths`), so nested, lazy and layout routes are all in it.
+ */
 export function routeTreePaths(): string[] {
-  return readdirSync(ROUTES_DIR)
-    .filter((file) => file.endsWith(".tsx") && file !== "__root.tsx")
-    .map((file) => {
-      const name = file.slice(0, -".tsx".length).replace("[_]", "_");
-      if (name === "index") return "/";
-      const path = `/${name.split(".").join("/")}`;
-      return path.endsWith("/index") ? path.slice(0, -"index".length) : path;
-    })
-    .sort();
+  const source = readFileSync(ROUTE_TREE, "utf8");
+  const union = /fullPaths:\s*((?:\|\s*"[^"]*"\s*)+);/.exec(source)?.[1];
+  if (!union) throw new Error("routeTree.gen.ts: no FileRouteTypes.fullPaths union (the generator's output changed?)");
+  return [...new Set([...union.matchAll(/"([^"]*)"/g)].map((m) => m[1]!))].sort();
 }
+
+/**
+ * The search params that open a sheet, drawer, preview or section on a desktop page (Connect an agent, Deploys'
+ * upgrades, a History deploy, a suggested change's preview, the runs drawer). Each route is walked with each of them too.
+ */
+export const SHEET_SEARCHES = [
+  "?connect=1",
+  "?section=upgrades",
+  "?deploy=dep_phone_guard",
+  "?type=deploys",
+  "?proposal=prop_phone_guard",
+  "?drawer=runs",
+  "?tab=api",
+];
 
 /** A route pattern with its params filled; an unknown param fails, so a new route gets a value before it is walked. */
 export function fillRoute(pattern: string, params: Record<string, string>): string {

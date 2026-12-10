@@ -106,7 +106,7 @@ test("the phone shell on the deployed Studio", async ({ page }) => {
   await page.goto(`/p/${project}/overview`);
   await expect(page.getByTestId("phone-frame")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("phone-header")).toBeVisible();
-  await expect(page.getByTestId("phone-project-name")).toHaveText(project);
+  await expect(page.getByTestId("phone-header-title")).toHaveText(project);
   await expect(page.getByTestId("phone-tab-overview")).toHaveAttribute("aria-current", "page");
   await expect(page.getByTestId("studio-shell")).toHaveCount(0);
   record("390px /p/$project/overview", "phone header, tab bar (Overview current), no desktop shell");
