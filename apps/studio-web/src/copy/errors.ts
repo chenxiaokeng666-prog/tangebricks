@@ -134,6 +134,7 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   APPROVAL_STALE: { sentence: "The project changed since this request was made.", fix: "Ask the agent to request it again." },
   APPROVAL_SESSION_REQUIRED: { sentence: "Only a person signed in to Studio can approve this.", fix: "Approve it yourself in the Inbox." },
   APPROVAL_DECISION_FAILED: RETRY,
+  RISKY_NEEDS_DESKTOP: { sentence: "This item is risky, so on the phone you can only reject it.", fix: "Open it on a computer to review it in full." },
 
   // Deploys, environments and rollback
   DEPLOY_FAILED: { sentence: "The deploy didn't finish.", fix: "Open the deploy details to see which step failed, then deploy again." },

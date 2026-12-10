@@ -176,6 +176,19 @@ async function readApprovalRow(db: D1Like, orgId: string, projectId: string, app
     .first<ApprovalRow>();
 }
 
+/** Story 12.5: one approval request as the Inbox lists it (with its risk), or null when the project has none by that id. */
+export async function readApprovalRequest(
+  db: D1Like,
+  orgId: string,
+  projectId: string,
+  approvalId: string,
+  now: Date = new Date(),
+): Promise<ApprovalRequestRecord | null> {
+  await ensureApprovalSchema(db);
+  const row = await readApprovalRow(db, orgId, projectId, approvalId);
+  return row ? toRecord(row, now.getTime()) : null;
+}
+
 /** One migration as the reviewer sees it: its name, the sha256 and size of its SQL, and whether it is destructive. */
 export interface ApprovalMigrationSummary {
   name: string;

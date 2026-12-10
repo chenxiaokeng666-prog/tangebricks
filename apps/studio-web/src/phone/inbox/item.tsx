@@ -15,7 +15,6 @@ import { NO_CHANGES, changeCount } from "../../copy/changes.ts";
 import { describeError } from "../../copy/errors.ts";
 import { PHONE_INBOX_COPY } from "../../copy/phone.ts";
 import { effectiveStatus } from "../../data/approvals.ts";
-import { useCan } from "../../data/permissions.ts";
 import { approvalOutcome, approvalRevision, approvalRiskTag, boundPlanOf, requesterName } from "../../pages/inbox/approvals.ts";
 import { changeRows } from "../../pages/inbox/changes.ts";
 import { outcome, proposalTitle, proposerName, relativeAge, riskTag } from "../../pages/inbox/items.ts";
@@ -28,6 +27,7 @@ import { ErrorState } from "../../ui/error-state.tsx";
 import { Link } from "../../ui/link.tsx";
 import { Loading, Skeleton } from "../../ui/skeleton.tsx";
 import { Tag } from "../../ui/tag.tsx";
+import { ApprovalDecision, SuggestionDecision } from "./decide.tsx";
 import { PlainChanges } from "./plain-changes.tsx";
 import { phoneEntry, usePhoneInbox } from "./use-phone-inbox.ts";
 import type { PhoneApproval } from "./use-phone-inbox.ts";
@@ -36,9 +36,9 @@ import type { PhoneApproval } from "./use-phone-inbox.ts";
 // item as its own screen under a link back to the list. A suggested change: who and when, its title, the plain summary
 // the server wrote (AD-9) and the agent's words, the risk reasons, and its changes as plain rows. An approval request:
 // who and when, the one-line action, the risk reasons, the expiry, and the plan it is bound to (ui/bound-plan.tsx,
-// built from what the request stored). The phone is read-only until story 12.5 adds the decisions: someone who may
-// decide is told to open the link on a computer, and a viewer reads what their role can't do. States: loading, the
-// listing's error with Retry, an item that no longer exists, an approval that could not load, and an expired request.
+// built from what the request stored). Story 12.5 adds the decision bar under it (decide.tsx): accept or approve and
+// reject, a risky item reject-only. States: loading, the listing's error with Retry, an item that no longer exists, an
+// approval that could not load, and an expired request.
 
 /** The search of the Inbox routes (`show=done`), carried back to the list. */
 function useShow(): InboxShow {
@@ -77,7 +77,7 @@ export function PhoneInboxItem({ project }: { project: string }) {
       </div>
     );
   } else if (entry?.kind === "approval") {
-    body = <ApprovalScreen approval={entry.approval} now={inbox.now} />;
+    body = <ApprovalScreen project={project} approval={entry.approval} now={inbox.now} />;
   } else if (entry) {
     body = <SuggestionScreen project={project} proposal={entry.proposal} userId={userId} now={inbox.now} />;
   } else if (!inbox.loaded) {
@@ -116,16 +116,6 @@ export function PhoneInboxItem({ project }: { project: string }) {
       <BackLink project={project} />
       {body}
     </div>
-  );
-}
-
-/** Who may decide is told where to (until 12.5); a viewer reads why their role can't. */
-function DecideNote({ action }: { action: "review_proposals" | "approve_requests" }) {
-  const gate = useCan(action);
-  return (
-    <p data-testid="phone-inbox-decide-note" data-allowed={gate.allowed ? "" : undefined} className="type-caption text-text-secondary">
-      {gate.allowed ? PHONE_INBOX_COPY.decideOnDesktop : `${PHONE_INBOX_COPY.viewerTitle} ${gate.reason ?? ""}`.trim()}
-    </p>
   );
 }
 
@@ -191,12 +181,12 @@ function SuggestionScreen({ project, proposal, userId, now }: { project: string;
           {rows.length === 0 ? <p className="rounded-md elev-sunk px-4 py-6 type-body text-text-secondary">{NO_CHANGES}</p> : <PlainChanges changes={rows} />}
         </div>
       </section>
-      {proposal.status === "pending" ? <DecideNote action="review_proposals" /> : null}
+      <SuggestionDecision project={project} proposal={proposal} changes={rows.length} />
     </article>
   );
 }
 
-function ApprovalScreen({ approval, now }: { approval: PhoneApproval; now: number }) {
+function ApprovalScreen({ project, approval, now }: { project: string; approval: PhoneApproval; now: number }) {
   const status = effectiveStatus(approval, now);
   const agent = requesterName(approval);
   const title = approvalTitle(approval.action, approval.env, approval.target);
@@ -229,7 +219,7 @@ function ApprovalScreen({ approval, now }: { approval: PhoneApproval; now: numbe
       <div data-testid="phone-inbox-bound-plan" className="min-w-0">
         <BoundPlan label="The plan this request is bound to" notRecorded={PLAN_NOT_RECORDED} sqlNotStored={SQL_NOT_STORED} headingLevel={3} {...plan} />
       </div>
-      {status === "pending" ? <DecideNote action="approve_requests" /> : null}
+      <ApprovalDecision project={project} approval={approval} now={now} />
     </article>
   );
 }
