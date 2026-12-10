@@ -1929,7 +1929,7 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
       .all<{ org_id: string; user_id: string; role: StudioOrgRole; created_at: string }>();
 
     const projectsRes = await db
-      .prepare("SELECT project_id, org_id, current_revision, semantic_hash, updated_at FROM projects WHERE org_id = ? ORDER BY project_id ASC")
+      .prepare("SELECT project_id, org_id, current_revision, semantic_hash, updated_at, display_name FROM projects WHERE org_id = ? ORDER BY project_id ASC")
       .bind(orgId)
       .all<{
         project_id: string;
@@ -1937,6 +1937,7 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
         current_revision: number;
         semantic_hash: string;
         updated_at: string;
+        display_name: string | null;
       }>();
 
     return c.json({
@@ -1959,6 +1960,7 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
         revision: Number(p.current_revision),
         semanticHash: p.semantic_hash,
         updatedAt: p.updated_at,
+        displayName: p.display_name ?? null,
       })),
     });
   });

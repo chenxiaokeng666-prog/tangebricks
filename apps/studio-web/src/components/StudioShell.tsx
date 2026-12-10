@@ -31,7 +31,7 @@ import { focusInboxList } from "../notifications/arrivals.ts";
 import { InboxNotifications } from "../notifications/inbox-notifications.tsx";
 import { activeRoleOf, can, useCan } from "../data/permissions.ts";
 import { getActiveOrg, useStudioStore } from "../store.ts";
-import { computeStudioValidationIssues, formatRoleLabel } from "../types.ts";
+import { computeStudioValidationIssues, formatRoleLabel, projectLabel } from "../types.ts";
 import type { StudioNavTab } from "../types.ts";
 import { CommandPalette } from "../ui/command-palette.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
@@ -285,6 +285,13 @@ export function StudioShell({ children }: StudioShellProps = {}) {
 
   const orgProjects = projects.filter((p) => !activeOrg || p.orgId === activeOrg.id);
   const displayProjectName = projectState?.project ?? activeProjectId ?? orgProjects[0]?.project ?? "unselected-project";
+  // Story 11.17: the switcher shows each project's display name (plain text), else its slug.
+  // Story 11.17: the account menu's Members opens Settings on Members, whichever section was last shown.
+  const openMembers = () => {
+    setView({ settingsSection: "members" });
+    setActiveNav("settings");
+  };
+  const projectNames = Object.fromEntries(orgProjects.map((p) => [p.project, projectLabel(p)]));
   const queryClient = useContext(QueryClientContext) ?? null;
 
   useEffect(() => {
@@ -540,6 +547,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
         projectSwitcher={
           <ProjectSwitcher
             projects={orgProjects.map((p) => p.project)}
+            names={projectNames}
             current={displayProjectName}
             onSelect={selectProject}
             onNewProject={() => void handleCreateProject()}
@@ -581,7 +589,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
               activeOrgId={activeOrg?.id ?? null}
               onSwitchOrg={selectOrg}
               onSignOut={handleSignOut}
-              onOpenMembers={() => setActiveNav("settings")}
+              onOpenMembers={openMembers}
             />
           ) : (
             <AccountMenu
@@ -591,7 +599,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
               activeOrgId={activeOrg?.id ?? null}
               onSwitchOrg={selectOrg}
               onSignOut={handleSignOut}
-              onOpenMembers={() => setActiveNav("settings")}
+              onOpenMembers={openMembers}
             />
           )
         }

@@ -1,3 +1,4 @@
+import { GearSixIcon } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { describeError } from "../../copy/errors.ts";
@@ -7,6 +8,7 @@ import type { HistorySearch } from "../../navigation.ts";
 import { navigateToTarget } from "../../shell/navigate-target.ts";
 import { sidebarTarget } from "../../shell/sidebar-items.ts";
 import { useStudioStore } from "../../store.ts";
+import { Button } from "../../ui/button.tsx";
 import { Callout } from "../../ui/callout.tsx";
 import type { EmptyStateProps } from "../../ui/empty-state.tsx";
 import { Field } from "../../ui/field.tsx";
@@ -17,7 +19,6 @@ import { Select } from "../../ui/select.tsx";
 import { AuditLogTab } from "./audit.tsx";
 import { DeployDetail, RevisionDetail } from "./detail.tsx";
 import { authorKeyName, authorName, latestRevision, selectedRowId, timelineRow } from "./items.ts";
-import { RetentionTab } from "./retention.tsx";
 
 // Story 8.7 (EXPERIENCE.md History, Component Patterns list + detail; AD-2, AD-7, AD-13): History as one timeline. A
 // list of the project's changes and deploys, newest first, beside the selected row's detail. What is shown is in the
@@ -25,8 +26,8 @@ import { RetentionTab } from "./retention.tsx";
 // tab, the filters (author, type, time) and the compared revision are the search; a reload restores all of it, and a
 // value the timeline does not know is dropped from the URL. The list is one tab stop and the arrow keys move through it
 // with the detail following. The data comes only from the timeline hook (src/data/timeline.ts), which the project
-// WebSocket keeps fresh. The audit log and the data retention settings (moved here from the legacy view, unchanged until
-// Settings ships) are tabs.
+// WebSocket keeps fresh. The audit log is a tab. Story 11.17: the data retention settings moved to Settings' Retention
+// section; History links there (and an old `?tab=retention` link is sent there by the route).
 
 /** How often the ages ("5 min ago") are worked out again; a clock, not a data poll. */
 const AGE_TICK_MS = 30_000;
@@ -84,7 +85,7 @@ export function HistoryPage({ project, revision, search }: HistoryPageProps) {
   const now = useNow();
   const userId = useStudioStore((s) => s.user?.id ?? null);
   const environment = useStudioStore((s) => s.view.environment);
-  const tab = search.tab ?? "timeline";
+  const tab = search.tab === "audit" ? "audit" : "timeline";
   const filters: TimelineFilters = useMemo(
     () => ({
       ...(search.author ? { author: search.author } : {}),
@@ -287,6 +288,23 @@ export function HistoryPage({ project, revision, search }: HistoryPageProps) {
       <PageHeader
         title="History"
         description="Every change to your app and every deploy, newest first. Undo the latest change, or go back to an earlier one."
+        actions={
+          // Story 11.17: how long runs and logs are kept is in Settings now.
+          <Button
+            data-testid="history-retention-settings-link"
+            variant="secondary"
+            icon={GearSixIcon}
+            onClick={() =>
+              void navigate({
+                to: "/p/$project/settings",
+                params: { project },
+                search: { section: "retention", ...(environment === "preview" ? {} : { env: environment }) },
+              })
+            }
+          >
+            Data retention settings
+          </Button>
+        }
         tabs={{
           label: "History",
           value: tab,
@@ -294,17 +312,9 @@ export function HistoryPage({ project, revision, search }: HistoryPageProps) {
           items: [
             { value: "timeline", label: "Timeline" },
             { value: "audit", label: "Audit log" },
-            { value: "retention", label: "Data retention" },
           ],
           // The selected tab's content, as the tab panel the tabs control.
-          panel:
-            tab === "audit" ? (
-              <AuditLogTab project={project} userId={userId} now={now} />
-            ) : tab === "retention" ? (
-              <RetentionTab project={project} />
-            ) : (
-              timelinePanel
-            ),
+          panel: tab === "audit" ? <AuditLogTab project={project} userId={userId} now={now} /> : timelinePanel,
         }}
       />
     </div>

@@ -9,10 +9,11 @@ import { Field } from "../../ui/field.tsx";
 import { Input } from "../../ui/input.tsx";
 import { Switch } from "../../ui/switch.tsx";
 
-// Story 8.7 (epic Notes: retention stays in History until Settings ships): the project's data retention and redaction
-// settings, moved from the legacy History view with their behaviour unchanged. The same four settings and limits (runs
-// 1 to 90 days, telemetry and logs 1 to 30, production step input and output, extra redaction keys), the same clamping
-// as you type, one save, and the same gate: `can("manage_retention")`, with the reason shown to a viewer.
+// Story 8.7: the project's data retention and redaction settings, moved from the legacy History view with their
+// behaviour unchanged. The same four settings and limits (runs 1 to 90 days, telemetry and logs 1 to 30, production
+// step input and output, extra redaction keys), the same clamping as you type, one save, and the same gate:
+// `can("manage_retention")`, with the reason shown to a viewer. Story 11.17 moved it again, unchanged, from History's
+// Data retention tab to Settings' Retention section (`section=retention`).
 
 /** A typed number kept in its range; anything that is not a number becomes the default (the legacy behaviour). */
 export function clampDays(raw: string, min: number, max: number, fallback: number): number {
@@ -27,7 +28,7 @@ export function parseRedactKeys(text: string): string[] {
     .filter((k) => k.length > 0);
 }
 
-export function RetentionTab({ project }: { project: string }) {
+export function RetentionSection({ project }: { project: string }) {
   const gate = useCan("manage_retention");
   const query = useRetentionSettings(project);
   const save = useSaveRetention(project);

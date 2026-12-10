@@ -283,6 +283,10 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   WORKSPACE_ID_REQUIRED: { sentence: "No workspace is selected.", fix: "Pick a workspace from the list." },
   WORKSPACE_MISMATCH: { sentence: "That record belongs to another workspace.", fix: "Switch to its workspace." },
   WORKSPACE_NOT_IN_PROJECT: { sentence: "That workspace isn't part of this project.", fix: "Pick a workspace from the list." },
+  INVALID_PROJECT_NAME: {
+    sentence: "That project name can't be used.",
+    fix: "Use 64 characters or fewer, without line breaks or hidden characters.",
+  },
   INVALID_RETENTION_SETTINGS: { sentence: "Those retention settings aren't valid.", fix: "Use a number of days between the limits shown." },
 
   // Runs, tests, logs and metrics

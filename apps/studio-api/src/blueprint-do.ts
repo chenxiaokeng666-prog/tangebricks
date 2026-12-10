@@ -1108,6 +1108,16 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
         console.error("studio_org_invites.issued_at column not added:", error instanceof Error ? error.message : error);
       }
     });
+  // Story 11.17: a project's display name (migration 0016 is a no-op; the column is added here). Null means none: the
+  // slug is shown. The Blueprint DO's own projects table is not touched; the name lives on STUDIO_DB only.
+  await db
+    .prepare("ALTER TABLE projects ADD COLUMN display_name TEXT")
+    .run()
+    .catch((error: unknown) => {
+      if (!/duplicate column name/i.test(error instanceof Error ? `${error.message} ${String((error as { cause?: unknown }).cause ?? "")}` : String(error))) {
+        console.error("projects.display_name column not added:", error instanceof Error ? error.message : error);
+      }
+    });
   // Story 0.21: the shared rate limiter's counters for the custom login and signup (hashed keys only, no workspace).
   // A failure is logged, not thrown: the limiter then fails closed with 503 RATE_LIMIT_UNAVAILABLE on auth routes.
   await applyMigration(db, PX_RATE_LIMITS_DDL).catch((error: unknown) => {

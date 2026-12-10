@@ -6,7 +6,7 @@
 // its heading focused), Undo on the latest only, a real conflict (a teammate's revision lands between load and Undo:
 // the card offers Review the latest change, nothing is sent again, and the teammate's revision survives), compare any
 // two (the same revision twice is prevented), the audit log tab, a viewer (Revert and Undo disabled with the reason;
-// retention per its gate), the arrow keys, and the loading, error and empty states. Axe and the tells run on the page in
+// retention per its gate, now in Settings and reached from History's link), the arrow keys, and the loading, error and empty states. Axe and the tells run on the page in
 // each state.
 //
 // The deploy is real: the agent deploys revision 2 to preview through the deploy endpoint (the e2e backend's deploy
@@ -24,6 +24,7 @@ const PROJECT = `history-${STAMP}`;
 const EMPTY_PROJECT = `history-empty-${STAMP}`;
 const CONFLICT_PROJECT = `history-conflict-${STAMP}`;
 const VIEW = '[data-testid="view-history"]';
+const SETTINGS = '[data-testid="view-settings"]';
 /** The project's activity (the timeline's deploys) and revisions requests, matched by path whatever their query. */
 const ACTIVITY = (url: URL) => url.pathname === `/api/projects/${PROJECT}/activity`;
 const REVISIONS = (url: URL) => url.pathname === `/api/projects/${PROJECT}/revisions`;
@@ -143,14 +144,14 @@ async function pick(page: Page, field: string, option: string | RegExp) {
   await page.getByRole("option", { name: option, exact: typeof option === "string" }).click();
 }
 
-async function expectAxeClean(page: Page) {
+async function expectAxeClean(page: Page, scope = VIEW) {
   await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
-  const axe = await new AxeBuilder({ page }).include(VIEW).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  const axe = await new AxeBuilder({ page }).include(scope).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
 }
 
-async function expectNoTells(page: Page) {
-  const findings = await measureTells(page, VIEW);
+async function expectNoTells(page: Page, scope = VIEW) {
+  const findings = await measureTells(page, scope);
   expect(countTells(findings), findings.map((f) => `${f.tell} ${f.signature} "${f.sample}"`).join("\n")).toEqual({});
 }
 
@@ -414,8 +415,10 @@ test.describe("Story 8.7: History as one timeline", () => {
     await signIn(page, `/p/${PROJECT}/overview`);
     await seed(page);
 
-    // A builder saves the retention settings, moved here unchanged.
+    // A builder saves the retention settings, moved unchanged to Settings (story 11.17): History's old retention link
+    // opens Settings' Data retention section.
     await page.goto(`/p/${PROJECT}/history?tab=retention`);
+    await expect.poll(() => `${path(page)}?${new URL(page.url()).searchParams}`).toBe(`/p/${PROJECT}/settings?section=retention`);
     const panel = page.getByTestId("retention-settings-panel");
     await expect(panel).toBeVisible({ timeout: 15_000 });
     await page.getByTestId("retention-run-days-input").fill("30");
@@ -423,8 +426,8 @@ test.describe("Story 8.7: History as one timeline", () => {
     await expect(page.getByTestId("retention-save-status")).toHaveText("Retention and redaction settings saved.", { timeout: 15_000 });
     await page.reload();
     await expect(page.getByTestId("retention-run-days-input")).toHaveValue("30", { timeout: 15_000 });
-    await expectAxeClean(page);
-    await expectNoTells(page);
+    await expectAxeClean(page, SETTINGS);
+    await expectNoTells(page, SETTINGS);
 
     const viewerContext = await browser.newContext({ baseURL: "http://127.0.0.1:4173", extraHTTPHeaders: { origin: "http://127.0.0.1:4173" } });
     const viewer = await viewerContext.newPage();
@@ -440,14 +443,17 @@ test.describe("Story 8.7: History as one timeline", () => {
     await expectAxeClean(viewer);
     await expectNoTells(viewer);
 
-    await viewer.locator(VIEW).getByRole("tab", { name: "Data retention" }).click();
+    // History has no retention tab now; its link opens Settings' Data retention.
+    await expect(viewer.locator(VIEW).getByRole("tab", { name: "Data retention" })).toHaveCount(0);
+    await viewer.getByTestId("history-retention-settings-link").click();
+    await expect.poll(() => `${path(viewer)}?${new URL(viewer.url()).searchParams}`).toBe(`/p/${PROJECT}/settings?section=retention`);
     await expect(viewer.getByTestId("retention-run-days-input")).toBeDisabled({ timeout: 15_000 });
     await expect(viewer.getByTestId("retention-settings-save-button")).toHaveAttribute("aria-disabled", "true");
     await expect(
       viewer.getByTestId("retention-settings-panel").getByText("Viewers can't change data retention. Ask an owner, admin or builder.").first(),
     ).toBeVisible();
-    await expectAxeClean(viewer);
-    await expectNoTells(viewer);
+    await expectAxeClean(viewer, SETTINGS);
+    await expectNoTells(viewer, SETTINGS);
     await viewerContext.close();
   });
 });
