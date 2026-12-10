@@ -426,7 +426,7 @@ describe("Story 11.12: Agents API", () => {
 // Story 11.13 review: "only an owner touches an owner" for issuing too; a scope change and a revoke land as one guarded
 // write (the token as read, the caller still a manager, an owner's agent widened only by an owner); revoke is idempotent.
 describe("Story 11.13: guarded token writes", () => {
-  async function member(w: World, role: "admin" | "builder" | "owner") {
+  async function member(w: World, role: "admin" | "builder" | "owner" | "viewer") {
     const user = await signUp(role);
     await join(user, w.orgA, w.ownerA, role);
     return user;
@@ -473,8 +473,7 @@ describe("Story 11.13: guarded token writes", () => {
     const w = await world();
     const admin = await member(w, "admin");
     const builder = await member(w, "builder");
-    const viewer = await signUp("viewer");
-    expect((await call(`/api/orgs/${w.orgA}/members`, { token: w.ownerA.token, body: { email: viewer.email, role: "viewer" } })).status).toBe(201);
+    const viewer = await member(w, "viewer");
 
     for (const caller of [builder, viewer]) {
       const refused = await call(`/api/orgs/${w.orgA}/mcp-tokens`, {
