@@ -334,6 +334,35 @@ describe("Story 11.18: deleting a project", () => {
     expect(getStudioSandboxPlatform().getDatabase(sandbox2)).toBeNull();
     expect(await countRows("studio_sandboxes", w2.project)).toBe(0);
 
+    // The slug is deleted and created again by another org while the deploy runs: nothing of the old org's is uploaded
+    // into the new owner's sandbox slot, and the new owner's project and secret are untouched.
+    const w4 = await world();
+    const sandbox4 = `sbx-${w4.project}`;
+    const other = await signIn("new-owner");
+    platform.ensureDatabase = async function (this: unknown, ...args: unknown[]) {
+      await db.prepare("DELETE FROM projects WHERE project_id = ?").bind(w4.project).run();
+      const created = await other.req(`/api/orgs/${other.orgId}/projects`, { method: "POST", body: JSON.stringify({ project: w4.project }) });
+      expect(created.status, await created.clone().text()).toBe(201);
+      const secret = await other.req(`/api/projects/${w4.project}/secrets`, {
+        method: "POST",
+        body: JSON.stringify({ ref: "new_owner_key", label: "new owner key", value: "sk_test_new_owner" }),
+      });
+      expect(secret.status, await secret.clone().text()).toBeLessThan(300);
+      return original.apply(this, args);
+    };
+    let stolen: Response;
+    try {
+      stolen = await w4.owner.req(`/api/projects/${w4.project}/sandbox/deploy`, { method: "POST", body: JSON.stringify({ orgId: w4.orgId }) });
+    } finally {
+      platform.ensureDatabase = original;
+    }
+    expect(stolen.status, await stolen.clone().text()).toBe(404);
+    expect(getStudioSandboxPlatform().getWorker("px-sandboxes", sandbox4)).toBeNull();
+    const owner4 = await db.prepare("SELECT org_id FROM projects WHERE project_id = ?").bind(w4.project).first<{ org_id: string }>();
+    expect(owner4?.org_id).toBe(other.orgId);
+    expect(await (await other.req(`/api/projects/${w4.project}/secrets`)).text()).toContain("new_owner_key");
+    expect(await countRows("studio_sandboxes", w4.project)).toBe(0);
+
     // A deploy refused before it starts (a live payment key) gives its running claim back: a delete goes ahead at once.
     const w3 = await world();
     const refused = await w3.owner.req(`/api/projects/${w3.project}/sandbox/deploy`, {

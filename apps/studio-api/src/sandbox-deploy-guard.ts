@@ -11,9 +11,9 @@ import { purgeProjectState } from "./project-purge.ts";
 //     deleteProject, which refuses while a deploy is running) is refused. The reporter's deploy start later writes the
 //     same row (an upsert). A deploy that answers before it starts (a refusal, a failed build) gives its claim back:
 //     releaseUnstartedSandboxDeployClaim (middleware on the route) deletes the unstarted row when the handler returns.
-//  2. guardSandboxUpload checks, right before the Worker is uploaded, that the project still exists. A deploy that
-//     outlived the running window (SANDBOX_DEPLOY_RUNNING_MS) may meet a delete; then nothing is uploaded, what the
-//     deploy had made (the sandbox database) is destroyed and the project's state is purged again.
+//  2. guardSandboxUpload checks, right before the Worker is uploaded, that the project is still the deploying org's. A
+//     deploy that outlived the running window (SANDBOX_DEPLOY_RUNNING_MS) may meet a delete (and the slug may even be
+//     another org's by then); then nothing is uploaded and what the deploy made is destroyed.
 
 /**
  * A running sandbox deploy younger than this refuses another one and a project delete (story 8.11's rule; 8.10 measured
@@ -108,13 +108,16 @@ class ProjectDeletedDuringDeployError extends Error {
 
 /**
  * Wraps the sandbox apply's step-start listener: right before the Worker upload step (`worker_bundle`), the project
- * must still exist. If it is gone, the sandbox the deploy was making is destroyed, the project's state purged again, and
- * the apply stops (ProjectDeletedDuringDeployError) before anything is uploaded.
+ * must still be the deploying org's. If it is gone, or the slug now belongs to another org (deleted and created again
+ * meanwhile), the apply stops (ProjectDeletedDuringDeployError, 404) before anything is uploaded. What this deploy made
+ * is destroyed: its sandbox, unless the slug's new owner already holds that sandbox. Only a slug with no project at all
+ * is purged again; a new owner's state is never touched.
  */
 export function guardSandboxUpload(
   input: {
     env: StudioApiEnv;
     project: string;
+    orgId: string;
     target: { dispatchNamespace: string; sandboxId: string };
     platform: { destroySandbox(dispatchNamespace: string, sandboxId: string): unknown };
   },
@@ -122,12 +125,19 @@ export function guardSandboxUpload(
 ): ProvisionerStepStartListener {
   return async (step) => {
     if (step.stepName === "worker_bundle") {
-      const row = await input.env.STUDIO_DB.prepare("SELECT 1 AS hit FROM projects WHERE project_id = ? LIMIT 1").bind(input.project).first<{ hit: number }>();
-      if (!row) {
-        await input.platform.destroySandbox(input.target.dispatchNamespace, input.target.sandboxId);
-        await purgeProjectState(input.env, input.project, { sandboxPlatformFor: () => input.platform }).catch((error: unknown) => {
-          console.error(`purge after a deploy of deleted project ${input.project} failed:`, error instanceof Error ? error.message : error);
-        });
+      const db = input.env.STUDIO_DB;
+      const row = await db.prepare("SELECT org_id FROM projects WHERE project_id = ? LIMIT 1").bind(input.project).first<{ org_id: string }>();
+      if (!row || row.org_id !== input.orgId) {
+        const heldByOther = await db
+          .prepare("SELECT 1 AS hit FROM studio_sandboxes WHERE sandbox_id = ? AND org_id IS NOT ? LIMIT 1")
+          .bind(input.target.sandboxId, input.orgId)
+          .first<{ hit: number }>();
+        if (!heldByOther) await input.platform.destroySandbox(input.target.dispatchNamespace, input.target.sandboxId);
+        if (!row) {
+          await purgeProjectState(input.env, input.project, { sandboxPlatformFor: () => input.platform }).catch((error: unknown) => {
+            console.error(`purge after a deploy of deleted project ${input.project} failed:`, error instanceof Error ? error.message : error);
+          });
+        }
         throw new ProjectDeletedDuringDeployError(input.project);
       }
     }

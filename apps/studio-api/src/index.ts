@@ -13779,7 +13779,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
             schedules: cronTriggers,
             secrets: configuredSecretValues,
             // Story 11.18: nothing is uploaded for a project deleted meanwhile (sandbox-deploy-guard.ts).
-            onStepStart: guardSandboxUpload({ env: c.env, project, target: sandboxTarget, platform: sandboxPlatform }, (step) =>
+            onStepStart: guardSandboxUpload({ env: c.env, project, orgId: authz.orgId, target: sandboxTarget, platform: sandboxPlatform }, (step) =>
               reporter.provisionerStepStarted(step),
             ),
             onStep: (step) => reporter.provisionerStepFinished(step, clock()),
