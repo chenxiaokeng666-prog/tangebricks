@@ -3,7 +3,10 @@
   "name": "studio-api",
   "main": "src/index.ts",
   "compatibility_date": "2026-10-01",
-  "compatibility_flags": ["nodejs_compat"],
+  // Story 11.22: global_fetch_strictly_public sends Studio's fetches out over the public internet. Without it, the deploy's
+  // smoke check (a fetch of the new app's workers.dev address, on the same account) gets Cloudflare's error 1042 (HTTP 404)
+  // for the whole check, so every deploy from a hosted Studio failed with SMOKE_CHECK_FAILED (measured live, 12-10).
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   // Story 12.3: push's VAPID private key is only ever a secret (`pnpm exec wrangler secret put VAPID_PRIVATE_KEY`), never
   // a value in this file. The public key and VAPID_SUBJECT are plain vars set per deploy (docs/push-vapid-keys.md);
   // unset, push is off and the rest of the API serves.
