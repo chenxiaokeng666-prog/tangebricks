@@ -3,6 +3,8 @@ import type { Icon } from "@phosphor-icons/react";
 import type { RegisteredRouter, RouteIds } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 import { PHONE_COPY } from "../copy/phone.ts";
+import { PhoneInboxItem } from "./inbox/item.tsx";
+import { PhoneInboxList } from "./inbox/list.tsx";
 import { PhoneOverview } from "./overview/index.tsx";
 
 // Story 12.1 (AD-12; epic 12 Notes, 2026-12-10): the phone frame never renders the router Outlet's desktop page. It maps
@@ -42,9 +44,11 @@ export const PHONE_TABS: readonly PhoneTab[] = [
 /** A phone page: rendered in the frame's page area for its route, with the project the URL names. */
 export type PhonePage = ComponentType<{ project: string }>;
 
-/** The phone pages, by route; every other route shows "Open on desktop" until its phone story lands. */
+/** The phone pages, by route. Every other route shows "Open on desktop" until its phone story lands. */
 const PHONE_PAGES: Partial<Record<StudioRouteId, PhonePage>> = {
   "/p/$project/overview": PhoneOverview, // story 12.8
+  "/p/$project/inbox": PhoneInboxList,
+  "/p/$project/inbox/$itemId": PhoneInboxItem,
 };
 
 /** What each routed page is, in the words of the sidebar, for "Open on desktop". */

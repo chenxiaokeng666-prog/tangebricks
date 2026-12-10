@@ -593,6 +593,13 @@ function buildFetchHeaders(req: IncomingMessage): Headers {
   return headers;
 }
 
+/** Story 12.6: a fixture VAPID public key, made fresh per run (no key is committed; nothing is really pushed here). */
+async function e2eVapidPublicKey(): Promise<string> {
+  const pair = (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"])) as CryptoKeyPair;
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  return Buffer.from(raw).toString("base64url");
+}
+
 export default async function globalSetup() {
   // Story 7.1: a live run (`STUDIO_LIVE_URL=<url> npx playwright test apps/studio-web/e2e-live`) talks to a deployed
   // Studio only, so the local API and Vite servers are not started.
@@ -623,6 +630,7 @@ export default async function globalSetup() {
     // Story R53: the e2e backend deploys to the in-memory fake, chosen explicitly (refused in production).
     PX_DEPLOY_CLIENT: "fake",
     PX_ENVIRONMENT: "test",
+    VAPID_PUBLIC_KEY: await e2eVapidPublicKey(),
     // Test-only (story 0.21): every spec signs in as the same seeded users (alice, viewer) from one local IP, so the
     // real per-account and per-IP auth limits would refuse logins after the tenth spec. Raise them for the e2e run only;
     // the limiter itself is proven by packages/assembler/test/rate-limit.attack.test.ts and studio-api's auth-rate-limit test.

@@ -312,7 +312,7 @@ test.describe("phone shell", () => {
 });
 
 // The project socket and the in-tab Inbox pop-up keep running on the phone: an agent's suggestion made elsewhere raises
-// the pop-up in a phone tab, and its Review opens the item's Inbox URL.
+// the pop-up in a phone tab, and its Review opens the item's Inbox URL (its phone screen, story 12.4).
 test.describe("phone shell: live project", () => {
   const PROJECT = `phone-live-${Date.now().toString(36)}`;
   const API = "http://127.0.0.1:8787";
@@ -394,6 +394,8 @@ test.describe("phone shell: live project", () => {
     await card.getByRole("button", { name: /review/i }).click();
     await expect(page).toHaveURL(new RegExp(`/p/${PROJECT}/inbox/${proposalId}$`));
     await expect(page.getByTestId("phone-tab-inbox")).toHaveAttribute("aria-current", "page");
-    await expect(page.getByTestId("phone-open-on-desktop")).toHaveAttribute("data-page", "Inbox");
+    // Story 12.4: the item opens as its own phone screen.
+    await expect(page.getByTestId("phone-inbox-suggestion")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("phone-inbox-item-title")).toHaveText("Pick the phone title");
   });
 });
