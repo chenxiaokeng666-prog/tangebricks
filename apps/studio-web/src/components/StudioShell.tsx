@@ -551,6 +551,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
             issuesOpen={issuesDrawerOpen}
             needs={chipNeeds}
             promoteDisabledReason={byocGate.reason ?? undefined}
+            {...(deployGate.reason ? { upgradesDisabledReason: deployGate.reason } : {})}
             onOpenUpgrades={() => openDeployPlan(topBarUpgrades?.envName === "production" ? "production" : "preview", "upgrades")}
             onOpenDrift={() => setActiveNav("connections")}
             onOpenHistory={() => setActiveNav("history")}

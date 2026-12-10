@@ -1798,6 +1798,8 @@ export interface DeployPlanPayload {
   codeHash?: string;
   graphHash?: string;
   reusedCachedBuild?: boolean;
+  /** Story 11.4: a Production plan of Preview's deployed build (what promoting ships). */
+  promotedFromEnv?: "preview";
   assembleCount?: number;
   liveWithoutRedeploy?: boolean;
   identity?: string;

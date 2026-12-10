@@ -415,6 +415,11 @@ describe("Story 5.3 — Pre-deploy Plan & Diff, Destructive-Migration Guard, and
       ],
     });
     expect(mutate.status).toBe(200);
+    // A second migration that deletes data (registered by a plan with custom migrations), so a list can name one of two.
+    const second = await call("/environments/preview/plan", {
+      migrations: [{ name: "9911_drop_legacy_sessions.sql", sql: "DROP TABLE IF EXISTS legacy_sessions;" }],
+    });
+    expect(second.status).toBe(200);
 
     type Refusal = { ok: false; error: { code: string; requiredMigrationNames: string[] } };
     const refused = async (res: Response) => {
@@ -425,20 +430,84 @@ describe("Story 5.3 — Pre-deploy Plan & Diff, Destructive-Migration Guard, and
     };
 
     const required = await refused(await call("/environments/preview/deploy", {}));
-    expect(required.length).toBeGreaterThan(0);
+    expect(required.length).toBeGreaterThanOrEqual(2);
+    expect(required).toContain("9911_drop_legacy_sessions.sql");
+    // the flag without names
     await refused(await call("/environments/preview/deploy", { confirmDestructive: true }));
+    // a wrong name
     await refused(await call("/environments/preview/deploy", { confirmDestructive: true, confirmedMigrationNames: ["0000_not_it.sql"] }));
+    // a partial list: one of the names
+    await refused(await call("/environments/preview/deploy", { confirmDestructive: true, confirmedMigrationNames: [required[0]] }));
+    // the names without the flag
     await refused(await call("/environments/preview/deploy", { confirmedMigrationNames: required }));
     expect((await call("/environments/preview/deploy", { confirmDestructive: true, confirmedMigrationNames: required })).status).toBe(200);
 
     // Promoting that build to production deletes the same data there: refused the same ways, then let through.
     const promoteRequired = await refused(await call("/environments/production/promote", {}));
-    expect(promoteRequired).toEqual(required);
+    // the build's own destructive migrations (the custom one was Preview's plan only, not part of the build)
+    expect(promoteRequired.length).toBeGreaterThanOrEqual(2);
+    for (const name of promoteRequired) expect(required).toContain(name);
     await refused(await call("/environments/production/promote", { confirmDestructive: true }));
+    await refused(await call("/environments/production/promote", { confirmDestructive: true, confirmedMigrationNames: ["0000_not_it.sql"] }));
+    await refused(await call("/environments/production/promote", { confirmDestructive: true, confirmedMigrationNames: [promoteRequired[0]] }));
     await refused(await call("/environments/production/promote", { confirmedMigrationNames: promoteRequired }));
     const promoted = await call("/environments/production/promote", { confirmDestructive: true, confirmedMigrationNames: promoteRequired });
     expect(promoted.status).toBe(200);
     expect(((await promoted.json()) as { ok: boolean }).ok).toBe(true);
+  });
+  // Story 11.4: Production is reached by promoting what Preview runs. After an edit that isn't deployed to Preview yet,
+  // Production's plan is still of Preview's deployed build (the one a promote ships), not of the head revision's.
+  it("story 11.4: plans Production with Preview's deployed build, which is what the promote ships", async () => {
+    const projectId = "plan-production-is-preview-build";
+    await seedProjectAndConnectCloudflare(projectId, "core-auth");
+    const call = (path: string, body: Record<string, unknown>) =>
+      callStudio(`/api/projects/${projectId}${path}`, { token: ownerSessionToken, headers: { "x-org-id": orgId }, body });
+    type Plan = { revision: number; worker: { nextBuildHash: string }; promotedFromEnv?: string; reusedCachedBuild?: boolean };
+
+    // Nothing on Preview yet: the plan is of the head revision, and doesn't claim to be Preview's build.
+    const before = (await (await call("/environments/production/plan", {})).json()) as Plan;
+    expect(before.promotedFromEnv).toBeUndefined();
+
+    expect((await call("/environments/preview/deploy", {})).status).toBe(200);
+    const envs = (await (await callStudio(`/api/projects/${projectId}/environments`, { token: ownerSessionToken, headers: { "x-org-id": orgId } })).json()) as {
+      environments: Array<{ envName: string; buildHash?: string | null; deployedRev?: number | null }>;
+    };
+    const preview = envs.environments.find((e) => e.envName === "preview")!;
+    expect(preview.buildHash).toBeTruthy();
+
+    // An edit, not deployed: Preview's plan is of a new build; Production's is still of the build Preview runs.
+    const edit = await call("/ops", {
+      summary: "Add a field to invoices",
+      ops: [
+        {
+          opId: "op_11_4_add_field",
+          type: "update_entity",
+          entity: {
+            name: "invoices",
+            workspaceScoped: true,
+            fields: [
+              { name: "amount", type: "text", required: true },
+              { name: "legacy_note", type: "text" },
+              { name: "memo", type: "text" },
+            ],
+          },
+        },
+      ],
+    });
+    expect(edit.status).toBe(200);
+    const previewPlan = (await (await call("/environments/preview/plan", {})).json()) as Plan;
+    expect(previewPlan.worker.nextBuildHash).not.toBe(preview.buildHash);
+    const productionPlan = (await (await call("/environments/production/plan", {})).json()) as Plan;
+    expect(productionPlan.worker.nextBuildHash).toBe(preview.buildHash);
+    expect(productionPlan.promotedFromEnv).toBe("preview");
+    expect(productionPlan.reusedCachedBuild).toBe(true);
+
+    // The promote ships exactly that build.
+    const promoted = await call("/environments/production/promote", {});
+    expect(promoted.status).toBe(200);
+    const body = (await promoted.json()) as { ok: boolean; buildHash?: string; deployment: { buildHash: string } };
+    expect(body.ok).toBe(true);
+    expect(body.buildHash ?? body.deployment.buildHash).toBe(productionPlan.worker.nextBuildHash);
   });
   // Story 6.18: plan detection. core-auth's authProfile left unset (a new app): the plan reads the account's subscriptions
   // with the deploy token (the fake control plane plays Cloudflare) and suggests authProfile paid on Workers Paid. Shown

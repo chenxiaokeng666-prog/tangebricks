@@ -234,7 +234,8 @@ describe("Studio brick upgrades (story 6.1)", () => {
       const agentPlan = await onC(
         "POST",
         "/mcp",
-        { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "deploy_plan", arguments: { project: PROJECT, env: "production" } } },
+        // Story 11.4: Production's plan is of Preview's deployed build (still B here), so the refused move is Preview's.
+        { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "deploy_plan", arguments: { project: PROJECT, env: "preview" } } },
         String(issued.body.token),
       );
       expect((agentPlan.body.result as { content?: Array<{ text?: string }> }).content?.[0]?.text).toContain("UPGRADE_MAJOR_REQUIRES_ACK");
@@ -243,7 +244,11 @@ describe("Studio brick upgrades (story 6.1)", () => {
       const acked = await onC("POST", `${P}/preview/deploy`, { acknowledgeUpgrades: [upgradeAckKey(BRICK, C)] }, session, orgId);
       expect(acked.status, JSON.stringify(acked.body).slice(0, 600)).toBe(200);
       expect(await w.versionOf("preview")).toBe(C);
-      // promoting that build to production checks the reused build too
+      // promoting that build to production checks the reused build too, and so does Production's plan (story 11.4: of
+      // Preview's build, which now runs C)
+      const prodPlanRefused = await onC("POST", `${P}/production/plan`, {}, session, orgId);
+      expect(prodPlanRefused.status).toBe(422);
+      expect((prodPlanRefused.body.error as { code?: string }).code).toBe("UPGRADE_MAJOR_REQUIRES_ACK");
       const promoteRefused = await onC("POST", `${P}/production/promote`, {}, session, orgId);
       expect((promoteRefused.body.error as { code?: string }).code).toBe("UPGRADE_MAJOR_REQUIRES_ACK");
       expect(await w.versionOf("production")).toBe(B);

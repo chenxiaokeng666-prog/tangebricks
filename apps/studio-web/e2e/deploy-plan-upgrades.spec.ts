@@ -53,6 +53,7 @@ function plan(envName: "preview" | "production") {
     deployedRev: envName === "preview" ? 8 : 7,
     action: "update",
     reusedCachedBuild: envName === "production",
+    ...(envName === "production" ? { promotedFromEnv: "preview" } : {}),
     worker: { scriptName: `px-${PROJECT}-${envName}`, currentBuildHash: hash("a"), nextBuildHash: hash("b"), changed: true },
     d1: {
       databaseName: `px-${PROJECT}-${envName}-db`,

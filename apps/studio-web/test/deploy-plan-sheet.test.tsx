@@ -5,7 +5,7 @@
 // the no-op, hot-apply and promoted notes, the account plan, the OpenAPI download, the Upgrades section opened on
 // request, and a sheet opened while a deploy of another build runs.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_VIEW } from "../src/navigation.ts";
 import { PLAN_SHEET_COPY } from "../src/copy/deploys.ts";
@@ -418,7 +418,7 @@ describe("Deploy plan sheet (story 11.3)", () => {
     expect(screen.queryByTestId("deploy-plan-progress")).toBeNull();
     expect(screen.getByTestId("deploy-plan-reason").textContent).toBe(PLAN_SHEET_COPY.acknowledgeReason);
     expect(screen.getByTestId("deploy-plan-upgrade-ack-confirm").textContent).toBe("Acknowledge and deploy to Preview");
-    // Planning again leaves the refused deploy to acknowledge.
+    // The acknowledgement sends the refused deploy again (no plan in between).
     for (const m of MAJORS) fireEvent.click(screen.getByTestId(`deploy-plan-upgrade-ack-checkbox-${m.brick}`));
     fireEvent.click(screen.getByTestId("deploy-plan-upgrade-ack-confirm"));
     await waitFor(() => expect(sheet().getAttribute("data-state")).toBe("deployed"));
@@ -538,11 +538,14 @@ describe("Deploy plan sheet (story 11.3)", () => {
         },
       }),
     );
-    route("POST", "/api/projects/acme/environments/production/plan", planBody({ secrets: [], blockers: [], envName: "production", reusedCachedBuild: true }));
+    // Story 11.4: Production's plan is of the build Preview runs (the server plans it so), and says so.
+    const PREVIEW_BUILD = "prev99887766aabbccdd";
+    const productionPlan = planBody({ secrets: [], blockers: [], envName: "production", reusedCachedBuild: true, promotedFromEnv: "preview" });
+    route("POST", "/api/projects/acme/environments/production/plan", { ...productionPlan, worker: { ...productionPlan.worker, nextBuildHash: PREVIEW_BUILD } });
     route(
       "POST",
       "/api/projects/acme/environments/production/promote",
-      deployedBody({ envName: "production", promotedFromEnv: "preview", buildHash: "new0123456789ab" }),
+      deployedBody({ envName: "production", promotedFromEnv: "preview", buildHash: PREVIEW_BUILD }),
     );
     renderSheet();
     expect((await screen.findByTestId("deploy-plan-hot-apply")).textContent).toContain("Live without redeploy");
@@ -552,11 +555,123 @@ describe("Deploy plan sheet (story 11.3)", () => {
     cleanup();
 
     renderSheet({ envName: "production" });
-    expect((await screen.findByTestId("deploy-plan-reused-build")).textContent).toBe("Promotes Preview's build new012345678. Nothing is rebuilt.");
+    // The note names exactly the build Preview runs (the plan's), not the head revision's.
+    expect((await screen.findByTestId("deploy-plan-reused-build")).textContent).toBe(
+      `Promotes Preview's build ${PREVIEW_BUILD.slice(0, 12)}. Nothing is rebuilt.`,
+    );
     fireEvent.click(screen.getByTestId("deploy-plan-deploy"));
     await waitFor(() => expect(sheet().getAttribute("data-state")).toBe("deployed"));
-    expect(screen.getByTestId("deploy-plan-progress").textContent).toContain("Production now runs revision r9, promoted from Preview's build new012345678.");
+    expect(screen.getByTestId("deploy-plan-progress").textContent).toContain(
+      `Production now runs revision r9, promoted from Preview's build ${PREVIEW_BUILD.slice(0, 12)}.`,
+    );
     expect(calls.some((c) => c.path.endsWith("/production/promote"))).toBe(true);
+    cleanup();
+
+    // Nothing on Preview yet: a cached build of the head revision is not "Preview's build".
+    route("POST", "/api/projects/acme/environments/production/plan", planBody({ secrets: [], blockers: [], envName: "production", reusedCachedBuild: true }));
+    renderSheet({ envName: "production" });
+    await waitFor(() => expect(sheet().getAttribute("data-state")).toBe("ready"));
+    expect(screen.queryByTestId("deploy-plan-reused-build")).toBeNull();
+  });
+
+  it("two clicks on Deploy in the same tick start one deploy", async () => {
+    signIn("owner");
+    route("POST", "/api/projects/acme/environments/preview/plan", planBody({ secrets: [], blockers: [] }));
+    route("POST", "/api/projects/acme/environments/preview/deploy", deployedBody());
+    renderSheet();
+    await waitFor(() => expect(screen.getByTestId("deploy-plan-reason").textContent).toBe("Deploys revision r9 to Preview."));
+    const button = screen.getByTestId("deploy-plan-deploy");
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await waitFor(() => expect(sheet().getAttribute("data-state")).toBe("deployed"));
+    expect(calls.filter((c) => c.path.endsWith("/deploy"))).toHaveLength(1);
+  });
+
+  it("a deploy refused for a major after the data confirm is not resent with it once the box is unticked", async () => {
+    signIn("owner");
+    const warnings = [{ migrationName: "9901_drop.sql", statement: "DROP TABLE t", kind: "drop_table", affectedTable: "t", message: "Drops t" }];
+    const base = planBody({ secrets: [], blockers: [] });
+    route("POST", "/api/projects/acme/environments/preview/plan", { ...base, d1: { ...base.d1, destructiveWarnings: warnings } });
+    route("POST", "/api/projects/acme/environments/preview/deploy", (body: unknown) =>
+      ((body as { acknowledgeUpgrades?: string[] }).acknowledgeUpgrades ?? []).length === 2
+        ? { status: 200, body: deployedBody() }
+        : { status: 422, body: { ok: false, ...majorRefusal(MAJORS) } },
+    );
+    renderSheet();
+    const box = await screen.findByTestId("destructive-migration-confirm-checkbox");
+    fireEvent.click(box);
+    await waitFor(() => expect(isDisabled(screen.getByTestId("deploy-plan-deploy"))).toBe(false));
+    fireEvent.click(screen.getByTestId("deploy-plan-deploy"));
+    await screen.findByTestId("deploy-plan-upgrade-ack");
+    expect(calls.filter((c) => c.path.endsWith("/deploy")).at(-1)?.body).toMatchObject({
+      confirmDestructive: true,
+      confirmedMigrationNames: ["9901_drop.sql"],
+    });
+
+    // Unticked: the acknowledgement can't send the deploy, and says why.
+    fireEvent.click(screen.getByTestId("destructive-migration-confirm-checkbox"));
+    expect(screen.getByTestId("destructive-migration-confirm-checkbox").getAttribute("aria-checked")).toBe("false");
+    for (const m of MAJORS) fireEvent.click(screen.getByTestId(`deploy-plan-upgrade-ack-checkbox-${m.brick}`));
+    const confirm = screen.getByTestId("deploy-plan-upgrade-ack-confirm");
+    expect(isDisabled(confirm)).toBe(true);
+    expect(screen.getByTestId("deploy-plan-upgrade-ack").textContent).toContain(PLAN_SHEET_COPY.destructive.reason);
+    fireEvent.click(confirm);
+    expect(calls.filter((c) => c.path.endsWith("/deploy"))).toHaveLength(1);
+
+    // Ticked again: sent with the confirm as the box now shows it.
+    fireEvent.click(screen.getByTestId("destructive-migration-confirm-checkbox"));
+    fireEvent.click(screen.getByTestId("deploy-plan-upgrade-ack-confirm"));
+    await waitFor(() => expect(sheet().getAttribute("data-state")).toBe("deployed"));
+    expect(calls.filter((c) => c.path.endsWith("/deploy")).at(-1)?.body).toEqual({
+      orgId: "org_1",
+      acknowledgeUpgrades: ["brick-a@2", "brick-b@4"],
+      confirmDestructive: true,
+      confirmedMigrationNames: ["9901_drop.sql"],
+    });
+  });
+
+  it("a sheet that follows a deploy started elsewhere shows that deploy's data confirm in the box", async () => {
+    signIn("owner");
+    const warnings = [{ migrationName: "9901_drop.sql", statement: "DROP TABLE t", kind: "drop_table", affectedTable: "t", message: "Drops t" }];
+    const base = planBody({ secrets: [], blockers: [] });
+    route("POST", "/api/projects/acme/environments/preview/plan", { ...base, d1: { ...base.d1, destructiveWarnings: warnings } });
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    route("POST", "/api/projects/acme/environments/preview/deploy", async () => {
+      await gate;
+      return { status: 422, body: { ok: false, ...majorRefusal(MAJORS) } };
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const props: DeployPlanSheetProps = { open: true, project: "acme", orgId: "org_1", envName: "preview", onClose: vi.fn(), onFix: vi.fn() };
+    const view = render(
+      <QueryClientProvider client={client}>
+        <DeployPlanSheet key="first" {...props} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByTestId("destructive-migration-confirm-checkbox"));
+    await waitFor(() => expect(isDisabled(screen.getByTestId("deploy-plan-deploy"))).toBe(false));
+    fireEvent.click(screen.getByTestId("deploy-plan-deploy"));
+    await waitFor(() => expect(sheet().getAttribute("data-state")).toBe("deploying"));
+    view.rerender(<QueryClientProvider client={client}>{null}</QueryClientProvider>);
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <DeployPlanSheet key="second" {...props} />
+      </QueryClientProvider>,
+    );
+    release();
+    await screen.findByTestId("deploy-plan-upgrade-ack");
+    // The box shows the confirm that deploy carried, and the resend sends exactly that.
+    await waitFor(() => expect(screen.getByTestId("destructive-migration-confirm-checkbox").getAttribute("aria-checked")).toBe("true"));
+    for (const m of MAJORS) fireEvent.click(screen.getByTestId(`deploy-plan-upgrade-ack-checkbox-${m.brick}`));
+    route("POST", "/api/projects/acme/environments/preview/deploy", deployedBody());
+    fireEvent.click(screen.getByTestId("deploy-plan-upgrade-ack-confirm"));
+    await waitFor(() => expect(calls.filter((c) => c.path.endsWith("/deploy"))).toHaveLength(2));
+    expect(calls.filter((c) => c.path.endsWith("/deploy")).at(-1)?.body).toMatchObject({
+      confirmDestructive: true,
+      confirmedMigrationNames: ["9901_drop.sql"],
+    });
   });
 
   it("downloads the OpenAPI file of the plan's revision", async () => {

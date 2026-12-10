@@ -123,6 +123,8 @@ export interface EnvironmentChipProps {
   needs?: ReadinessItem[];
   /** Why the promote action is unavailable (a viewer), if it is. */
   promoteDisabledReason?: string;
+  /** Story 11.4: why the Upgrades line can't open the deploy plan (a viewer), if it can't. */
+  upgradesDisabledReason?: string;
   onOpenUpgrades: () => void;
   onOpenDrift: () => void;
   onOpenHistory: () => void;
@@ -159,7 +161,7 @@ function sandboxSection(sandbox: SandboxRecord | null, promoteDisabledReason: st
   ];
 }
 
-function upgradeItem(upgrade: UpgradeSignal | null, onOpenUpgrades: () => void): MenuAction {
+function upgradeItem(upgrade: UpgradeSignal | null, onOpenUpgrades: () => void, disabledReason: string | undefined): MenuAction {
   if (!upgrade) return { label: "No upgrades available", description: "Every brick is on its latest version", status: "neutral", testId: "env-menu-upgrades" };
   // Each brick's move, as the old badge's tooltip named them; a major says it needs acknowledgement first.
   const moves = upgrade.title.split("\n").filter(Boolean).join(", ");
@@ -169,6 +171,7 @@ function upgradeItem(upgrade: UpgradeSignal | null, onOpenUpgrades: () => void):
     status: upgrade.major ? "warn" : "info",
     icon: ArrowCircleUpIcon,
     onSelect: onOpenUpgrades,
+    ...(disabledReason ? { disabledReason } : {}),
     testId: "env-menu-upgrades",
     data: { "data-upgrade-kind": upgrade.kind },
   };
@@ -187,6 +190,7 @@ export function EnvironmentChip({
   issuesOpen,
   needs = [],
   promoteDisabledReason,
+  upgradesDisabledReason,
   onOpenUpgrades,
   onOpenDrift,
   onOpenHistory,
@@ -198,7 +202,7 @@ export function EnvironmentChip({
   const drift = hasDrift(environments, currentRevision);
   const sections: EnvironmentSection[] = [
     { group: "Sandbox", items: sandboxSection(sandbox, promoteDisabledReason, onMoveToByoc) },
-    { group: "Upgrades", items: [upgradeItem(upgrade, onOpenUpgrades)] },
+    { group: "Upgrades", items: [upgradeItem(upgrade, onOpenUpgrades, upgradesDisabledReason)] },
     {
       group: "Drift",
       items: [

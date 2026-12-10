@@ -12044,11 +12044,19 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     if (!authz.ok) {
       return c.json({ error: authz.error }, authz.status);
     }
+    // Story 11.4: Production is reached by promoting what Preview runs, so its plan is the promote's plan: Preview's
+    // deployed build (its diff, majors, destructive migrations and notes), as POST promote ships it. With nothing on
+    // Preview yet, the plan is of the head revision, as before.
+    const previewBuildHash =
+      envName === "production"
+        ? ((await listProjectDeployEnvironments(db, { orgId: authz.orgId, projectId: project })).find((e) => e.envName === "preview")?.buildHash ?? undefined)
+        : undefined;
     const ctx = await buildEnvironmentPlanContext({
       env: c.env,
       project,
       orgId: authz.orgId,
       envName,
+      ...(previewBuildHash ? { preferredBuildHash: previewBuildHash, allowPreviewScopedSecrets: true } : {}),
       customMigrationsInput: customMigs,
       persistCustomMigrations: Boolean(customMigs && customMigs.length > 0),
       ...(bodyData?.acknowledgeUpgrades ? { acknowledgeUpgrades: bodyData.acknowledgeUpgrades } : {}),
@@ -12110,6 +12118,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         codeHash: ctx.codeHash,
         graphHash: ctx.graphHash,
         reusedCachedBuild: ctx.reusedCachedBuild,
+        // Story 11.4: this plan is of Preview's deployed build (what promoting ships), not a build of the head revision.
+        ...(previewBuildHash ? { promotedFromEnv: "preview" as const } : {}),
         assembleCount: ctx.assembleCount,
         liveWithoutRedeploy: ctx.plan.action === "hot_apply_graphs",
         identity: ctx.current.state.identity,

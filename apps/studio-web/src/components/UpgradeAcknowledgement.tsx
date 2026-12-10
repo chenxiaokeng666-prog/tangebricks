@@ -58,6 +58,8 @@ export interface UpgradeAcknowledgementProps {
   testIdPrefix: string;
   /** The heading, focusable from code (tabIndex -1): where focus goes when a brick is still refused after a confirm. */
   headingRef?: Ref<HTMLHeadingElement>;
+  /** Story 11.4: why the confirm can't run yet, besides nothing ticked (e.g. the data a resent deploy deletes, unconfirmed). */
+  blockedReason?: string | null;
 }
 
 export function UpgradeAcknowledgement({
@@ -70,6 +72,7 @@ export function UpgradeAcknowledgement({
   confirmLabel,
   testIdPrefix,
   headingRef,
+  blockedReason = null,
 }: UpgradeAcknowledgementProps) {
   const headingId = useId();
   if (upgrades.length === 0) return null;
@@ -109,10 +112,10 @@ export function UpgradeAcknowledgement({
           data-testid={`${testIdPrefix}-upgrade-ack-confirm`}
           // While the request runs the button stays focusable (loading), so focus is never lost.
           loading={busy}
-          disabled={checked.length === 0}
-          disabledReason={checked.length === 0 ? COPY.pickOne : ""}
+          disabled={checked.length === 0 || blockedReason !== null}
+          disabledReason={checked.length === 0 ? COPY.pickOne : (blockedReason ?? "")}
           onClick={() => {
-            if (!busy && checked.length > 0) onConfirm();
+            if (!busy && checked.length > 0 && blockedReason === null) onConfirm();
           }}
         >
           {confirmLabel}

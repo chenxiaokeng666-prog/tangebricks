@@ -187,6 +187,8 @@ function PlanSheet({ open, project, orgId, envName, section, finalFocus, onClose
   const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const upgradesRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  // Two clicks in one tick both see Deploy ready (the mutation's state hasn't rendered yet): the first one latches.
+  const starting = useRef(false);
 
   const plan = useDeployPlan(project, envName, { orgId, enabled: open, acknowledgeUpgrades: planAcks });
   const upgrades = useEnvironmentUpgrades(project, envName, { orgId, enabled: open });
@@ -244,6 +246,14 @@ function PlanSheet({ open, project, orgId, envName, section, finalFocus, onClose
   const destructive = destructiveStep(data, refusal);
   const destructiveKey = destructive ? destructive.migrationNames.join("|") : null;
   const destructiveConfirmed = destructive !== null && confirmedFor === destructiveKey;
+  // A sheet that follows a deploy started elsewhere shows that deploy's data confirm, so the box says what was sent.
+  const adoptedConfirm = adopted?.variables?.confirmedMigrationNames ?? null;
+  const seededFor = useRef<number | null>(null);
+  useEffect(() => {
+    if (!adopted || seededFor.current === adopted.submittedAt) return;
+    seededFor.current = adopted.submittedAt;
+    if (adoptedConfirm && adoptedConfirm.length > 0) setConfirmedFor([...adoptedConfirm].join("|"));
+  }, [adopted?.submittedAt, adoptedConfirm]);
 
   const checks = data ? planChecks(data, project, projectState) : [];
   const parts = data ? planParts(data) : null;
@@ -416,26 +426,32 @@ function PlanSheet({ open, project, orgId, envName, section, finalFocus, onClose
     else void plan.refetch();
   }
 
-  const request = (acknowledgeUpgrades: readonly string[]): DeployRequest => ({
-    buildHash: shownBuild,
-    revision: data?.revision ?? null,
-    acknowledgeUpgrades,
-    ...(destructive && destructiveConfirmed ? { confirmedMigrationNames: destructive.migrationNames } : {}),
-  });
+  // The data a deploy deletes is confirmed only by the box as it is now: never carried from an earlier request.
+  const destructivePart = destructive && destructiveConfirmed ? { confirmedMigrationNames: destructive.migrationNames } : {};
+  const start = (variables: DeployRequest) => {
+    if (starting.current) return;
+    starting.current = true;
+    deploy.mutate(variables, { onSettled: () => (starting.current = false) });
+  };
 
   const send = () => {
     if (!deployGate.allowed || reason !== null || deploying || otherRunning) return;
-    deploy.mutate(request(acknowledged));
+    start({ buildHash: shownBuild, revision: data?.revision ?? null, acknowledgeUpgrades: acknowledged, ...destructivePart });
   };
+
+  // A refused deploy that deletes data is sent again only once that data is confirmed here.
+  const ackBlocked = majorsFrom === "deploy" && destructive !== null && !destructiveConfirmed ? PLAN_SHEET_COPY.destructive.reason : null;
 
   const acknowledge = () => {
     const next = mergeAcknowledgements(acknowledged, ackChecked);
     setAcknowledged(next);
     setAckChecked([]);
     setFocusAfterAck(true);
-    // A refused deploy is sent again as it was, with every acknowledgement so far.
+    // A refused deploy is sent again for the same build and revision, with every acknowledgement so far and the data
+    // confirm as the box shows it now (the server checks both again).
     if (majorsFrom === "deploy" && refusedRequest) {
-      if (deployGate.allowed && !deploying && !otherRunning) deploy.mutate({ ...refusedRequest, acknowledgeUpgrades: next });
+      if (deployGate.allowed && !deploying && !otherRunning && ackBlocked === null)
+        start({ buildHash: refusedRequest.buildHash, revision: refusedRequest.revision, acknowledgeUpgrades: next, ...destructivePart });
       return;
     }
     // A refused plan (or a major the plan's review names) is planned again with them.
@@ -464,6 +480,7 @@ function PlanSheet({ open, project, orgId, envName, section, finalFocus, onClose
           confirmLabel={majorsFrom === "deploy" ? PLAN_SHEET_COPY.acknowledgeAndDeploy(env) : PLAN_SHEET_COPY.acknowledgeAndPlan}
           testIdPrefix="deploy-plan"
           headingRef={ackHeadingRef}
+          blockedReason={ackBlocked}
         />
         {pendingMajors.length === 0 && acknowledged.length > 0 && data ? (
           <p ref={ackBannerRef} tabIndex={-1} data-testid="deploy-plan-acknowledged-upgrades" className="type-body text-text-secondary outline-hidden">
@@ -645,7 +662,7 @@ function PlanSheet({ open, project, orgId, envName, section, finalFocus, onClose
                   </Callout>
                 </div>
               ) : null}
-              {envName === "production" && data.reusedCachedBuild ? (
+              {envName === "production" && data.promotedFromEnv === "preview" ? (
                 <p data-testid="deploy-plan-reused-build" className="type-body text-text-secondary">
                   {PLAN_SHEET_COPY.reusedBuild(data.worker.nextBuildHash.slice(0, 12))}
                 </p>

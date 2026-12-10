@@ -212,21 +212,35 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
 
     // 8. Promote cached preview build to production -> verify the reused-build note & identical buildHash
     const promoteToProduction = async () => {
+      const productionPlanResponse = page.waitForResponse((res) => res.request().method() === "POST" && res.url().endsWith("/environments/production/plan"));
       await page.getByTestId("deploys-env-deploy-production").click();
+      // Story 11.4: Production's plan is of the build Preview runs (what the promote ships)
+      const productionPlan = (await (await productionPlanResponse).json()) as {
+        promotedFromEnv?: string;
+        worker: { nextBuildHash: string };
+        d1: { destructiveWarnings: unknown[] };
+      };
+      expect(productionPlan.promotedFromEnv).toBe("preview");
       await expect(sheet).toHaveAttribute("data-env", "production", { timeout: 15_000 });
       await expect(sheet).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
-      await expect(page.getByTestId("deploy-plan-reused-build")).toContainText("Nothing is rebuilt.");
-      // Production deletes the same data when it hasn't yet: the same inline confirm
-      const guard = page.getByTestId("destructive-migration-guard");
-      if (await guard.isVisible()) await page.getByTestId("destructive-migration-confirm-checkbox").click();
+      await expect(page.getByTestId("deploy-plan-reused-build")).toHaveText(
+        `Promotes Preview's build ${productionPlan.worker.nextBuildHash.slice(0, 12)}. Nothing is rebuilt.`,
+      );
+      // Preview's build deletes no data in Production here: the 9901 migration was registered on Preview's plan, not
+      // built into the build, and Production has no earlier schema. So no confirm is asked, and none is sent. (The
+      // Production confirm itself is checked in deploy-plan-upgrades.spec, where Preview's build drops a table.)
+      expect(productionPlan.d1.destructiveWarnings).toEqual([]);
+      await expect(page.getByTestId("destructive-migration-guard")).toHaveCount(0);
+      await expect(sheetDeploy).toBeEnabled();
       const promote = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/environments/production/promote"));
       await sheetDeploy.click();
-      await promote;
+      expect(((await promote).postDataJSON() as { confirmDestructive?: boolean }).confirmDestructive).toBeUndefined();
       await expect(sheet).toHaveAttribute("data-state", "deployed", { timeout: 60_000 });
       await expect(page.getByTestId("deploy-plan-progress")).toContainText(/Production now runs revision r\d+, promoted from Preview's build/);
       await page.getByTestId("deploy-plan-cancel").click();
       await expect(sheet).toHaveCount(0);
     };
+    // The first promote: Production gets Preview's build for the first time
     await promoteToProduction();
 
     // 9. Commit a workflow-only edit and verify "Live without redeploy" hot-apply path on preview
