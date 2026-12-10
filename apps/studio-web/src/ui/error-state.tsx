@@ -19,12 +19,17 @@ export interface ErrorStateProps {
   details?: string;
   /** Layout classes only. */
   className?: string;
+  /**
+   * Story 12.8: `data-*` attributes for the Retry button. The phone marks it `data-phone-action="retry"`: a refetch is a
+   * read, the one control the phone's page area allows besides Inbox accept and reject.
+   */
+  retryData?: Record<`data-${string}`, string>;
 }
 
 const APOLOGY = /\b(sorry|apologi[sz]e|apologies|oops|unfortunately)\b/i;
 const RAW_CODE = /^[A-Z0-9_.:-]+$/;
 
-export function ErrorState({ sentence, onRetry, retryLabel = "Try again", retrying = false, details, className }: ErrorStateProps) {
+export function ErrorState({ sentence, onRetry, retryLabel = "Try again", retrying = false, details, className, retryData }: ErrorStateProps) {
   const sentenceId = useId();
   if (import.meta.env.DEV) {
     if (APOLOGY.test(sentence)) console.warn("ErrorState: say what happened and what to do; don't apologise.");
@@ -36,7 +41,7 @@ export function ErrorState({ sentence, onRetry, retryLabel = "Try again", retryi
         <WarningCircleIcon size={20} aria-hidden="true" className="shrink-0 text-status-danger" />
         <span className="min-w-0">{sentence}</span>
       </p>
-      <Button icon={ArrowClockwiseIcon} loading={retrying} onClick={onRetry} aria-describedby={sentenceId}>
+      <Button icon={ArrowClockwiseIcon} loading={retrying} onClick={onRetry} aria-describedby={sentenceId} {...retryData}>
         {retryLabel}
       </Button>
       {details ? (
