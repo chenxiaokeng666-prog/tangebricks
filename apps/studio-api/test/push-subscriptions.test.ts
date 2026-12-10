@@ -3,12 +3,13 @@
 // another org are each refused on every route and change nothing. Only https endpoints on browser push service hosts
 // with well-formed keys are stored; the 11th device drops the least recently seen; subscribe and delete are rate
 // limited (429); expired, stale and removed-member rows are gone after the next subscribe, and removing a member deletes
-// their devices. The VAPID public key is made fresh per run (a fixture, never a committed key).
+// their devices. The VAPID pair is made fresh per run (a fixture, never a committed key).
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { D1Like } from "@tangebricks/sdk";
 import { app as studioApp } from "../src/index.ts";
 import type { StudioApiEnv } from "../src/index.ts";
+import { generateVapidPair } from "../../../scripts/lib/vapid-pair.ts";
 import { joinOrgDirectly } from "./org-member.ts";
 
 const rawEnv = env as unknown as StudioApiEnv;
@@ -30,7 +31,9 @@ async function p256PublicKey(): Promise<string> {
 }
 
 beforeAll(async () => {
-  TEST_ENV = { ...BASE_ENV, VAPID_PUBLIC_KEY: await p256PublicKey() };
+  // Story 12.3: push is on only with the whole pair and a subject.
+  const pair = await generateVapidPair();
+  TEST_ENV = { ...BASE_ENV, VAPID_PUBLIC_KEY: pair.publicKey, VAPID_PRIVATE_KEY: pair.privateKey, VAPID_SUBJECT: "mailto:push-test@example.com" };
 });
 
 async function call(path: string, options: { method?: string; token?: string; body?: unknown; envOverride?: StudioApiEnv } = {}) {

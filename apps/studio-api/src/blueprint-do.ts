@@ -100,6 +100,13 @@ export interface StudioApiEnv {
   PX_CONN_KEY?: string;
   /** Story 12.2: the VAPID public key (base64url, uncompressed P-256) push subscriptions are made with; unset = push off. */
   VAPID_PUBLIC_KEY?: string;
+  /**
+   * Story 12.3: the VAPID private key (base64url of the P-256 scalar). A secret, set with `wrangler secret put`: never in
+   * wrangler.jsonc, the repo, a response, a log line or the web bundle. Read only by push/vapid-config.ts.
+   */
+  VAPID_PRIVATE_KEY?: string;
+  /** Story 12.3: the contact subject push services see (mailto: or https:); a plain var. */
+  VAPID_SUBJECT?: string;
   PX_TOKEN_KEK?: string;
   PX_TOKEN_KEK_VERSION?: string;
   PX_TOKEN_KEK_MAP?: Record<number, string>;
