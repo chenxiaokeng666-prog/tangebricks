@@ -81,13 +81,14 @@ async function device() {
   };
 }
 
-/** Nothing the caller or the logs got holds the private key (nor its standard-base64 spelling). */
+/**
+ * Nothing the caller or the logs got holds the private key, its standard-base64 spelling, or the first 16 characters of
+ * either (a cut-off or partly redacted key is still a leak; 16 base64 characters are 96 bits, never a chance match).
+ */
 function holdsNoPrivateKey(seen: string[], privateKey: string) {
   const standard = privateKey.replace(/-/g, "+").replace(/_/g, "/");
-  for (const text of [...seen, ...logged]) {
-    expect(text).not.toContain(privateKey);
-    expect(text).not.toContain(standard);
-  }
+  const fragments = [privateKey, standard, privateKey.slice(0, 16), standard.slice(0, 16)];
+  for (const text of [...seen, ...logged]) for (const fragment of fragments) expect(text).not.toContain(fragment);
 }
 
 describe("Story 12.3: VAPID keys held server-side", () => {
