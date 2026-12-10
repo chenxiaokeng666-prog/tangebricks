@@ -39,6 +39,8 @@ import { EmptyState } from "../ui/empty-state.tsx";
 import { Toaster, toast } from "../ui/toast.tsx";
 import { useProjectLoad } from "../useProjectLoad.ts";
 import { openDeploysUpgrades } from "../shell/open-upgrades.ts";
+import { promotedBuildClaim, promotedByocFacts, sandboxDestroyedWord } from "../shell/promoted-byoc.ts";
+import type { PromotedByocFacts } from "../shell/promoted-byoc.ts";
 import { useOpenDeployListener } from "../shell/open-deploy.ts";
 import { ENVIRONMENTS_UPDATED_EVENT, fetchEnvironments } from "../data/environments.ts";
 import { DeployPlanSheet } from "../pages/deploys/plan-sheet.tsx";
@@ -265,14 +267,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
   const [byocTokenInput, setByocTokenInput] = useState("");
   const [byocAccountIdInput, setByocAccountIdInput] = useState("");
   const [byocAccountNameInput, setByocAccountNameInput] = useState("");
-  const [promotedByocResult, setPromotedByocResult] = useState<{
-    buildHash: string;
-    sandboxBuildHash: string;
-    byocBuildHash: string;
-    url: string;
-    oldSandboxDestroyed: boolean;
-    assembleCalledDuringPromote: boolean;
-  } | null>(null);
+  const [promotedByocResult, setPromotedByocResult] = useState<PromotedByocFacts | null>(null);
 
   const activeOrg = getActiveOrg({ orgs, activeOrgId });
   // AD-13: every gate here comes from the role helper.
@@ -632,7 +627,15 @@ export function StudioShell({ children }: StudioShellProps = {}) {
             >
               <div className="flex items-center gap-3 flex-wrap">
                 <span>
-                  ✓ Promoted Sandbox to your Cloudflare account (BYOC preview) — 0 extra <code className="font-mono">assemble()</code> calls!
+                  {/* Story 11.20: the build claim is the promote answer's; left out when the answer does not say. */}✓ Promoted Sandbox to your Cloudflare
+                  account (BYOC preview)
+                  {promotedBuildClaim(promotedByocResult) === "rebuilt" ? " — built again for your account" : null}
+                  {promotedBuildClaim(promotedByocResult) === "reused" ? (
+                    <>
+                      {" "}
+                      — 0 extra <code className="font-mono">assemble()</code> calls
+                    </>
+                  ) : null}
                 </span>
                 <span className="font-mono text-[11px]">
                   sandboxBuildHash: <strong data-testid="promoted-sandbox-build-hash">{promotedByocResult.sandboxBuildHash}</strong>
@@ -641,7 +644,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
                   byocBuildHash: <strong data-testid="promoted-byoc-build-hash">{promotedByocResult.byocBuildHash}</strong>
                 </span>
                 <span className="font-mono text-[11px]">
-                  oldSandboxDestroyed: <strong data-testid="promoted-old-sandbox-destroyed">{String(promotedByocResult.oldSandboxDestroyed)}</strong>
+                  oldSandboxDestroyed: <strong data-testid="promoted-old-sandbox-destroyed">{sandboxDestroyedWord(promotedByocResult)}</strong>
                 </span>
               </div>
               <button
@@ -1100,14 +1103,8 @@ export function StudioShell({ children }: StudioShellProps = {}) {
                         accountId: byocAccountIdInput.trim() || undefined,
                         accountName: byocAccountNameInput.trim() || undefined,
                       });
-                      setPromotedByocResult({
-                        buildHash: res.buildHash,
-                        sandboxBuildHash: res.sandboxBuildHash,
-                        byocBuildHash: res.byocBuildHash ?? res.buildHash,
-                        url: res.byocDeploy?.url ?? "",
-                        oldSandboxDestroyed: res.oldSandboxDestroyed ?? true,
-                        assembleCalledDuringPromote: res.assembleCalledDuringPromote ?? false,
-                      });
+                      // Story 11.20: what the answer says; a field it leaves out shows as unknown, never assumed.
+                      setPromotedByocResult(promotedByocFacts(res));
                       setTopBarSandbox(null);
                       if (res.environment) {
                         setTopBarEnvironments([res.environment]);

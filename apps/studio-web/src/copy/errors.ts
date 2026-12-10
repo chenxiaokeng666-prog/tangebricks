@@ -251,6 +251,10 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   PENDING_TOKEN_EXPIRED: { sentence: "This token waited too long for its Re-check and was removed.", fix: "Paste the token again." },
   PENDING_TOKEN_DISCARDED: { sentence: "This token was removed before its Re-check finished.", fix: "Paste the token again." },
   PENDING_RECHECK_TAKES_NO_TOKEN: { sentence: "A Re-check checks the token you already pasted.", fix: "Run Re-check again without a new token." },
+  SIMULATION_HOOK_REFUSED: {
+    sentence: "That request asked for a test-only made-up answer, which this Studio refuses.",
+    fix: "Send the request without its test fields.",
+  },
   TOKEN_TAMPERED: {
     sentence: "The saved Cloudflare token can't be trusted any more.",
     fix: "Connect your Cloudflare account again.",

@@ -1679,7 +1679,6 @@ export async function recheckCloudflareToken(
   orgId: string,
   tokenRef: string,
   body: {
-    simulatedStatus?: "active" | "expired" | "revoked" | "disabled";
     token?: string;
     /** Story 11.11: for a pending token whose check passes: the project the sheet was opened on, and the token it replaces. */
     projectId?: string;
@@ -2082,13 +2081,6 @@ export async function checkProjectEnvironmentDrift(
   envName: "preview" | "production",
   body: {
     orgId?: string;
-    simulateOutOfBand?: {
-      workerHash?: string;
-      deleteWorker?: boolean;
-      appliedMigrations?: string[];
-      deleteQueue?: string;
-      cronTriggers?: string[];
-    };
   } = {},
 ): Promise<{
   ok: boolean;
