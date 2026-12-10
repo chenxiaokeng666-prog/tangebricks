@@ -210,3 +210,14 @@ body {
     animation: none !important;
   }
 }
+
+/*
+ * Story 12.1: the phone frame keeps its header and its bottom tab bar clear of a phone's notch and home indicator
+ * (index.html's viewport has viewport-fit=cover, so the insets are reported). Layout insets, not design values.
+ */
+@utility pt-safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+@utility pb-safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}

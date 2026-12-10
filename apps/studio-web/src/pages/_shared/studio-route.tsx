@@ -4,6 +4,8 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { StudioPageView, StudioShell } from "../../components/StudioShell.tsx";
 import { canonicalPath, sameSearch } from "../../navigation.ts";
+import { PhoneFrame } from "../../phone/frame.tsx";
+import { usePhone } from "../../phone/use-phone.ts";
 import { isSigningOut } from "../../shell/sign-out.ts";
 import type { StudioRoute, StudioSearch } from "../../navigation.ts";
 import { useStudioStore } from "../../store.ts";
@@ -94,8 +96,11 @@ export function ProjectFrame({ project }: { project: string }) {
   const activeOrgId = useStudioStore((s) => s.activeOrgId);
   const route: StudioRoute = { project, org: known?.orgId };
   const ready = useLayoutRoute(route, !known || (activeProjectId === project && activeOrgId === known.orgId));
+  const phone = usePhone();
   if (!known) return <NotFoundPage kind="project" name={project} />;
   if (!ready) return null;
+  // Story 12.1 (AD-12): below 1024px, the phone frame over the same routes; it never renders the desktop page.
+  if (phone) return <PhoneFrame project={project} />;
   return (
     <StudioShell>
       <Outlet />
@@ -112,8 +117,10 @@ export function OrgFrame({ org }: { org: string }) {
   const orgProjects = projects.filter((p) => p.orgId === org);
   const project = orgProjects.some((p) => p.project === activeProjectId) ? activeProjectId : (orgProjects[0]?.project ?? null);
   const ready = useLayoutRoute({ org, project }, !known || (activeOrgId === org && activeProjectId === project));
+  const phone = usePhone();
   if (!known) return <NotFoundPage kind="org" name={org} />;
   if (!ready) return null;
+  if (phone) return <PhoneFrame project={project} />; // story 12.1: the org's pages say "Open on desktop" on the phone
   return (
     <StudioShell>
       <Outlet />

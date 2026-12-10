@@ -1,0 +1,264 @@
+// Story 12.1 (AD-12): below 1024px a project URL renders the phone frame (a header, the page area and the bottom tab
+// bar: Overview, Inbox, History, Deploys) instead of the desktop shell, over the same routes. Every route without a
+// phone page says "Open on desktop". The route-tree guard walks every route at 390px and fails if the canvas, the
+// inspector, a state-changing sheet or any action control other than Inbox accept and reject mounts.
+import { randomBytes } from "node:crypto";
+import { expect, test } from "@playwright/test";
+import type { APIRequestContext, Cookie } from "@playwright/test";
+import { e2eProjectToken } from "./project-token.ts";
+import { measureTells } from "./tells.ts";
+import {
+  DESKTOP_VIEWPORT,
+  NOT_WALKED,
+  PHONE_VIEWPORT,
+  expectAxeClean,
+  expectNoEditingSurface,
+  expectNoHorizontalOverflow,
+  expectTabTargets,
+  fillRoute,
+  routeTreePaths,
+  settlePhone,
+  walkTabs,
+} from "./phone-guard.ts";
+
+/** A user of its own, in a fresh org, with one project holding a brick, a table, a workflow and two revisions. */
+async function signUpWithProject(request: APIRequestContext): Promise<{ project: string; orgId: string }> {
+  const id = `${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
+  const email = `phone-${id}@example.com`;
+  const password = "phonepassword123";
+  expect((await request.post("/api/auth/sign-up/email", { data: { name: "Phone Check", email, password } })).ok()).toBe(true);
+  expect((await request.post("/api/auth/sign-in/email", { data: { email, password } })).ok()).toBe(true);
+  const org = await request.post("/api/orgs", { data: { name: "Phone Org", slug: `phone-${id}` } });
+  expect(org.ok(), await org.text()).toBe(true);
+  const orgId = ((await org.json()) as { org: { id: string } }).org.id;
+  const project = `phone-${id}`;
+  const created = await request.post(`/api/orgs/${encodeURIComponent(orgId)}/projects`, { data: { project } });
+  expect(created.ok(), await created.text()).toBe(true);
+  const ops = [
+    { opId: "p-1", type: "enable_brick", brickId: "multi-workspace", config: {} },
+    { opId: "p-2", type: "enable_brick", brickId: "dynamic-entities", config: {} },
+    {
+      opId: "p-3",
+      type: "add_entity",
+      entity: { name: "invoices", workspaceScoped: true, fields: [{ name: "title", type: "text", required: true, maxLength: 160 }] },
+    },
+    {
+      opId: "p-4",
+      type: "add_workflow",
+      workflow: {
+        id: "wf-billing",
+        name: "Invoice Billing Flow",
+        nodes: [{ id: "node-trigger", type: "trigger.manual", label: "Manual Trigger", data: {} }],
+        edges: [],
+      },
+    },
+  ];
+  const res = await request.post(`/api/projects/${project}/ops`, { data: { author: { type: "human", id: "phone" }, summary: "Seed the phone check", ops } });
+  expect(res.ok(), await res.text()).toBe(true);
+  return { project, orgId };
+}
+
+test.describe("phone shell", () => {
+  let seeded: { project: string; orgId: string };
+  let cookies: Cookie[];
+  test.beforeAll(async ({ browser }, testInfo) => {
+    const { baseURL, extraHTTPHeaders } = testInfo.project.use;
+    const context = await browser.newContext({ baseURL, extraHTTPHeaders });
+    try {
+      seeded = await signUpWithProject(context.request);
+      cookies = (await context.storageState()).cookies;
+    } finally {
+      await context.close();
+    }
+  });
+
+  test.beforeEach(async ({ page }) => {
+    await page.context().addCookies(cookies);
+    await page.setViewportSize(PHONE_VIEWPORT);
+  });
+
+  test("at 390px Overview shows the phone header and tab bar; each tab opens its URL marked; Bricks says Open on desktop; 1280px is the desktop shell", async ({
+    page,
+  }) => {
+    const { project } = seeded;
+    await page.goto(`/p/${project}/overview`);
+    await expect(page.getByTestId("phone-frame")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("phone-project-name")).toHaveText(project);
+    await expect(page.getByTestId("phone-tab-bar")).toBeVisible();
+    await expect(page.getByTestId("phone-tab-overview")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("studio-shell")).toHaveCount(0);
+    await expectTabTargets(page);
+    await walkTabs(page, project);
+
+    await page.goto(`/p/${project}/bricks`);
+    await expect(page.getByTestId("phone-open-on-desktop")).toHaveAttribute("data-page", "Bricks");
+    await expect(page.getByTestId("phone-open-on-desktop-link")).toHaveText(new RegExp(`/p/${project}/bricks$`));
+    await expect(page.locator('[data-testid^="phone-tab-"][aria-current="page"]')).toHaveCount(0);
+
+    // The account menu signs out (the shell's own sign-out, end to end).
+    await page.getByTestId("phone-account-trigger").click();
+    await expect(page.getByTestId("phone-sign-out")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await page.setViewportSize(DESKTOP_VIEWPORT);
+    await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("view-bricks")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("phone-frame")).toHaveCount(0);
+  });
+
+  test("route-tree guard: no editing surface mounts on any route at 390px", async ({ page }) => {
+    test.setTimeout(240_000);
+    const { project, orgId } = seeded;
+    const params = {
+      project,
+      org: orgId,
+      brickId: "dynamic-entities",
+      table: "invoices",
+      workflowId: "wf-billing",
+      revision: "1",
+      itemId: "prop_phone_guard",
+      "*": "no-such-page",
+    };
+    const walked: string[] = [];
+    for (const pattern of routeTreePaths()) {
+      if (pattern in NOT_WALKED) continue;
+      const url = fillRoute(pattern, params);
+      await page.goto(url);
+      await expect(page.locator('[data-testid="phone-frame"], [data-testid="not-found-page"]').first()).toBeVisible({ timeout: 15_000 });
+      await settlePhone(page);
+      await expectNoEditingSurface(page, `${pattern} (${url})`);
+      walked.push(pattern);
+    }
+    // Every project page was walked, and nothing in the tree was skipped without a reason.
+    expect(walked).toEqual(
+      expect.arrayContaining(["/p/$project/overview", "/p/$project/workflows/$workflowId", "/p/$project/data/$table", "/o/$org/connected"]),
+    );
+    expect(walked.length + Object.keys(NOT_WALKED).length).toBe(routeTreePaths().length);
+  });
+
+  test("every phone screen passes axe, the tells check and the no-horizontal-overflow check", async ({ page }) => {
+    test.setTimeout(180_000);
+    const { project, orgId } = seeded;
+    const screens = [
+      `/p/${project}/overview`,
+      `/p/${project}/inbox`,
+      `/p/${project}/history`,
+      `/p/${project}/deploys`,
+      `/p/${project}/bricks`,
+      `/o/${encodeURIComponent(orgId)}/connected`,
+    ];
+    for (const url of screens) {
+      await page.goto(url);
+      await expect(page.getByTestId("phone-frame")).toBeVisible({ timeout: 15_000 });
+      await settlePhone(page);
+      await expectNoHorizontalOverflow(page, url);
+      expect(
+        (await measureTells(page)).map((f) => `${f.tell} ${f.signature}`),
+        `${url}: tells`,
+      ).toEqual([]);
+      await expectAxeClean(page, url);
+    }
+    // The account menu, open.
+    await page.goto(`/p/${project}/overview`);
+    await page.getByTestId("phone-account-trigger").click();
+    await expect(page.getByTestId("phone-sign-out")).toBeVisible();
+    await expectAxeClean(page, "account menu");
+  });
+
+  test("Sign out from the phone's account menu ends the session", async ({ page }) => {
+    await page.goto(`/p/${seeded.project}/overview`);
+    await expect(page.getByTestId("phone-frame")).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId("phone-account-trigger").click();
+    await page.getByTestId("phone-sign-out").click();
+    await expect(page).toHaveURL(/\/sign-in/, { timeout: 15_000 });
+    await page.goto(`/p/${seeded.project}/overview`);
+    await expect(page.getByTestId("auth-screen")).toBeVisible({ timeout: 15_000 });
+  });
+});
+
+// The project socket and the in-tab Inbox pop-up keep running on the phone: an agent's suggestion made elsewhere raises
+// the pop-up in a phone tab, and its Review opens the item's Inbox URL.
+test.describe("phone shell: live project", () => {
+  const PROJECT = `phone-live-${Date.now().toString(36)}`;
+  const API = "http://127.0.0.1:8787";
+
+  test("an agent's suggestion raises the Inbox pop-up on the phone", async ({ page }) => {
+    test.setTimeout(120_000);
+    const token = await e2eProjectToken(PROJECT);
+    const seed = await fetch(`${API}/api/projects/${PROJECT}/ops`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        mode: "apply",
+        summary: "Seed the phone pop-up project",
+        ops: [
+          {
+            opId: "pp-1",
+            type: "add_workflow",
+            workflow: {
+              id: "wf-phone",
+              name: "Phone Flow",
+              nodes: [
+                { id: "node-trigger", type: "trigger.manual", label: "Manual Trigger", data: {} },
+                { id: "node-pick", type: "transform.pick", label: "Pick", data: { path: "title" } },
+              ],
+              edges: [{ id: "edge-1", source: "node-trigger", target: "node-pick", sourceHandle: "out", targetHandle: "in" }],
+            },
+          },
+        ],
+      }),
+    });
+    expect(seed.ok, await seed.text()).toBe(true);
+
+    await page.setViewportSize(PHONE_VIEWPORT);
+    await page.goto(`/p/${PROJECT}/overview`);
+    await expect(page.getByTestId("auth-screen")).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId("auth-email-input").fill("alice@example.com");
+    await page.getByTestId("auth-password-input").fill("password12345");
+    const connected = new Promise<void>((resolve) => {
+      page.on("websocket", (ws) => {
+        if (!ws.url().includes(`/api/projects/${PROJECT}/ws`)) return;
+        ws.on("framereceived", ({ payload }) => {
+          if (String(payload).includes('"type":"connected"')) resolve();
+        });
+      });
+    });
+    await page.getByTestId("auth-submit-button").click();
+    await expect(page.getByTestId("phone-frame")).toBeVisible({ timeout: 15_000 });
+    await connected;
+
+    const revision = ((await (await fetch(`${API}/api/projects/${PROJECT}`, { headers: { authorization: `Bearer ${token}` } })).json()) as { revision: number })
+      .revision;
+    const res = await fetch(`${API}/mcp`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1201,
+        method: "tools/call",
+        params: {
+          name: "apply_ops",
+          arguments: {
+            project: PROJECT,
+            baseRev: revision,
+            mode: "propose",
+            summary: "Pick the phone title",
+            ops: [{ opId: "pp-2", type: "update_node", workflowId: "wf-phone", nodeId: "node-pick", data: { path: "phone" } }],
+          },
+        },
+      }),
+    });
+    const rpc = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+    expect(rpc.result.isError, rpc.result.content[0]?.text).not.toBe(true);
+    const proposalId = (JSON.parse(rpc.result.content[0]!.text) as { proposalId: string }).proposalId;
+
+    const card = page.getByRole("region", { name: "Agent activity" }).locator('[data-slot="inbox-popup"]');
+    await expect(card).toHaveCount(1, { timeout: 15_000 });
+    await expect(card).toContainText("Pick the phone title");
+    await expectNoHorizontalOverflow(page, "Inbox pop-up on the phone");
+    await card.getByRole("button", { name: /review/i }).click();
+    await expect(page).toHaveURL(new RegExp(`/p/${PROJECT}/inbox/${proposalId}$`));
+    await expect(page.getByTestId("phone-tab-inbox")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("phone-open-on-desktop")).toHaveAttribute("data-page", "Inbox");
+  });
+});

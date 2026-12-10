@@ -246,6 +246,25 @@ const RULES = [
     from: { path: "^(packages|bricks)/" },
     to: { path: "(^|/)node_modules/@tangebricks/studio-(api|web)(/|$)" },
   },
+  {
+    // Story 12.1 (epic 12 Notes): the phone frame is built from the shared layers only, never from a desktop page, the
+    // desktop shell or the canvas, so no editing surface can reach the phone through an import.
+    name: "studio-web-phone-imports",
+    comment:
+      "apps/studio-web/src/phone/ imports only src/data, src/copy, src/ui, src/notifications, pages/_shared, its own files and " +
+      "the shared root modules (store, types, useProjectLoad, the design tokens and the generated route tree).",
+    from: { path: "^apps/studio-web/src/phone/" },
+    to: {
+      path: "^apps/studio-web/src/",
+      pathNot: [
+        "^apps/studio-web/src/(phone|data|copy|ui|notifications)/",
+        "^apps/studio-web/src/pages/_shared/",
+        "^apps/studio-web/src/(store|types|useProjectLoad)\.ts$",
+        "^apps/studio-web/src/routeTree\.gen\.ts$",
+        "^apps/studio-web/src/design/tokens\.json$",
+      ],
+    },
+  },
 ];
 
 const exact = (file) => `^${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`;
