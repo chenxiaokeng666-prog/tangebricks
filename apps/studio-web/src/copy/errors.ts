@@ -308,6 +308,11 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
     fix: "Turn push off and on again in this browser, or try another browser.",
   },
   RATE_LIMITED: { sentence: "Too many changes in a short time.", fix: "Wait a few minutes, then try again." },
+  PUSH_UNSUPPORTED: { sentence: "This browser can't get push notifications.", fix: "On an iPhone or iPad, add Studio to your Home Screen first." },
+  PUSH_PERMISSION_BLOCKED: {
+    sentence: "Notifications are blocked for Studio in this browser.",
+    fix: "Allow them in the browser's site settings, then try again.",
+  },
   PUSH_DEVICE_NOT_FOUND: { sentence: "That device isn't getting push any more.", fix: "Reload your devices list." },
   INVALID_PROJECT_NAME: {
     sentence: "That project name can't be used.",

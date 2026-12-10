@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ApprovalRequestRecord } from "../api.ts";
 import { NOTIFICATION_ASK, arrivalAnnouncement, arrivalHeadline } from "../copy/notifications.ts";
+import { PUSH_COPY } from "../copy/push.ts";
 import type { ProposalRecord } from "../types.ts";
 import { InboxPopups } from "../ui/inbox-popup.tsx";
 import type { InboxArrival } from "../ui/inbox-popup.tsx";
@@ -20,6 +21,7 @@ import {
   writeAskDeclined,
 } from "./arrivals.ts";
 import type { Arrival, BrowserPermission } from "./arrivals.ts";
+import { fetchPushPublicKey, pushSupported, readPushOfferDeclined, thisDeviceId, turnOnPush, writePushOfferDeclined } from "./push-subscribe.ts";
 
 // Story 8.6 (AD-8 phase 1; EXPERIENCE.md Interaction Primitives, Notifications): the notification centre the shell
 // mounts once per project. It reads the same proposals and approvals listings as the sidebar count and the Inbox (the
@@ -34,6 +36,8 @@ import type { Arrival, BrowserPermission } from "./arrivals.ts";
 
 export interface InboxNotificationsProps {
   project: string | null;
+  /** The project's org: story 12.6's push offer turns push on for it. */
+  orgId?: string | null;
   /** The project's suggested changes (any status), or undefined until they load. */
   proposals: readonly ProposalRecord[] | undefined;
   /** The project's pending approval requests, or undefined until they load. */
@@ -56,6 +60,7 @@ const ANNOUNCEMENTS_KEPT = 5;
 
 export function InboxNotifications({
   project,
+  orgId = null,
   proposals,
   approvals,
   now,
@@ -84,6 +89,26 @@ export function InboxNotifications({
   }, []);
   const [permission, setPermission] = useState<BrowserPermission>(() => browserPermission());
   const [declined, setDeclined] = useState(() => readAskDeclined());
+  // Story 12.6: once notifications are allowed, the ask offers push on this device instead (when this browser can get
+  // push, the Studio has it set up, it is not on here for the org yet, and the person never said Not now to it).
+  const [pushOffer, setPushOffer] = useState(false);
+  useEffect(() => {
+    if (!orgId || permission !== "granted" || !pushSupported() || readPushOfferDeclined() || thisDeviceId(orgId)) {
+      setPushOffer(false);
+      return;
+    }
+    let live = true;
+    fetchPushPublicKey()
+      .then((key) => {
+        if (live) setPushOffer(key !== null);
+      })
+      .catch(() => {
+        if (live) setPushOffer(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [orgId, permission]);
   const trackerRef = useRef<{ project: string | null; tracker: ArrivalTracker }>({ project, tracker: new ArrivalTracker() });
   const latest = useRef({ onInboxPage, onReview, userId, project, canApprove });
   latest.current = { onInboxPage, onReview, userId, project, canApprove };
@@ -205,7 +230,23 @@ export function InboxNotifications({
             setDeclined(true);
           },
         }
-      : null;
+      : items.length > 0 && pushOffer && orgId
+        ? {
+            text: PUSH_COPY.offer,
+            allowLabel: PUSH_COPY.offerAllow,
+            declineLabel: PUSH_COPY.offerDecline,
+            onAllow: () => {
+              setPushOffer(false);
+              turnOnPush(orgId).catch((error: unknown) => {
+                console.warn("turning on push failed:", error instanceof Error ? error.message : error);
+              });
+            },
+            onDecline: () => {
+              writePushOfferDeclined();
+              setPushOffer(false);
+            },
+          }
+        : null;
 
   return (
     <>

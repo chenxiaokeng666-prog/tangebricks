@@ -231,7 +231,7 @@ export function ConnectAgentSheet({ orgId, projectId, grantable, agents, allowed
                   </Callout>
                 )}
               </div>
-              {connection ? <ConnectionNotificationAsk /> : null}
+              {connection ? <ConnectionNotificationAsk orgId={orgId} /> : null}
             </SheetSection>
           </>
         )}

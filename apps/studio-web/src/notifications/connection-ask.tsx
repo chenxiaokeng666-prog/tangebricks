@@ -3,6 +3,8 @@ import { useRef, useState } from "react";
 import { NOTIFICATION_ASK } from "../copy/notifications.ts";
 import { Button } from "../ui/button.tsx";
 import { Callout } from "../ui/callout.tsx";
+import { PushControl } from "./push-control.tsx";
+import { pushSupported } from "./push-subscribe.ts";
 import {
   browserPermission,
   readAskDeclined,
@@ -32,11 +34,16 @@ export function forgetConnectionAsk(): void {
 
 const alreadyAsked = () => askedThisPage || readConnectionAsked();
 
-export function ConnectionNotificationAsk() {
+/**
+ * Story 12.6: once the browser allows notifications, the ask becomes the "Push notifications on this device" control
+ * (when this browser can get push and the Studio has it set up), so push is offered in the same place.
+ */
+export function ConnectionNotificationAsk({ orgId }: { orgId?: string | null }) {
   const [permission, setPermission] = useState<BrowserPermission>(() => browserPermission());
   const [declined, setDeclined] = useState(() => readAskDeclined());
   const [asked, setAsked] = useState(alreadyAsked);
   const asking = useRef(false);
+  if (permission === "granted" && orgId && pushSupported()) return <PushControl orgId={orgId} hideWhenUnavailable />;
   if (asked || !shouldAsk(permission, declined)) return null;
   const allow = () => {
     if (asking.current || alreadyAsked()) return;
