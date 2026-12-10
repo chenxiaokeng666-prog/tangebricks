@@ -90,13 +90,12 @@ test.describe("phone shell", () => {
     await expect(page.getByTestId("phone-tab-overview")).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("studio-shell")).toHaveCount(0);
     await expectTabTargets(page);
-    // Story 12.8: Overview has its phone page; a tab whose phone page has not landed says so plainly, and never claims
-    // the other tabs work (review M1).
+    // Stories 12.8 and 12.9: Overview and History have their phone pages, not "Open on desktop".
     await expect(page.getByTestId("phone-overview")).toHaveAttribute("data-state", "content");
     await walkTabs(page, project);
     await page.getByTestId("phone-tab-history").click();
-    await expect(page.getByTestId("phone-open-on-desktop").getByRole("heading")).toHaveText("History is coming to the phone");
-    await expect(page.getByTestId("phone-open-on-desktop")).not.toContainText("On your phone you can");
+    await expect(page.getByTestId("phone-history")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("phone-open-on-desktop")).toHaveCount(0);
 
     await page.goto(`/p/${project}/bricks`);
     await expect(page.getByTestId("phone-open-on-desktop")).toHaveAttribute("data-page", "Bricks");

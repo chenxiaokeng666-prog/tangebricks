@@ -1,6 +1,6 @@
 // Story 12.8 (EXPERIENCE.md Overview; AD-12): the phone Overview at 390px. A project with content shows where the app
 // runs, what's in it, what needs attention and its recent activity, with no state-changing action (the phone route
-// guard's check); an activity row opens phone History, which says it is coming to the phone until story 12.9. An empty
+// guard's check); an activity row opens that revision in phone History (story 12.9). An empty
 // project says what to do on a computer. axe, the tells and no sideways scroll hold on both.
 
 import { randomBytes } from "node:crypto";
@@ -111,10 +111,11 @@ test.describe("phone Overview", () => {
     await expect(page.getByTestId("phone-page")).not.toContainText(/Try your app|Start empty|Deploy \d|Pick a template/);
     await expectCleanScreen(page, "phone Overview with content");
 
-    // An activity row opens that revision in phone History, which says it is coming to the phone (story 12.9 builds it).
+    // An activity row opens that revision in phone History (story 12.9).
     await row.getByRole("link").click();
     await expect(page).toHaveURL(new RegExp(`/p/${project}/history/1$`));
-    await expect(page.getByTestId("phone-open-on-desktop").getByRole("heading")).toHaveText("History is coming to the phone");
+    await expect(page.getByTestId("phone-history-revision")).toHaveAttribute("data-revision", "1", { timeout: 15_000 });
+    await expect(page.getByTestId("phone-open-on-desktop")).toHaveCount(0);
     await expect(page.getByTestId("phone-tab-history")).toHaveAttribute("aria-current", "page");
   });
 
