@@ -7,7 +7,7 @@ import { PHONE_COPY } from "../copy/phone.ts";
 // link to open on a computer. It has no action: nothing on it changes anything.
 
 /** The full link of the page shown (the router's URL on this page's origin). */
-function usePageLink(): string {
+export function usePageLink(): string {
   const href = useLocation({ select: (l) => l.href });
   return typeof document === "undefined" ? href : new URL(href, document.baseURI).toString();
 }
