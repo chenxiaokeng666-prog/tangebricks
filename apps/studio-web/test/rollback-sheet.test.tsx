@@ -100,6 +100,23 @@ afterEach(() => {
 });
 
 describe("the rollback sheet (story 11.5)", () => {
+  it("story 11.20: says the cached build is reused only when the dry run says so", async () => {
+    // what the API sends: true when it found the target's stored build, false otherwise; an older answer may leave it out
+    const { reusedCachedBuild: _sent, ...withoutField } = dryRun();
+    for (const answer of [
+      { ...dryRun(), reusedCachedBuild: false },
+      withoutField,
+      { ...dryRun(), reusedCachedBuild: false, plan: { ...plan, reusedCachedBuild: true } },
+    ]) {
+      vi.spyOn(globalThis, "fetch").mockImplementation(async () => json(answer));
+      const { unmount } = render(sheet(newClient()));
+      const card = await screen.findByTestId("rollback-worker-diff-card");
+      expect(card.textContent).not.toContain("Cached build reused");
+      unmount();
+      vi.restoreAllMocks();
+    }
+  });
+
   it("shows the dry run before the confirm, then rolls the code back only, with the data kept", async () => {
     const sent: Array<Record<string, unknown>> = [];
     let releaseDry: () => void = () => {};

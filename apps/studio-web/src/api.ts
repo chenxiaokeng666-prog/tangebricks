@@ -1679,7 +1679,6 @@ export async function recheckCloudflareToken(
   orgId: string,
   tokenRef: string,
   body: {
-    simulatedStatus?: "active" | "expired" | "revoked" | "disabled";
     token?: string;
     /** Story 11.11: for a pending token whose check passes: the project the sheet was opened on, and the token it replaces. */
     projectId?: string;
@@ -2082,13 +2081,6 @@ export async function checkProjectEnvironmentDrift(
   envName: "preview" | "production",
   body: {
     orgId?: string;
-    simulateOutOfBand?: {
-      workerHash?: string;
-      deleteWorker?: boolean;
-      appliedMigrations?: string[];
-      deleteQueue?: string;
-      cronTriggers?: string[];
-    };
   } = {},
 ): Promise<{
   ok: boolean;
@@ -3582,6 +3574,20 @@ export async function renameProject(project: string, displayName: string): Promi
     body: JSON.stringify({ displayName }),
   });
   return readJsonOrThrow<{ project: string; orgId: string; displayName: string | null }>(res, "Failed to rename the project");
+}
+
+/**
+ * Story 11.18: `DELETE /api/projects/:project`: deletes the project and Studio's state for it (owner or admin, a person
+ * only). `confirmProject` is the slug as typed; the server compares it exactly. The app on Cloudflare keeps running.
+ */
+export async function deleteProject(project: string, confirmProject: string): Promise<{ deletedProject: string; orgId: string; pendingPurge: boolean }> {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}`, {
+    method: "DELETE",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ confirmProject }),
+  });
+  return readJsonOrThrow<{ deletedProject: string; orgId: string; pendingPurge: boolean }>(res, "Failed to delete the project");
 }
 
 export interface MyInvite {

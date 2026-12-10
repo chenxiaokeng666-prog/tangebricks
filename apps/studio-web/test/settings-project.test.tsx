@@ -215,10 +215,10 @@ describe("the switcher shows the display name as plain text, and still picks by 
 });
 
 describe("the Settings sections and the old History retention link (story 11.17)", () => {
-  it("section=project|retention is the view, Members when omitted; Danger zone (not built) opens Members", () => {
+  it("section=project|retention|danger is the view, Members when omitted (story 11.18 builds Danger zone)", () => {
     expect(viewFromSearch("settings", settingsSearchSchema.parse({ section: "project" }), DEFAULT_VIEW).settingsSection).toBe("project");
     expect(viewFromSearch("settings", settingsSearchSchema.parse({ section: "retention" }), DEFAULT_VIEW).settingsSection).toBe("retention");
-    expect(viewFromSearch("settings", settingsSearchSchema.parse({ section: "danger" }), DEFAULT_VIEW).settingsSection).toBe("members");
+    expect(viewFromSearch("settings", settingsSearchSchema.parse({ section: "danger" }), DEFAULT_VIEW).settingsSection).toBe("danger");
     expect(viewFromSearch("settings", settingsSearchSchema.parse({}), DEFAULT_VIEW).settingsSection).toBe("members");
     signInAs("owner");
     const state = useStudioStore.getState();
@@ -243,11 +243,11 @@ describe("the Settings sections and the old History retention link (story 11.17)
     expect(redirectOf("/p/acme/history", { tab: "audit" })).toBeNull();
   });
 
-  it("the page's tabs are Project, Members and Data retention, and choosing one sets the section", async () => {
+  it("the page's tabs are Project, Members, Data retention and Danger zone, and choosing one sets the section", async () => {
     signInAs("owner");
     vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise<Response>(() => {}));
     render(<SettingsPage />, { wrapper: withClient(newClient()) });
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Project", "Members", "Data retention"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Project", "Members", "Data retention", "Danger zone"]);
     fireEvent.click(screen.getByRole("tab", { name: "Data retention" }));
     await waitFor(() => expect(useStudioStore.getState().view.settingsSection).toBe("retention"));
     expect(await screen.findByTestId("retention-settings-panel")).toBeTruthy();

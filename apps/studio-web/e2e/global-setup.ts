@@ -439,18 +439,10 @@ async function seedRealStudioBackend(env: StudioApiEnv): Promise<void> {
   });
   if (acceptRes.status !== 200) throw new Error(`e2e setup: the viewer's invite was not accepted (${acceptRes.status})`);
 
-  // 4. Seed scoped MCP token for Acme Org ("Claude Desktop")
+  // 4. Alice's id and the hash of the scoped MCP token for Acme Org ("Claude Desktop"), seeded once acme-saas exists (5)
   const aliceUserRow = await env.STUDIO_DB.prepare(`SELECT id FROM "user" WHERE email = ?`).bind("alice@example.com").first<{ id: string }>();
   const aliceUserId = aliceUserRow?.id ?? "alice";
   const tokenHash = await sha256Hex(E2E_MCP_TOKEN);
-  // Story 0.15: every MCP token is bound to one project; this one to "acme-saas". A spec that drives another project
-  // over MCP needs that project's own token.
-  await env.STUDIO_DB.prepare(
-    `INSERT INTO studio_mcp_tokens (id, org_id, project_id, user_id, client_name, token_hash, scopes, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
-  )
-    .bind("mcp_tok_e2e_claude", acmeOrgId, "acme-saas", aliceUserId, "Claude Desktop", tokenHash, "read,edit")
-    .run();
 
   // 5. Create project "acme-saas" and commit revisions r1 and r2 through real BlueprintDO
   await apiCall(`/api/orgs/${encodeURIComponent(acmeOrgId)}/projects`, {
@@ -461,6 +453,16 @@ async function seedRealStudioBackend(env: StudioApiEnv): Promise<void> {
     },
     body: JSON.stringify({ project: "acme-saas" }),
   });
+
+  // Story 0.15: every MCP token is bound to one project; this one to "acme-saas". A spec that drives another project
+  // over MCP needs that project's own token. Seeded after the project exists, as the real issue route requires: since
+  // story 11.18, creating a project purges agent tokens left on its slug by an earlier project of that name.
+  await env.STUDIO_DB.prepare(
+    `INSERT INTO studio_mcp_tokens (id, org_id, project_id, user_id, client_name, token_hash, scopes, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+  )
+    .bind("mcp_tok_e2e_claude", acmeOrgId, "acme-saas", aliceUserId, "Claude Desktop", tokenHash, "read,edit")
+    .run();
 
   // Story 1.17: a Studio run may name only one of the project's own preview workspaces. acme-saas has no rows of its own
   // in a data store yet, so the workspace the run specs use (ws_alpha) is made acme-saas's the other way: an earlier

@@ -691,6 +691,13 @@ export const STUDIO_ROUTE_PARITY_RULES: ReadonlyArray<UIRouteParityRule> = [
       "Story 11.17: a project's display name is renamed by a person in Settings (builder or higher); MCP tokens are refused with 403 and the refusal is audited, so there is deliberately no MCP tool",
   },
   {
+    method: "DELETE",
+    path: "/api/projects/:project",
+    category: "human_only_custody_or_transport",
+    rationale:
+      "Story 11.18: deleting a project is done by a person in Settings' Danger zone (owner or admin, the slug typed to confirm); MCP tokens are refused with 403 and the refusal is audited, so there is deliberately no MCP tool",
+  },
+  {
     method: "GET",
     path: "/api/push/public-key",
     category: "human_only_custody_or_transport",

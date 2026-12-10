@@ -113,6 +113,7 @@ import { DurableSandboxPlatform, SandboxDO, TEST_STORE_SANDBOX_ID, selectSandbox
 import type { ProjectDataStoreKind, SandboxDoNamespace, TestStoreStatus } from "./sandbox-do.ts";
 import { ProjectDataSchemaError, ProjectDataStoreError, applyCreateOnlySchema } from "./project-data-schema.ts";
 import { defaultSandboxIdFor } from "./project-purge.ts";
+import { claimSandboxDeploy, guardSandboxUpload, releaseUnstartedSandboxDeployClaim, sandboxDeployStarted } from "./sandbox-deploy-guard.ts";
 import type { SandboxPlatform } from "../../../packages/deploy/src/sandbox-dispatcher.ts";
 import { migrationKey } from "../../../packages/deploy/src/migration-key.ts";
 import type {
@@ -138,6 +139,7 @@ import type {
 import { computeSecretKeyHint, decryptSecretValue, deriveAesGcmVaultKey, encryptSecretValue } from "./secrets-vault.ts";
 import type { SealedSecretRecord } from "./secrets-vault.ts";
 import { realUploadCompatibilityFlags, storeGeneratedSecrets } from "./generated-secrets.ts";
+import { changedUploadSecrets, secretValueHashes } from "./deploy-secrets.ts";
 import { composeOrRefuse, composedBundleParts, kitRecordOf, kitsForDeploy, promotedKitHash } from "./deploy-kits.ts";
 import type { ComposedUploadFields } from "./deploy-kits.ts";
 import {
@@ -301,6 +303,8 @@ import {
   StudioDeployClientConfigError,
 } from "./deploy-client.ts";
 import type { StudioDeployClientEnv, StudioDeployOptions } from "./deploy-client.ts";
+import { simulationHookRefusal } from "./security/simulation-hooks.ts";
+import { rollbackReusedCachedBuild } from "./rollback-build.ts";
 export {
   deriveWorkerAccessKey,
   getStudioControlPlane,
@@ -1655,10 +1659,13 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     });
   }
 
+  // Story 11.18: a sandbox deploy's running claim that the deploy never started is given back (sandbox-deploy-guard.ts).
+  app.use("/api/projects/:project/sandbox/deploy", releaseUnstartedSandboxDeployClaim);
+
   // Mount Better Auth (/api/auth/*) and Organizations / Members / MCP Tokens (/api/orgs/*)
   app.route("/", createStudioAuthAndOrgRoutes({ sandboxPlatformFor: studioSandboxPlatformFor }));
   // Story 11.17: project routes added since index.ts stopped growing (routes/projects.ts: the rename).
-  app.route("/", createProjectRoutes());
+  app.route("/", createProjectRoutes({ sandboxPlatformFor: studioSandboxPlatformFor }));
   // Story 12.2: push subscriptions (routes/push.ts).
   app.route("/", createPushRoutes());
 
@@ -9502,6 +9509,10 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       replaceTokenRef?: string;
     };
 
+    // Story 11.20: the made-up answer is the fake client's alone; a Studio on the real client refuses it.
+    const hookRefused = simulationHookRefusal(c.env, body);
+    if (hookRefused) return c.json(hookRefused, 400);
+
     if (existingMeta.pending) {
       // Story 11.11: only the stored token is checked: a pending token's Re-check takes no token and no test status.
       if (body.token !== undefined || body.simulatedStatus !== undefined) {
@@ -9535,8 +9546,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       );
     }
 
-    // simulatedStatus is a test hook understood only by the fake client; the real client always checks the stored token.
-    const simulatedStatus = studioDeployClientMode(c.env) === "fake" ? body.simulatedStatus : undefined;
+    // simulatedStatus reaches here only with the fake client (refused above otherwise); the real one checks the stored token.
+    const simulatedStatus = body.simulatedStatus;
     let tokenToVerify: string;
     if (simulatedStatus === "expired") {
       tokenToVerify = "cf_expired_token";
@@ -11450,18 +11461,6 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     return out;
   }
 
-  /** HMAC-SHA256 (keyed by the root secret) of each secret's name and value: what Studio keeps to know a secret changed. */
-  async function secretValueHashes(rootSecret: string, project: string, envName: string, secrets: Record<string, string>): Promise<Record<string, string>> {
-    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(rootSecret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-    const out: Record<string, string> = {};
-    for (const [name, value] of Object.entries(secrets)) {
-      // project and environment are in the message, so one value in two environments never gives the same hash
-      const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`px-worker-secret/v1\n${project}\n${envName}\n${name}\n${value}`));
-      out[name] = [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, "0")).join("");
-    }
-    return out;
-  }
-
   /** The same keyed smoke check the CLI provisioner runs: /healthz with the gate's access key, a few tries. */
   async function smokeCheckRealWorker(url: string, accessKey: string, firstDeploy: boolean): Promise<{ status: number; attempts: number }> {
     const workerFetch = appOptions.deploy?.workerFetch ?? ((request: Request) => fetch(request));
@@ -11542,8 +11541,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     // success). They are bound already and are not put again.
     const carried = new Set(applied.uploadedSecrets ?? []);
     for (const name of carried) {
-      // The put path's rule: an update when the secret was bound before. The Worker lacked it before this upload (that is
-      // why it was carried; `live` is read after the upload), so only an earlier deploy's hash says it was bound.
+      // The put path's rule: an update when the secret was bound before. A secret is carried because the Worker lacked it,
+      // or (story 11.26) because Studio's earlier deploy bound another value: either way an earlier deploy's hash is what
+      // says it was bound (`live` is read after the upload). A held secret with no earlier hash is never carried.
       const action = previousHashes[name] ? "update" : "create";
       actions.push({ kind: "secret", name, action, summary: `Bound secret ${name} on ${scriptName} with the upload` });
     }
@@ -11784,6 +11784,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const doneSteps: Array<{ stepName: string; action: string; resourceName: string }> = [];
     let realSecretHashes: Record<string, string> | undefined;
     let realStudioVersionIds: string[] | undefined;
+    const previousSecretHashes = (ctx.deployedState as PersistedDeployedState).secretHashes;
+    const changedSecrets =
+      realUpload && (await changedUploadSecrets(env.PX_TELEMETRY_SECRET!, project, ctx.envRecord.target.envName, realUpload.secrets, previousSecretHashes));
     const runApply = () =>
       provisioner.apply({
         target: ctx.envRecord.target,
@@ -11813,6 +11816,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         ...(realUpload
           ? {
               uploadSecrets: realUpload.secrets,
+              changedUploadSecrets: changedSecrets ?? [], // story 11.26: a held secret whose value changed rides on the upload too
               workerBindings: realUpload.workerBindings,
               trustedVersionIds: (ctx.deployedState as PersistedDeployedState).studioVersionIds ?? [],
             }
@@ -13173,8 +13177,6 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
   // table, by id), drops every secret column (the Data Browser's rule: its name patterns plus the brick-declared secret
   // fields, any case) and shows at most SANDBOX_SAMPLE_ROW_LIMIT rows, with `truncated` when there are more. The answer
   // is only `{ ok, table, rows, truncated }`.
-  /** A running sandbox deploy younger than this refuses another one (8.10 measured ~2.4 s for a first deploy). */
-  const SANDBOX_DEPLOY_RUNNING_MS = 120_000;
   const SANDBOX_SAMPLE_WORKSPACE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
   /** The declared entities whose tables Studio builds (and so the sandbox has, once deployed), in declaration order. */
@@ -13383,27 +13385,6 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       return c.json({ error: authz.error }, authz.status);
     }
 
-    // Story 8.11: one sandbox deploy at a time per project. A deploy recorded as running that started less than
-    // SANDBOX_DEPLOY_RUNNING_MS ago refuses this one; an older one is treated as stopped (its Worker went away).
-    const runningDeploy = await db
-      .prepare(
-        `SELECT deploy_id, started_at FROM sandbox_deploys
-         WHERE project_id = ? AND status = 'running' AND deploy_id LIKE 'sbxdep\\_%' ESCAPE '\\'
-         ORDER BY started_at DESC LIMIT 1`,
-      )
-      .bind(project)
-      .first<{ deploy_id: string; started_at: string }>()
-      .catch(() => null);
-    if (runningDeploy) {
-      const startedMs = Date.parse(runningDeploy.started_at);
-      if (Number.isFinite(startedMs) && clock() - startedMs < SANDBOX_DEPLOY_RUNNING_MS) {
-        return c.json(
-          { error: { code: "SANDBOX_DEPLOY_RUNNING", message: "A sandbox deploy of this project is already running.", deployId: runningDeploy.deploy_id } },
-          409,
-        );
-      }
-    }
-
     // Review 8.15 (finding 1): a caller's clock and expiry are test hooks, honoured only in test or development. Elsewhere
     // the sandbox's day and its 7-day expiry come from the real clock, so no caller can keep a sandbox alive for ever.
     const callerClockAllowed = isTestOrDevelopmentEnvironment(c.env.PX_ENVIRONMENT);
@@ -13412,6 +13393,13 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const nowMs =
       typeof callerNow === "number" ? callerNow : typeof callerNow === "string" && Number.isFinite(Date.parse(callerNow)) ? Date.parse(callerNow) : Date.now();
     const nowIso = new Date(nowMs).toISOString();
+
+    // Story 8.11, 11.18: one sandbox deploy at a time per project, recorded as running in the statement that checks
+    // (sandbox-deploy-guard.ts) before any secret is read, so a project delete is refused from here on.
+    const deployId = `sbxdep_${generateUuidV7(nowMs)}`;
+    const claimed = { project, orgId: authz.orgId, deployId, sandboxId: bodyData?.sandboxId ?? defaultSandboxIdFor(project), nowMs: clock() };
+    const claim = await claimSandboxDeploy(db, c.req.raw, claimed);
+    if (!claim.ok) return c.json({ error: claim.error }, claim.status);
 
     // Check existing secrets in studio_secret_vault for live payment credentials
     const vaultRows = await db
@@ -13753,7 +13741,6 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       onlyOncePerProject: true,
     });
 
-    const deployId = `sbxdep_${generateUuidV7(nowMs)}`;
     // Story 8.10: from here every step is reported on the project socket and recorded with its times. Reporting is
     // queued (in order, best effort) and drained before deploy_finished or deploy_failed is sent.
     const reporter = new SandboxDeployReporter({
@@ -13769,6 +13756,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         }),
     });
     reporter.deployStarted(buildStartedMs);
+    sandboxDeployStarted(c.req.raw);
     // Story 8.11: the deploy runs under waitUntil, so it finishes (and reports every step) even when the person reloads
     // or leaves and the request's connection closes; this request still waits for it and answers as before.
     const deployWork = (async (): Promise<Record<string, unknown>> => {
@@ -13793,7 +13781,10 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
             graphs,
             schedules: cronTriggers,
             secrets: configuredSecretValues,
-            onStepStart: (step) => reporter.provisionerStepStarted(step),
+            // Story 11.18: nothing is uploaded for a project deleted meanwhile (sandbox-deploy-guard.ts).
+            onStepStart: guardSandboxUpload({ env: c.env, project, orgId: authz.orgId, target: sandboxTarget, platform: sandboxPlatform }, (step) =>
+              reporter.provisionerStepStarted(step),
+            ),
             onStep: (step) => reporter.provisionerStepFinished(step, clock()),
           },
           sandboxTarget,
@@ -14366,6 +14357,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     if (!authz.ok) {
       return c.json({ error: authz.error }, authz.status);
     }
+    // Story 11.20: an out-of-band change is made only on the fake's account; a Studio on the real client refuses it.
+    const hookRefused = simulationHookRefusal(c.env, rawBody);
+    if (hookRefused) return c.json(hookRefused, 400);
 
     const environments = await listProjectDeployEnvironments(db, {
       orgId: authz.orgId,
@@ -14400,7 +14394,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const controlPlane = asFakeControlPlane(getStudioControlPlane(envRecord.target.accountId, c.env, appOptions.deploy));
     const resourceNames = deriveEnvironmentResourceNames(project, envRecord.target);
 
-    // simulateOutOfBand is a test hook of the fake; against a real account it is ignored (drift is read, never made).
+    // simulateOutOfBand is a test hook of the fake (refused above on the real client): drift is read, never made.
     if (bodyData?.simulateOutOfBand && controlPlane) {
       const sim = bodyData.simulateOutOfBand;
       if (sim.workerHash || sim.deleteWorker) {
@@ -14873,6 +14867,15 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       );
     }
     const bundleCode = cachedBuild.bundle_code;
+    // Story 11.20: whether the cached build was reused is worked out from what the rollback found and did (rollback-build.ts).
+    const assemblesBefore = getProjectAssembleCount(project);
+    const rollbackBuildReused = () =>
+      rollbackReusedCachedBuild({
+        targetBuildHash: targetRow.build_hash,
+        cachedBuildHash: cachedBuild.build_hash,
+        assemblesBefore,
+        assemblesNow: getProjectAssembleCount(project),
+      });
 
     // Story 6.1: the brick moves of the rollback. Moving back is what a rollback is for, but moving a brick forward across a
     // major (a roll forward) needs the same acknowledgement as a deploy, and a target that is not older than the live
@@ -14993,7 +14996,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           rollbackFromDeploymentId,
           currentRevision: currentSnapshot.revision,
           targetRevision: targetSnapshot.revision,
-          reusedCachedBuild: true,
+          reusedCachedBuild: rollbackBuildReused(),
           assembleCount: getProjectAssembleCount(project),
           plan: rollbackPlan,
           rollback: review,
@@ -15204,6 +15207,17 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         // Real path: secrets are synced after the upload by completeRealDeploy, as for a deploy (the ones the Worker lacks ride on the upload).
         secrets: {},
         ...(upload ? { uploadSecrets: upload.secrets, workerBindings: upload.workerBindings, trustedVersionIds: b.previous.studioVersionIds ?? [] } : {}),
+        ...(upload
+          ? {
+              changedUploadSecrets: await changedUploadSecrets(
+                c.env.PX_TELEMETRY_SECRET!,
+                project,
+                envRecord.target.envName,
+                upload.secrets,
+                b.previous.secretHashes,
+              ),
+            }
+          : {}),
         ...(upload && upload.compatibilityFlags.length > 0 ? { compatibilityFlags: upload.compatibilityFlags } : {}),
         // Real path: what is deployed is read from the account, as for a deploy.
         envState: upload
@@ -15307,6 +15321,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         action: "environment.rollback",
       });
     }
+
+    const reusedBuild = rollbackBuildReused();
 
     // The code is rolled back; now the data. A restore that fails is verified against the database itself (its answer may
     // be lost after Cloudflare restored): its own migrations say whether it went back, before anything is recorded.
@@ -15479,7 +15495,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       ...(rollbackUpload ? { liveCodeHash: rollbackUpload.bundleSha } : {}),
       ...kitRecordOf(rollbackUpload), // the replayed kit, so a later rollback to this one replays it too
       noChanges: false,
-      reusedCachedBuild: true,
+      reusedCachedBuild: reusedBuild,
       // Story 6.4 review: whether D1 was restored is unknown: deploys are refused until a rollback review reconciles
       ...(restoreOutcome === "unknown"
         ? { dataStateUnknown: { since: nowIso, reason: `a data restore failed (${restoreFailure ?? "no answer"}) and the database could not be read back` } }
@@ -15571,7 +15587,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           action: "rollback",
           status: "succeeded",
           statusMessage,
-          reusedCachedBuild: true,
+          reusedCachedBuild: reusedBuild,
           liveWithoutRedeploy: applyResult.liveWithoutRedeploy,
           steps: applyResult.steps,
         }),
@@ -15592,7 +15608,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         envName,
         revision: targetRevision,
         buildHash: targetRow.build_hash,
-        reusedCachedBuild: true,
+        reusedCachedBuild: reusedBuild,
         dataKept: restoredData === null,
         ...(restoredData
           ? {
@@ -15698,7 +15714,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         graphHash: targetRow.graph_hash,
         action: "rollback",
         statusMessage,
-        reusedCachedBuild: true,
+        reusedCachedBuild: reusedBuild,
         assembleCount: getProjectAssembleCount(project),
         liveWithoutRedeploy: applyResult.liveWithoutRedeploy,
         steps: applyResult.steps,
@@ -15726,7 +15742,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           graphHash: targetRow.graph_hash,
           action: "rollback",
           status: "succeeded",
-          reusedCachedBuild: true,
+          reusedCachedBuild: reusedBuild,
         },
         environment: enrichedEnv,
       },
