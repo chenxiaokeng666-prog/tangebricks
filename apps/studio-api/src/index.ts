@@ -137,6 +137,7 @@ import type {
 import { computeSecretKeyHint, decryptSecretValue, deriveAesGcmVaultKey, encryptSecretValue } from "./secrets-vault.ts";
 import type { SealedSecretRecord } from "./secrets-vault.ts";
 import { realUploadCompatibilityFlags, storeGeneratedSecrets } from "./generated-secrets.ts";
+import { changedUploadSecrets, secretValueHashes } from "./deploy-secrets.ts";
 import { composeOrRefuse, composedBundleParts, kitRecordOf, kitsForDeploy, promotedKitHash } from "./deploy-kits.ts";
 import type { ComposedUploadFields } from "./deploy-kits.ts";
 import {
@@ -11447,18 +11448,6 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     return out;
   }
 
-  /** HMAC-SHA256 (keyed by the root secret) of each secret's name and value: what Studio keeps to know a secret changed. */
-  async function secretValueHashes(rootSecret: string, project: string, envName: string, secrets: Record<string, string>): Promise<Record<string, string>> {
-    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(rootSecret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-    const out: Record<string, string> = {};
-    for (const [name, value] of Object.entries(secrets)) {
-      // project and environment are in the message, so one value in two environments never gives the same hash
-      const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`px-worker-secret/v1\n${project}\n${envName}\n${name}\n${value}`));
-      out[name] = [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, "0")).join("");
-    }
-    return out;
-  }
-
   /** The same keyed smoke check the CLI provisioner runs: /healthz with the gate's access key, a few tries. */
   async function smokeCheckRealWorker(url: string, accessKey: string, firstDeploy: boolean): Promise<{ status: number; attempts: number }> {
     const workerFetch = appOptions.deploy?.workerFetch ?? ((request: Request) => fetch(request));
@@ -11539,8 +11528,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     // success). They are bound already and are not put again.
     const carried = new Set(applied.uploadedSecrets ?? []);
     for (const name of carried) {
-      // The put path's rule: an update when the secret was bound before. The Worker lacked it before this upload (that is
-      // why it was carried; `live` is read after the upload), so only an earlier deploy's hash says it was bound.
+      // The put path's rule: an update when the secret was bound before. A secret is carried because the Worker lacked it,
+      // or (story 11.26) because Studio's earlier deploy bound another value: either way an earlier deploy's hash is what
+      // says it was bound (`live` is read after the upload). A held secret with no earlier hash is never carried.
       const action = previousHashes[name] ? "update" : "create";
       actions.push({ kind: "secret", name, action, summary: `Bound secret ${name} on ${scriptName} with the upload` });
     }
@@ -11781,6 +11771,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const doneSteps: Array<{ stepName: string; action: string; resourceName: string }> = [];
     let realSecretHashes: Record<string, string> | undefined;
     let realStudioVersionIds: string[] | undefined;
+    const previousSecretHashes = (ctx.deployedState as PersistedDeployedState).secretHashes;
+    const changedSecrets =
+      realUpload && (await changedUploadSecrets(env.PX_TELEMETRY_SECRET!, project, ctx.envRecord.target.envName, realUpload.secrets, previousSecretHashes));
     const runApply = () =>
       provisioner.apply({
         target: ctx.envRecord.target,
@@ -11810,6 +11803,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         ...(realUpload
           ? {
               uploadSecrets: realUpload.secrets,
+              changedUploadSecrets: changedSecrets ?? [], // story 11.26: a held secret whose value changed rides on the upload too
               workerBindings: realUpload.workerBindings,
               trustedVersionIds: (ctx.deployedState as PersistedDeployedState).studioVersionIds ?? [],
             }
@@ -15201,6 +15195,17 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         // Real path: secrets are synced after the upload by completeRealDeploy, as for a deploy (the ones the Worker lacks ride on the upload).
         secrets: {},
         ...(upload ? { uploadSecrets: upload.secrets, workerBindings: upload.workerBindings, trustedVersionIds: b.previous.studioVersionIds ?? [] } : {}),
+        ...(upload
+          ? {
+              changedUploadSecrets: await changedUploadSecrets(
+                c.env.PX_TELEMETRY_SECRET!,
+                project,
+                envRecord.target.envName,
+                upload.secrets,
+                b.previous.secretHashes,
+              ),
+            }
+          : {}),
         ...(upload && upload.compatibilityFlags.length > 0 ? { compatibilityFlags: upload.compatibilityFlags } : {}),
         // Real path: what is deployed is read from the account, as for a deploy.
         envState: upload
