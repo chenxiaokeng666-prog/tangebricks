@@ -3,7 +3,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApprovalRequestRecord } from "../src/api.ts";
+import { describeError } from "../src/copy/errors.ts";
 import { arrivalAnnouncement, arrivalHeadline } from "../src/copy/notifications.ts";
+import { PUSH_COPY } from "../src/copy/push.ts";
 import { useProposalList } from "../src/data/proposals.ts";
 import { ArrivalTracker, approvalArrival, focusInboxList, proposalArrival, shouldAsk, shouldNotifyBrowser } from "../src/notifications/arrivals.ts";
 import { InboxNotifications } from "../src/notifications/inbox-notifications.tsx";
@@ -12,6 +14,7 @@ import { inboxCount } from "../src/shell/sidebar-items.ts";
 import { useStudioStore } from "../src/store.ts";
 import type { ProposalRecord } from "../src/types.ts";
 import { InboxPopups } from "../src/ui/inbox-popup.tsx";
+import { Toaster } from "../src/ui/toast.tsx";
 import { applyInboxFrame } from "../src/useLiveProjectSync.ts";
 
 // Story 8.6 (AD-8 phase 1): in-tab notifications. New pending items (after the first answer, which is the baseline)
@@ -320,6 +323,36 @@ describe("the permission ask", () => {
     const denied = setup();
     denied.update({ proposals: [proposal("p3")] });
     expect(screen.queryByRole("button", { name: "Turn on notifications" })).toBeNull();
+  });
+});
+
+describe("the push offer (story 12.6)", () => {
+  it("a failed Turn on push says why in a toast and keeps the offer, so the person can try again", async () => {
+    FakeNotification.permission = "granted";
+    vi.stubGlobal("PushManager", class {});
+    Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: { register: vi.fn(), getRegistration: vi.fn() } });
+    useStudioStore.setState({ user: { id: "usr_1" } as never });
+    let keyReads = 0;
+    vi.stubGlobal("fetch", async () => {
+      keyReads += 1;
+      // The key was there when the offer showed; push was switched off on the Studio before the click.
+      return keyReads === 1
+        ? Response.json({ publicKey: "BAAA", keyId: "key-one-0000000a" })
+        : Response.json({ error: { code: "PUSH_NOT_CONFIGURED", message: "Push is not set up" } }, { status: 503 });
+    });
+    try {
+      render(<Toaster />);
+      const { update } = setup({ orgId: "org_a" });
+      update({ proposals: [proposal("p1")] });
+      const allow = await screen.findByRole("button", { name: PUSH_COPY.offerAllow });
+      fireEvent.click(allow);
+      await waitFor(() => expect(document.body.textContent).toContain(describeError({ code: "PUSH_NOT_CONFIGURED" }).text));
+      expect(screen.getByRole("button", { name: PUSH_COPY.offerAllow })).toBeTruthy();
+      expect(window.localStorage.getItem("studio.push.v1")).toBeNull();
+    } finally {
+      Reflect.deleteProperty(navigator, "serviceWorker");
+      useStudioStore.setState({ user: null });
+    }
   });
 });
 

@@ -30,6 +30,7 @@ import { openConnectCloudflare } from "../data/cloudflare-account.ts";
 import { useProposalList } from "../data/proposals.ts";
 import { focusInboxList } from "../notifications/arrivals.ts";
 import { InboxNotifications } from "../notifications/inbox-notifications.tsx";
+import { usePushRefresh } from "../notifications/push-control.tsx";
 import { activeRoleOf, can, useCan } from "../data/permissions.ts";
 import { getActiveOrg, useStudioStore } from "../store.ts";
 import { computeStudioValidationIssues, formatRoleLabel, projectLabel } from "../types.ts";
@@ -276,6 +277,8 @@ export function StudioShell({ children }: StudioShellProps = {}) {
   const [promotedByocResult, setPromotedByocResult] = useState<PromotedByocFacts | null>(null);
 
   const activeOrg = getActiveOrg({ orgs, activeOrgId });
+  // Story 12.6: keeps this device's push subscription fresh for the org (only if push was turned on here).
+  usePushRefresh(user ? (activeOrg?.id ?? null) : null);
   // AD-13: every gate here comes from the role helper.
   const editGate = useCan("edit_blueprint");
   const deployGate = useCan("deploy");
@@ -900,6 +903,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
       {router && activeProjectId ? (
         <InboxNotifications
           project={activeProjectId}
+          orgId={activeOrg?.id ?? null}
           proposals={proposalsQuery.data}
           approvals={approvalsQuery.data}
           now={approvalsNow}
