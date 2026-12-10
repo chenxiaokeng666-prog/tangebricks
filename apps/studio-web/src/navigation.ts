@@ -63,6 +63,9 @@ export type MonitorTab = (typeof MONITOR_TABS)[number];
 export const AGENTS_SHOWS = ["active", "revoked"] as const;
 export type AgentsShow = (typeof AGENTS_SHOWS)[number];
 
+/** Story 11.19: the Connected apps page's traffic windows (`window`, 7 days when omitted). */
+export const CONNECTED_WINDOWS = ["24h", "7d", "30d"] as const;
+export type ConnectedWindow = (typeof CONNECTED_WINDOWS)[number];
 /**
  * Story 11.16: the Settings page's sections (`section`). Members is the first one built (and the default); Project,
  * Retention and Danger zone arrive with stories 11.17 and 11.18, and until then their links open Members.
@@ -133,6 +136,12 @@ export interface StudioView {
   /** Agents page (story 11.13): which agents show (`show=revoked`, the active ones when omitted). */
   agentsShow: AgentsShow;
   /**
+   * Connected apps page (story 11.19): the selected app (`app`, none when "") and its traffic window (`window=24h|30d`,
+   * 7 days when omitted).
+   */
+  connectedApp: string;
+  connectedWindow: ConnectedWindow;
+  /**
    * Monitor's Runs tab (story 11.7): its filters (`status`, `workflow`, `trigger`, `since`; all runs when ""). Written
    * only on the Runs tab. Kept apart from the Workflows drawer's `runs*` filters, which filter one workflow's runs.
    */
@@ -174,6 +183,8 @@ export const DEFAULT_VIEW: StudioView = {
   monitorWindow: "24h",
   monitorTab: "runs",
   agentsShow: "active",
+  connectedApp: "",
+  connectedWindow: "7d",
   monitorRunsStatus: "",
   monitorRunsWorkflow: "",
   monitorRunsTrigger: "",
@@ -242,6 +253,16 @@ export const monitorSearchSchema = z.object({
 export const agentsSearchSchema = z.object({
   ...commonSearch,
   show: choice(AGENTS_SHOWS, "active"),
+});
+
+/**
+ * Story 11.19 (AD-2): the Connected apps page's view: the selected app (`app`) and its traffic window (`window`, 7 days
+ * when omitted). An org page, so there is no environment.
+ */
+export const connectedSearchSchema = z.object({
+  ...commonSearch,
+  app: text,
+  window: choice(CONNECTED_WINDOWS, "7d"),
 });
 
 /** Story 11.16 (AD-2): the Settings page's view: the environment (the common `env`) and the section (`section`). */
@@ -343,6 +364,7 @@ export type HistorySearch = z.output<typeof historySearchSchema>;
 type BricksSearch = z.output<typeof bricksSearchSchema>;
 type MonitorSearch = z.output<typeof monitorSearchSchema>;
 type AgentsSearch = z.output<typeof agentsSearchSchema>;
+type ConnectedSearch = z.output<typeof connectedSearchSchema>;
 type SettingsSearch = z.output<typeof settingsSearchSchema>;
 /** Every page's search, as one bag of optional strings. */
 export type StudioSearch = Partial<
@@ -355,6 +377,7 @@ export type StudioSearch = Partial<
     | keyof BricksSearch
     | keyof MonitorSearch
     | keyof AgentsSearch
+    | keyof ConnectedSearch
     | keyof SettingsSearch,
     string
   >
@@ -651,6 +674,9 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
     view.brickPanel = search.panel === "about" || search.panel === "upgrades" ? search.panel : "settings";
   } else if (nav === "agents") {
     view.agentsShow = search.show === "revoked" ? "revoked" : "active";
+  } else if (nav === "connected") {
+    view.connectedApp = search.app ?? "";
+    view.connectedWindow = search.window === "24h" || search.window === "30d" ? search.window : "7d";
   } else if (nav === "settings") {
     view.settingsSection = "members";
   } else if (nav === "monitor") {
@@ -732,6 +758,9 @@ export function hrefForState(state: StudioNavigationState): string | null {
     const org = state.activeOrgId ?? state.orgs[0]?.id;
     if (!org) return null;
     path = `/o/${enc(org)}/connected`;
+    // Story 11.19: the selected app, and its window only while one is selected (no dead params).
+    put("app", state.view.connectedApp);
+    put("window", state.view.connectedApp && state.view.connectedWindow !== "7d" ? state.view.connectedWindow : null);
   } else {
     if (!state.activeProjectId) return null;
     const base = `/p/${enc(state.activeProjectId)}`;
