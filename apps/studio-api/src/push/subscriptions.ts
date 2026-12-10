@@ -48,7 +48,7 @@ function base64UrlBytes(value: string): Uint8Array | null {
  * host: any userinfo (even empty), any port (even :443), percent-encoding, non-ASCII or a missing `//` is refused, so
  * no other spelling of an allowed host can pass the check and then differ from the stored key.
  */
-function canonicalPushEndpoint(raw: string): string | null {
+export function canonicalPushEndpoint(raw: string): string | null {
   const trimmed = raw.trim();
   const authority = /^https:\/\/([^/?#]*)/i.exec(trimmed)?.[1]?.toLowerCase();
   if (authority === undefined || !/^[a-z0-9.-]+$/.test(authority)) return null;
@@ -167,7 +167,7 @@ function toDevice(row: SubscriptionRow): PushDevice {
  * Deletes the subscriptions nobody may keep in `orgId`: past the browser's expiry, not seen for PUSH_STALE_MS, or of
  * a user who is no longer a member. Run on each subscribe (and by the sender on each send).
  */
-function prunePushSubscriptions(db: D1Like, orgId: string, nowMs: number): D1Statement {
+export function prunePushSubscriptions(db: D1Like, orgId: string, nowMs: number): D1Statement {
   const nowIso = new Date(nowMs).toISOString();
   const staleIso = new Date(nowMs - PUSH_STALE_MS).toISOString();
   return db

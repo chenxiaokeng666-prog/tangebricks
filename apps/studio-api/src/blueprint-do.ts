@@ -2,7 +2,8 @@ import type { DurableObject as CfDurableObject } from "cloudflare:workers";
 import { STUDIO_PREVIEW_WORKSPACE } from "./preview-workspace.ts";
 import { approvalInboxTitle, deliverInboxFrame, emitInboxEvent, inboxFrameOf } from "./inbox-events.ts";
 import { agentConnectedFrameOf, deliverAgentFrame } from "./agent-events.ts";
-import type { InboxSocketTarget } from "./inbox-events.ts";
+import type { InboxFrame, InboxSocketTarget } from "./inbox-events.ts";
+import { InboxPusher } from "./push/send.ts";
 import { catalog } from "@tangebricks/assembler/catalog";
 
 const DurableObjectBase = (await import("cloudflare:workers")
@@ -1260,9 +1261,34 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> implements Inbo
   /** Story 8.2: whether the proposals table has plain_summary_json and risk_json (false until an ALTER confirms it). */
   private proposalColumnsReady = false;
 
+  /** Story 12.7: web push for new Inbox items, run in the background (push/send.ts). */
+  public readonly inboxPusher: InboxPusher;
+
   constructor(ctx: DurableObjectState, env: StudioApiEnv) {
     super(ctx, env);
     this.ensureTables();
+    this.inboxPusher = new InboxPusher(
+      () => ({ db: this.env.STUDIO_DB, env: this.env, fetch: (url, init) => fetch(url, init), proposalAgent: (id) => this.proposalAgentName(id) }),
+      // A DO keeps running a started promise after it answers; waitUntil (where the runtime has it) says so explicitly.
+      (promise) => (this.ctx as unknown as { waitUntil?: (p: Promise<unknown>) => void }).waitUntil?.(promise),
+    );
+  }
+
+  /** Story 12.7 (AD-8): each delivered inbox frame; a created item's push starts here and never holds the caller. */
+  public inboxFrameSent(frame: InboxFrame): void {
+    this.inboxPusher.frameSent(frame);
+  }
+
+  /** Story 12.7: the agent's name (its MCP client name) on a proposal an agent made, or null. */
+  private proposalAgentName(proposalId: string): string | null {
+    const row = this.ctx.storage.sql.exec("SELECT actor_json FROM proposals WHERE proposal_id = ? LIMIT 1", proposalId).toArray()[0] as
+      { actor_json?: unknown } | undefined;
+    try {
+      const actor = JSON.parse(String(row?.actor_json ?? "null")) as { type?: unknown; client?: unknown } | null;
+      return actor?.type === "agent" && typeof actor.client === "string" ? actor.client : null;
+    } catch {
+      return null;
+    }
   }
 
   public ensureTables(): void {
@@ -3523,6 +3549,7 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> implements Inbo
         return Response.json({ error: { code: "INVALID_INBOX_EVENT", message: "Expected kind, id and event" } }, { status: 400 });
       }
       const broadcastedCount = deliverInboxFrame(this.inboxSockets(project), frame);
+      this.inboxFrameSent(frame);
       if (frame.kind === "approval") {
         // Review fix 2: answered first; the alarm is armed after (a slow STUDIO_DB never holds the caller).
         void this.armApprovalExpiry(project).catch((error: unknown) => {
