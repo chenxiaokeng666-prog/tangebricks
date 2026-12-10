@@ -151,6 +151,31 @@ export interface DeployTokenMetadata {
    * when a check passes, so a failed check (missing permissions, a Global API Key) is known only from here.
    */
   lastCheck: DeployTokenLastCheck | null;
+  /**
+   * Story 11.11: saved by the connect sheet while a permission was still missing. It deploys nothing and no list shows
+   * it until a Re-check passes (which binds the environments and clears it); closing the sheet deletes it.
+   */
+  pending?: true;
+  /** Story 11.11: when it was saved pending (a pending token older than PENDING_DEPLOY_TOKEN_TTL_MS is revoked). */
+  pendingAt?: string;
+}
+
+/** Story 11.11: how long a pending token waits for its Re-check before it is revoked (lazily, on the next token call). */
+const PENDING_DEPLOY_TOKEN_TTL_MS = 60 * 60 * 1000;
+
+/**
+ * Story 11.11: whether a stored token may be picked for use (a deploy, a promotion, a connected project, analytics): it
+ * is active and not pending. A pending token deploys nothing until its Re-check passes.
+ */
+export function isUsableDeployToken(meta: Pick<DeployTokenMetadata, "status" | "pending"> | null | undefined): boolean {
+  return !!meta && meta.status === "active" && !meta.pending;
+}
+
+/** Story 11.11: a pending token older than the TTL (its Re-check is refused; the next token call revokes it). */
+export function isExpiredPendingDeployToken(meta: Pick<DeployTokenMetadata, "pending" | "pendingAt">, nowMs = Date.now()): boolean {
+  if (!meta.pending || !meta.pendingAt) return false;
+  const at = Date.parse(meta.pendingAt);
+  return Number.isFinite(at) && nowMs - at >= PENDING_DEPLOY_TOKEN_TTL_MS;
 }
 
 /** Story 11.3: one Re-check's result, kept so a reopened deploy plan still shows a failed check. */
@@ -181,6 +206,8 @@ export interface SealDeployTokenInput {
   scopes?: string[];
   createdBy: string;
   lastVerifiedAt?: string | null;
+  /** Story 11.11: save it pending (no permission check passed yet): see DeployTokenMetadata.pending. */
+  pending?: boolean;
 }
 
 export interface RevokeDeployTokenOptions {
@@ -228,6 +255,7 @@ interface DeployTokenRow {
   last_verified_at: string | null;
   revoked_at: string | null;
   last_check_json?: string | null;
+  pending_at?: string | null;
 }
 
 interface DeployTokenAuditRow {
@@ -376,6 +404,7 @@ function rowToMetadata(row: DeployTokenRow): DeployTokenMetadata {
     lastVerifiedAt: row.last_verified_at ?? null,
     revokedAt: row.revoked_at ?? null,
     lastCheck: parseLastCheck(row.last_check_json),
+    ...(row.pending_at ? { pending: true as const, pendingAt: row.pending_at } : {}),
   };
 }
 
@@ -464,15 +493,16 @@ export async function sealDeployToken(db: D1Like, input: SealDeployTokenInput, e
   const accountName = input.accountName?.trim() || `Account ${accountId.slice(0, 6)}`;
   const tokenLast4 = computeTokenLast4(plaintext);
   const scopes = input.scopes ?? ["workers_scripts:write", "d1:write", "queues:write", "account:read"];
-  const lastVerifiedAt = input.lastVerifiedAt !== undefined ? input.lastVerifiedAt : nowIso;
+  const lastVerifiedAt = input.pending ? null : input.lastVerifiedAt !== undefined ? input.lastVerifiedAt : nowIso;
+  const pendingAt = input.pending ? nowIso : null;
 
   await db
     .prepare(
       `INSERT INTO deploy_tokens (
         token_ref, org_id, account_id, account_name, token_last4, scopes, status,
         ciphertext, iv, wrapped_dek, dek_iv, kek_version,
-        created_by, created_at, last_verified_at, revoked_at
-      ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+        created_by, created_at, last_verified_at, revoked_at, pending_at
+      ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
     )
     .bind(
       tokenRef,
@@ -489,6 +519,7 @@ export async function sealDeployToken(db: D1Like, input: SealDeployTokenInput, e
       input.createdBy,
       nowIso,
       lastVerifiedAt,
+      pendingAt,
     )
     .run();
 
@@ -506,10 +537,99 @@ export async function sealDeployToken(db: D1Like, input: SealDeployTokenInput, e
     lastVerifiedAt,
     revokedAt: null,
     lastCheck: null,
+    ...(pendingAt ? { pending: true as const, pendingAt } : {}),
   };
 }
 
-export async function decryptToken(db: D1Like, tokenRef: string, context: TokenResolutionContext, envOrKek?: StudioApiEnv | TokenKekConfig): Promise<string> {
+/**
+ * Story 11.11: a pending token's Re-check passed: it is a connected token from now on. Atomic: it changes the row only
+ * while it is still pending, active and sealed in this org, so a token the sheet's close (or a second tab's save) revoked
+ * meanwhile is never revived. Returns whether it changed the row; when it did not, the caller binds nothing.
+ */
+export async function clearDeployTokenPending(db: D1Like, tokenRef: string, orgId: string): Promise<boolean> {
+  await ensureStudioD1Schema(db);
+  const result = await db
+    .prepare(
+      "UPDATE deploy_tokens SET pending_at = NULL WHERE token_ref = ? AND org_id = ? AND pending_at IS NOT NULL AND status = 'active' AND ciphertext IS NOT NULL",
+    )
+    .bind(tokenRef, orgId)
+    .run();
+  return changedRows(result) > 0;
+}
+
+/**
+ * Story 11.11: revokes the token only while it is still pending (the connect sheet's close). Atomic: a token whose
+ * Re-check connected it a moment earlier is not touched. Returns the revocation, or null when the token was kept.
+ */
+export async function revokePendingDeployToken(
+  db: D1Like,
+  tokenRef: string,
+  options: { orgId: string; actor: string; deployId?: string },
+): Promise<RevokeDeployTokenResult | null> {
+  await ensureStudioD1Schema(db);
+  const nowIso = new Date().toISOString();
+  const result = await db
+    .prepare(
+      `UPDATE deploy_tokens
+       SET status = 'revoked', ciphertext = NULL, iv = NULL, wrapped_dek = NULL, dek_iv = NULL, revoked_at = ?
+       WHERE token_ref = ? AND org_id = ? AND pending_at IS NOT NULL AND status <> 'revoked'`,
+    )
+    .bind(nowIso, tokenRef, options.orgId)
+    .run();
+  if (changedRows(result) === 0) return null;
+  await recordTokenAuditEntry(db, {
+    tokenRef,
+    orgId: options.orgId,
+    actor: options.actor,
+    deployId: options.deployId ?? "revoke",
+    action: "revoke",
+    createdAt: nowIso,
+  });
+  return { tokenRef, orgId: options.orgId, status: "revoked", revokedAt: nowIso, cloudflareDashboardUrl: CLOUDFLARE_API_TOKENS_DASHBOARD_URL };
+}
+
+/** Story 11.11: revokes the org's pending tokens older than the TTL (no scheduled handler, so token calls run it). */
+export async function sweepExpiredPendingDeployTokens(db: D1Like, orgId: string, nowMs = Date.now()): Promise<string[]> {
+  await ensureStudioD1Schema(db);
+  const cutoff = new Date(nowMs - PENDING_DEPLOY_TOKEN_TTL_MS).toISOString();
+  const rows = await db
+    .prepare("SELECT token_ref FROM deploy_tokens WHERE org_id = ? AND status = 'active' AND pending_at IS NOT NULL AND pending_at <= ?")
+    .bind(orgId, cutoff)
+    .all<{ token_ref: string }>();
+  const swept: string[] = [];
+  for (const { token_ref } of rows.results ?? []) {
+    if (await revokePendingDeployToken(db, token_ref, { orgId, actor: "system", deployId: "pending_expired" })) swept.push(token_ref);
+  }
+  return swept;
+}
+
+/** Rows a D1 write changed (D1 reports meta.changes; a fake may report changes at the top level). */
+function changedRows(result: unknown): number {
+  const r = result as { meta?: { changes?: number }; changes?: number } | null | undefined;
+  return Number(r?.meta?.changes ?? r?.changes ?? 0);
+}
+
+/** Story 11.11: the pending tokens a person left in the org (a connect sheet never finished), oldest first. */
+export async function listPendingDeployTokenRefs(db: D1Like, orgId: string, createdBy: string): Promise<string[]> {
+  await ensureStudioD1Schema(db);
+  const rows = await db
+    .prepare("SELECT token_ref FROM deploy_tokens WHERE org_id = ? AND created_by = ? AND status = 'active' AND pending_at IS NOT NULL ORDER BY created_at ASC")
+    .bind(orgId, createdBy)
+    .all<{ token_ref: string }>();
+  return (rows.results ?? []).map((r) => r.token_ref);
+}
+
+/**
+ * Decrypts a stored token. A pending token (story 11.11) is refused unless `options.allowPending` is set, which only its
+ * own Re-check does: every other use (a deploy, a promotion, analytics) never gets a pending token's plaintext.
+ */
+export async function decryptToken(
+  db: D1Like,
+  tokenRef: string,
+  context: TokenResolutionContext,
+  envOrKek?: StudioApiEnv | TokenKekConfig,
+  options?: { allowPending?: boolean },
+): Promise<string> {
   await ensureStudioD1Schema(db);
 
   const row = await db
@@ -517,7 +637,7 @@ export async function decryptToken(db: D1Like, tokenRef: string, context: TokenR
       `SELECT
         token_ref, org_id, account_id, account_name, token_last4, scopes, status,
         ciphertext, iv, wrapped_dek, dek_iv, kek_version,
-        created_by, created_at, last_verified_at, revoked_at
+        created_by, created_at, last_verified_at, revoked_at, pending_at
       FROM deploy_tokens
       WHERE token_ref = ?
       LIMIT 1`,
@@ -531,6 +651,13 @@ export async function decryptToken(db: D1Like, tokenRef: string, context: TokenR
 
   if (row.status !== "active" || row.ciphertext === null || row.iv === null || row.wrapped_dek === null || row.dek_iv === null) {
     throw new DeployTokenVaultError("TOKEN_REVOKED", `TOKEN_REVOKED: Deploy token "${tokenRef}" has been revoked and cannot be used`, tokenRef);
+  }
+  if (row.pending_at && !options?.allowPending) {
+    throw new DeployTokenVaultError(
+      "TOKEN_REVOKED",
+      `TOKEN_REVOKED: Deploy token "${tokenRef}" has not passed its permission check yet and cannot be used`,
+      tokenRef,
+    );
   }
 
   const kekSecret = resolveKekForVersion(Number(row.kek_version), envOrKek, tokenRef);
@@ -708,7 +835,7 @@ export async function getDeployTokenMetadata(db: D1Like, tokenRef: string, orgId
       `SELECT
         token_ref, org_id, account_id, account_name, token_last4, scopes, status,
         ciphertext, iv, wrapped_dek, dek_iv, kek_version,
-        created_by, created_at, last_verified_at, revoked_at, last_check_json
+        created_by, created_at, last_verified_at, revoked_at, last_check_json, pending_at
       FROM deploy_tokens
       WHERE token_ref = ?
       LIMIT 1`,
@@ -728,9 +855,9 @@ export async function listOrgDeployTokens(db: D1Like, orgId: string): Promise<De
       `SELECT
         token_ref, org_id, account_id, account_name, token_last4, scopes, status,
         ciphertext, iv, wrapped_dek, dek_iv, kek_version,
-        created_by, created_at, last_verified_at, revoked_at, last_check_json
+        created_by, created_at, last_verified_at, revoked_at, last_check_json, pending_at
       FROM deploy_tokens
-      WHERE org_id = ?
+      WHERE org_id = ? AND pending_at IS NULL
       ORDER BY created_at DESC`,
     )
     .bind(orgId)
@@ -1352,13 +1479,20 @@ export async function markDeployTokenVerificationStatus(
   const nowIso = lastVerifiedAt ?? new Date().toISOString();
   const passed = check ? check.ok : true;
   if (status === "active" && passed) {
-    await db.prepare("UPDATE deploy_tokens SET status = 'active', last_verified_at = ? WHERE token_ref = ?").bind(nowIso, tokenRef).run();
+    await db
+      .prepare("UPDATE deploy_tokens SET status = 'active', last_verified_at = ? WHERE token_ref = ? AND status <> 'revoked'")
+      .bind(nowIso, tokenRef)
+      .run();
   } else {
-    await db.prepare("UPDATE deploy_tokens SET status = ? WHERE token_ref = ?").bind(status, tokenRef).run();
+    // Story 11.11: a revoked row stays revoked (a Re-check racing the sheet's close must not revive it).
+    await db.prepare("UPDATE deploy_tokens SET status = ? WHERE token_ref = ? AND status <> 'revoked'").bind(status, tokenRef).run();
   }
   if (check) {
     const lastCheck: DeployTokenLastCheck = { at: nowIso, ...check };
-    await db.prepare("UPDATE deploy_tokens SET last_check_json = ? WHERE token_ref = ?").bind(JSON.stringify(lastCheck), tokenRef).run();
+    await db
+      .prepare("UPDATE deploy_tokens SET last_check_json = ? WHERE token_ref = ? AND status <> 'revoked'")
+      .bind(JSON.stringify(lastCheck), tokenRef)
+      .run();
   }
   return getDeployTokenMetadata(db, tokenRef);
 }

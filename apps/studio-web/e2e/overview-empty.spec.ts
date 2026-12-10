@@ -4,7 +4,7 @@
 // to the empty picker; once a newer revision lands the toast offers History instead of Undo; Start empty leads to
 // Bricks and lasts the session; a template list that fails and an import that is refused stay inline; a viewer sees the
 // cards disabled with the reason. Axe and the tells run on the picker. Review fixes: a project with only an imported
-// integration gets no picker and keeps the integration; Connect your coding agent opens the setup; focus follows the page;
+// integration gets no picker and keeps the integration; Connect your coding agent opens the Agents page's connect sheet; focus follows the page;
 // the template's toast stays until dismissed.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
@@ -136,27 +136,25 @@ test.describe("Story 8.9: Overview for an empty project", () => {
     expect(await serverRevisions(page, project)).toEqual([2, 1]);
   });
 
-  test("Start empty leads to Bricks and lasts the session; Connect your coding agent opens the connection setup", async ({ page }) => {
+  test("Start empty leads to Bricks and lasts the session; Connect your coding agent opens the Connect an agent sheet", async ({ page }) => {
     test.setTimeout(120_000);
     const project = await emptyProject();
     await signIn(page, `/p/${project}/overview`);
     await expect(page.locator(VIEW)).toHaveAttribute("data-state", "picker", { timeout: 15_000 });
 
-    // Connect your coding agent: a dialog with this project's connection setup (token request, MCP address, client config).
+    // Connect your coding agent (story 11.14): the Agents page's Connect an agent sheet, the one way to connect.
     await page.getByRole("button", { name: "Connect your coding agent" }).click();
-    const dialog = page.getByRole("dialog", { name: "Connect your coding agent" });
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByTestId("connect-agent-setup")).toContainText(`"projectId": "${project}"`);
-    await expect(dialog.getByRole("region", { name: "Claude Code command" })).toContainText(
-      "claude mcp add --transport http tangebricks http://127.0.0.1:4173/mcp",
-    );
-    const axe = await new AxeBuilder({ page }).include('[data-slot="dialog"]').withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
-    expect(axe.violations.map((v) => v.id)).toEqual([]);
-    const tells = await measureTells(page, '[data-slot="dialog"]');
-    expect(countTells(tells), tells.map((f) => `${f.tell} ${f.signature} "${f.sample}"`).join("\n")).toEqual({});
-    await dialog.getByRole("button", { name: "Done" }).click();
-    await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Connect your coding agent" })).toBeFocused();
+    await expect.poll(() => new URL(page.url()).pathname).toBe(`/p/${project}/agents`);
+    await expect.poll(() => new URL(page.url()).searchParams.get("connect")).toBe("1");
+    const sheet = page.getByRole("dialog", { name: "Connect an agent" });
+    await expect(sheet).toBeVisible({ timeout: 15_000 });
+    await expect(sheet.getByTestId("connect-agent-sheet")).toHaveAttribute("data-step", "choose");
+    // Closing it leaves the Agents page without the sheet; Back returns to the picker.
+    await sheet.getByRole("button", { name: "Cancel" }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect.poll(() => new URL(page.url()).searchParams.has("connect")).toBe(false);
+    await page.goto(`/p/${project}/overview`);
+    await expect(page.locator(VIEW)).toHaveAttribute("data-state", "picker", { timeout: 15_000 });
 
     // Start empty: the empty Overview that points to Bricks, kept across a reload in this session; focus on its title.
     await page.getByRole("button", { name: "Start empty" }).click();

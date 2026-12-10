@@ -52,9 +52,13 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
 
     if (await connectBtn.isVisible()) {
       await connectBtn.click();
-      await expect(page.getByTestId("connect-cloudflare-modal")).toBeVisible();
-      await page.getByTestId("cf-token-input").fill(VALID_TOKEN);
-      await page.getByTestId("cf-verify-submit-button").click();
+      // Story 11.11: the Connect Cloudflare sheet
+      const sheet = page.getByRole("dialog", { name: "Connect Cloudflare" });
+      await expect(sheet).toBeVisible();
+      await sheet.getByTestId("cf-token-input").fill(VALID_TOKEN);
+      await sheet.getByTestId("cf-verify-submit-button").click();
+      await expect(sheet.getByTestId("cf-connected")).toBeVisible({ timeout: 10_000 });
+      await sheet.getByTestId("cf-done-button").click();
     }
     await expect(connectedAccount).toBeVisible({ timeout: 10_000 });
 

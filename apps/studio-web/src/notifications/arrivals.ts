@@ -115,6 +115,26 @@ export function writeAskDeclined(): void {
   }
 }
 
+const CONNECTION_ASKED_KEY = "studio:notifications:connection-asked";
+
+/** Whether the Connect an agent sheet's ask already asked the browser in this browser (story 11.14: at most once). */
+export function readConnectionAsked(): boolean {
+  try {
+    return typeof window !== "undefined" && window.localStorage.getItem(CONNECTION_ASKED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Remembers that the browser was asked, so a prompt dismissed without an answer is not asked again after a reload. */
+export function writeConnectionAsked(): void {
+  try {
+    if (typeof window !== "undefined") window.localStorage.setItem(CONNECTION_ASKED_KEY, "1");
+  } catch {
+    // Storage may be unavailable; the ask then stays away only for this page.
+  }
+}
+
 /**
  * Asks the browser for permission. Call it only from a click (the ask's button): browsers ignore or penalise a request
  * made without a user gesture. Older browsers answer through a callback instead of a promise; both are handled.

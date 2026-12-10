@@ -1021,6 +1021,8 @@ export interface CloudflareTokenMetadataSummary {
   revokedAt?: string | null;
   /** Story 11.3: the last Re-check's result, passed or not (absent from an older Studio, null before any Re-check). */
   lastCheck?: CloudflareTokenLastCheck | null;
+  /** Story 11.11: saved by the connect sheet while a permission was missing; connected once a Re-check passes. */
+  pending?: true;
 }
 
 /** Story 11.3: one Re-check of a deploy token. `lastVerifiedAt` moves only when a check passes; this keeps a failed one. */
@@ -1597,6 +1599,8 @@ export async function verifyAndSaveCloudflareToken(
     accountName?: string;
     projectId?: string;
     replaceTokenRef?: string;
+    /** Story 11.11: keep a working token that only lacks a permission, pending, for the sheet's Re-check. */
+    keepPending?: boolean;
   },
 ): Promise<
   | {
@@ -1613,6 +1617,8 @@ export async function verifyAndSaveCloudflareToken(
       ok: false;
       status: number;
       verification?: CloudflareVerificationReportPayload;
+      /** Story 11.11: the token saved pending (keepPending), which Re-check checks again server-side. */
+      pendingTokenRef?: string;
       error: {
         code: string;
         message: string;
@@ -1657,6 +1663,7 @@ export async function verifyAndSaveCloudflareToken(
     ok: false,
     status: res.status,
     verification,
+    ...(typeof data.pendingTokenRef === "string" ? { pendingTokenRef: data.pendingTokenRef } : {}),
     error: {
       code: errObj.code ?? "VERIFICATION_FAILED",
       message: errObj.message ?? verification?.summaryMessage ?? "Cloudflare token verification failed",
@@ -1674,11 +1681,16 @@ export async function recheckCloudflareToken(
   body: {
     simulatedStatus?: "active" | "expired" | "revoked" | "disabled";
     token?: string;
+    /** Story 11.11: for a pending token whose check passes: the project the sheet was opened on, and the token it replaces. */
+    projectId?: string;
+    replaceTokenRef?: string;
   } = {},
 ): Promise<{
   ok: boolean;
   token: CloudflareTokenMetadataSummary;
   verification: CloudflareVerificationReportPayload;
+  /** Story 11.11: a pending token connected by this check: the environments it now deploys to. */
+  environments?: ProjectDeployEnvironmentRecord[];
 }> {
   const res = await studioFetch(`/api/orgs/${encodeURIComponent(orgId)}/cloudflare-tokens/${encodeURIComponent(tokenRef)}/recheck`, {
     method: "POST",
@@ -1691,12 +1703,15 @@ export async function recheckCloudflareToken(
     ok: boolean;
     token: CloudflareTokenMetadataSummary;
     verification: CloudflareVerificationReportPayload;
+    environments?: ProjectDeployEnvironmentRecord[];
   };
 }
 
 export async function disconnectCloudflareToken(
   orgId: string,
   tokenRef: string,
+  /** Story 11.11: delete it only while it is still pending (the connect sheet's clean-up). */
+  options: { onlyIfPending?: boolean } = {},
 ): Promise<{
   ok: boolean;
   tokenRef: string;
@@ -1705,10 +1720,13 @@ export async function disconnectCloudflareToken(
   cloudflareDashboardUrl: string;
   workersKeepRunningMessage?: string;
 }> {
-  const res = await studioFetch(`/api/orgs/${encodeURIComponent(orgId)}/cloudflare-tokens/${encodeURIComponent(tokenRef)}`, {
-    method: "DELETE",
-    credentials: "include",
-  });
+  const res = await studioFetch(
+    `/api/orgs/${encodeURIComponent(orgId)}/cloudflare-tokens/${encodeURIComponent(tokenRef)}${options.onlyIfPending ? "?pending=only" : ""}`,
+    {
+      method: "DELETE",
+      credentials: "include",
+    },
+  );
   if (!res.ok) throw await connectionsError(res, "Failed to disconnect Cloudflare token");
   return (await res.json()) as {
     ok: boolean;
@@ -3605,6 +3623,40 @@ export interface AgentTokenSummary {
 export async function fetchProjectAgents(orgId: string, projectId: string): Promise<AgentTokenSummary[]> {
   const res = await studioFetch(`${orgPath(orgId)}/mcp-tokens?projectId=${encodeURIComponent(projectId)}`, { credentials: "include" });
   return (await readJsonOrThrow<{ tokens: AgentTokenSummary[] }>(res, "Failed to load agents")).tokens ?? [];
+}
+
+/** Story 11.14: a token just issued. `token` is the secret itself: shown once, never stored or logged. */
+export interface IssuedAgentToken {
+  token: string;
+  id: string;
+  clientName: string;
+  projectId: string;
+  scopes: AgentScope[];
+}
+
+/**
+ * `POST /api/orgs/:orgId/mcp-tokens`: issues a token bound to one project that acts for the signed-in person (owner or
+ * admin; the server refuses anyone else). The answer is the only time the token is ever sent.
+ */
+export async function issueAgentToken(orgId: string, input: { projectId: string; scopes: AgentScope[]; clientName: string }): Promise<IssuedAgentToken> {
+  const res = await studioFetch(`${orgPath(orgId)}/mcp-tokens`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  const body = await readJsonOrThrow<{ token?: unknown; id?: unknown; clientName?: unknown; projectId?: unknown; scopes?: unknown }>(
+    res,
+    "Failed to connect the agent",
+  );
+  if (typeof body.token !== "string" || typeof body.id !== "string") throw new StudioApiError(res.status, "REQUEST_FAILED", "The answer had no token");
+  return {
+    token: body.token,
+    id: body.id,
+    clientName: typeof body.clientName === "string" ? body.clientName : input.clientName,
+    projectId: typeof body.projectId === "string" ? body.projectId : input.projectId,
+    scopes: Array.isArray(body.scopes) ? (body.scopes.filter((s) => typeof s === "string") as AgentScope[]) : input.scopes,
+  };
 }
 
 /** `PATCH /api/orgs/:orgId/mcp-tokens/:tokenId`: replaces the agent's scopes (one to four). */

@@ -391,4 +391,40 @@ describe("Story 9.3 — Zero-credential sandbox preview (<= 2 min) & one-click M
     expect(production.deployedRev).toBe(sandboxRev);
     expect(production.driftReport.blueprintDrift.deployedRev).toBe(sandboxRev);
   });
+
+  test("story 11.11: promoting with a pending token's ref refuses 409 TOKEN_NOT_ACTIVE and binds nothing", async () => {
+    const { req, orgId } = await createZeroCredentialUser("pending-ref");
+    const project = `ai-sbx-pending-${Date.now()}`;
+    await req("/api/projects", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ project, orgId, templateId: "ai-credits-saas" }),
+    });
+    const sbx = await req(`/api/projects/${project}/sandbox/deploy`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ orgId }),
+    });
+    expect(sbx.status).toBe(200);
+    const saved = await req(`/api/orgs/${orgId}/cloudflare-tokens/verify-and-save`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token: "cf_missing_d1_edit_token_pending_promote", keepPending: true }),
+    });
+    expect(saved.status).toBe(422);
+    const pendingRef = ((await saved.json()) as { pendingTokenRef: string }).pendingTokenRef;
+    expect(pendingRef).toMatch(/.+/);
+
+    const promoteRes = await req(`/api/projects/${project}/sandbox/promote-to-byoc`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ orgId, tokenRef: pendingRef }),
+    });
+    expect(promoteRes.status).toBe(409);
+    expect(((await promoteRes.json()) as { error: { code: string } }).error.code).toBe("TOKEN_NOT_ACTIVE");
+    const bound = await studioEnv.STUDIO_DB.prepare("SELECT COUNT(*) AS n FROM project_environments WHERE token_ref = ?")
+      .bind(pendingRef)
+      .first<{ n: number }>();
+    expect(Number(bound!.n)).toBe(0);
+  });
 });

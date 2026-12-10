@@ -30,8 +30,11 @@ const PAGE_ROUTES: Record<string, { page: StudioNavTab; scope: "project" | "org"
   "/o/$org/connected": { page: "connected", scope: "org" },
 };
 
-/** Search params that are never remembered: the sidebar carries the current ones, and a new project's flag is one-off. */
-const NOT_REMEMBERED = new Set(["env", "proposal", "newProject"]);
+/**
+ * Search params that are never remembered: the sidebar carries the current ones, and a new project's flag and the
+ * Connect an agent sheet (story 11.14) are one-off.
+ */
+const NOT_REMEMBERED = new Set(["env", "proposal", "newProject", "connect"]);
 
 const places = new Map<string, SidebarTarget>();
 let version = 0;

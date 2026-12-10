@@ -426,7 +426,7 @@ describe("Story 11.12: Agents API", () => {
 // Story 11.13 review: "only an owner touches an owner" for issuing too; a scope change and a revoke land as one guarded
 // write (the token as read, the caller still a manager, an owner's agent widened only by an owner); revoke is idempotent.
 describe("Story 11.13: guarded token writes", () => {
-  async function member(w: World, role: "admin" | "builder" | "owner") {
+  async function member(w: World, role: "admin" | "builder" | "owner" | "viewer") {
     const user = await signUp(role);
     await join(user, w.orgA, w.ownerA, role);
     return user;
@@ -463,6 +463,52 @@ describe("Story 11.13: guarded token writes", () => {
     });
     expect(ownerForOwner.status).toBe(201);
     issuedTokens.push(ownerForOwner.body.token as string);
+  });
+
+  // Story 11.14: the Connect an agent sheet issues for the signed-in person. Only a person who manages the org issues;
+  // a builder, a viewer and a token are refused (and audited); the token carries exactly the scopes chosen (no default
+  // added) and is bound to the project; an admin's sheet can't make a token that acts for an owner, and no scope outside
+  // the four is accepted.
+  it("issues the sheet's token only for an owner or admin, with exactly the chosen scopes, bound to the project", async () => {
+    const w = await world();
+    const admin = await member(w, "admin");
+    const builder = await member(w, "builder");
+    const viewer = await member(w, "viewer");
+
+    for (const caller of [builder, viewer]) {
+      const refused = await call(`/api/orgs/${w.orgA}/mcp-tokens`, {
+        token: caller.token,
+        body: { projectId: w.p1, scopes: ["read"], clientName: "Claude Code" },
+      });
+      expect(refused.status).toBe(403);
+      expect(refused.body.error.code).toBe("FORBIDDEN_ROLE");
+    }
+    const agentToken = await issue(w.ownerA, w.orgA, w.p1, ["read"]);
+    const byToken = await call(`/api/orgs/${w.orgA}/mcp-tokens`, { token: agentToken.token, body: { projectId: w.p1, scopes: ["read"] } });
+    expect(byToken.status).toBe(403);
+    expect(byToken.body.error.code).toBe("FORBIDDEN_TOKEN_CALLER");
+    const refusals = (await auditEntries(w.ownerA, w.orgA, "org.mcp_token.create")).filter((e) => e.status === "forbidden");
+    expect(refusals.filter((e) => e.details.callerRole === "builder" || e.details.callerRole === "viewer")).toHaveLength(2);
+
+    const sheet = await call(`/api/orgs/${w.orgA}/mcp-tokens`, {
+      token: admin.token,
+      body: { projectId: w.p1, scopes: ["read", "deploy"], clientName: "Claude Code" },
+    });
+    expect(sheet.status).toBe(201);
+    issuedTokens.push(sheet.body.token as string);
+    expect(sheet.body).toMatchObject({ projectId: w.p1, userId: admin.userId, clientName: "Claude Code", scopes: ["read", "deploy"] });
+    expect(await scopesOf(sheet.body.id as string)).toBe("read,deploy");
+
+    const widened = await call(`/api/orgs/${w.orgA}/mcp-tokens`, { token: admin.token, body: { projectId: w.p1, scopes: ["read", "admin"] } });
+    expect(widened.status).toBe(400);
+    expect(widened.body.error.code).toBe("INVALID_MCP_TOKEN_SCOPE");
+    const none = await call(`/api/orgs/${w.orgA}/mcp-tokens`, { token: admin.token, body: { projectId: w.p1, scopes: [] } });
+    expect(none.status).toBe(400);
+    const forOwner = await call(`/api/orgs/${w.orgA}/mcp-tokens`, { token: admin.token, body: { projectId: w.p1, userId: w.ownerA.userId, scopes: ["read"] } });
+    expect(forOwner.status).toBe(403);
+    const otherOrg = await call(`/api/orgs/${w.orgA}/mcp-tokens`, { token: admin.token, body: { projectId: w.pB, scopes: ["read"] } });
+    expect(otherOrg.status).toBe(403);
+    expect(otherOrg.body.error.code).toBe("FORBIDDEN_PROJECT");
   });
 
   it("misses a scope change when the scopes changed after they were read", async () => {
