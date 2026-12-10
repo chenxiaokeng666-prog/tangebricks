@@ -137,6 +137,8 @@ import type {
 import { computeSecretKeyHint, decryptSecretValue, deriveAesGcmVaultKey, encryptSecretValue } from "./secrets-vault.ts";
 import type { SealedSecretRecord } from "./secrets-vault.ts";
 import { realUploadCompatibilityFlags, storeGeneratedSecrets } from "./generated-secrets.ts";
+import { composeOrRefuse, composedBundleParts, kitRecordOf, kitsForDeploy, promotedKitHash } from "./deploy-kits.ts";
+import type { ComposedUploadFields } from "./deploy-kits.ts";
 import {
   CLOUDFLARE_API_TOKENS_DASHBOARD_URL,
   DeployTokenVaultError,
@@ -10387,6 +10389,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     deployedBy?: string;
     rollbackFromDeploymentId?: string | null;
     lastAction?: DeployPlanAction | "rollback";
+    /** Story 11.2: the kit the Worker was composed from (a rollback to this deployment replays exactly it). */
+    kitHash?: string;
+    kitCatalogVersion?: string;
     liveWithoutRedeploy?: boolean;
     noChanges?: boolean;
     reusedCachedBuild?: boolean;
@@ -11253,24 +11258,28 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     configuredSecretValues: Record<string, string>;
     /** Story 3.3: the Worker's own public origin (its workers.dev address), bound as PX_APP_BASE_URL for links in emails. */
     appOrigin?: string;
-  }): Promise<{
-    bundleCode: string;
-    /** sha256 of the whole uploaded Worker (gate and runtime included): the code hash the account and drift compare. */
-    bundleSha: string;
-    accessKey: string;
-    workflows: Array<{ name: string; className: string }>;
-    workerBindings: Array<Record<string, unknown>>;
-    /** ["nodejs_compat"] when the bundle imports `node:*` (the assembled wrangler.jsonc is not consulted); otherwise empty (story 1.19). */
-    compatibilityFlags: string[];
-    secrets: Record<string, string>;
-    /** Story 3.1: the project's static assets (its assembled public/ files), uploaded with the Worker; their hash is in bundleSha. */
-    assets: AssetFile[];
-    /** Story 3.1: the identity project.json names; assets are uploaded only with a real one. */
-    identity?: string;
-  }> {
+    kitHash?: string | undefined;
+  }): Promise<
+    ComposedUploadFields & {
+      bundleCode: string;
+      /** sha256 of the whole uploaded Worker (gate and runtime included): the code hash the account and drift compare. */
+      bundleSha: string;
+      accessKey: string;
+      workflows: Array<{ name: string; className: string }>;
+      workerBindings: Array<Record<string, unknown>>;
+      /** ["nodejs_compat"] when the bundle imports `node:*` (the assembled wrangler.jsonc is not consulted); otherwise empty (story 1.19). */
+      compatibilityFlags: string[];
+      secrets: Record<string, string>;
+      /** Story 3.1: the project's static assets (its assembled public/ files), uploaded with the Worker; their hash is in bundleSha. */
+      assets: AssetFile[];
+      /** Story 3.1: the identity project.json names; assets are uploaded only with a real one. */
+      identity?: string;
+    }
+  > {
     const { env, project, envName } = params;
     const bundle = appOptions.deploy?.bundle;
-    if (!bundle) {
+    const kits = kitsForDeploy(env, appOptions.deploy); // story 11.2: compose from a kit, unless only a bundler is there
+    if (!kits && !bundle) {
       throw new StudioDeployRefusal(
         "DEPLOY_BUNDLER_NOT_CONFIGURED",
         "This Studio has no Worker bundler, so it cannot build a deployable Worker. Run the deploy from a Studio started with a bundler (see docs/live-deploy.md).",
@@ -11295,7 +11304,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     // Story 6.1: a stored build (a promotion, a rollback, a cached revision) is bundled again here. The bricks the bundler
     // resolves must be the versions the build's lock was assembled for, or the uploaded code would not be the build.
     const lock = lockOfFiles(files);
-    if (lock?.bricks?.length) {
+    if (!kits && lock?.bricks?.length) {
       const sources =
         appOptions.deploy?.bundleSources?.({ project, envName, files }) ??
         (appOptions.deploy?.bundleSources ? null : Object.fromEntries(Object.entries(catalog.bricks).map(([id, b]) => [id, b.manifest.version])));
@@ -11313,7 +11322,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         );
       }
     }
-    const built = await bundle({ project, envName, files });
+    const built = kits ? null : await bundle!({ project, envName, files });
     // Story 3.1: the assembled public/ files are the Worker's static assets. Checked (paths, sizes) before anything is written;
     // their hash joins the code hash, so a changed page redeploys and an unchanged one is a no-op.
     const assets = assetsFromProjectFiles(files);
@@ -11347,7 +11356,16 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       if (error instanceof AssetsRefusedError) throw new StudioDeployRefusal("ASSETS_REFUSED", error.message, 422);
       throw error;
     }
-    const codeSha = built.sha256 ?? (await sha256Hex(built.code));
+    const refuse = (code: string, message: string, details?: Record<string, unknown>) => new StudioDeployRefusal(code, message, 422, details);
+    const kitArgs = {
+      buildHash: params.buildHash,
+      files,
+      envName,
+      ...(assetsHash ? { assetsHash } : {}),
+      ...(params.kitHash ? { kitHash: params.kitHash } : {}),
+    };
+    const composed = kits ? await composeOrRefuse(kits, kitArgs, refuse) : null;
+    const codeSha = composed?.codeSha ?? built!.sha256 ?? (await sha256Hex(built!.code));
     const { scriptName } = deriveEnvironmentResourceNames(project, params.target);
     const workflowName = `${scriptName}-graphs`;
     const derived = await projectWorkerSecretBindings(env, project);
@@ -11375,13 +11393,14 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       secrets[name] = await decryptSecretValue(row.ciphertext_b64, row.iv_b64, vaultKey);
     }
     return {
-      bundleCode: built.code,
-      bundleSha: assetsHash ? await sha256Hex(`${codeSha}\nassets:${assetsHash}`) : codeSha,
+      ...composed?.fields,
+      bundleCode: composed?.bundleCode ?? built!.code,
+      bundleSha: composed?.bundleSha ?? (assetsHash ? await sha256Hex(`${codeSha}\nassets:${assetsHash}`) : codeSha),
       assets,
       ...(identity ? { identity } : {}),
       accessKey: secrets.POC_ACCESS_KEY!,
-      workflows: [{ name: workflowName, className: WORKFLOW_CLASS }],
-      compatibilityFlags: realUploadCompatibilityFlags(built),
+      workflows: [{ name: workflowName, className: composed?.fields.workflowClass ?? WORKFLOW_CLASS }],
+      compatibilityFlags: composed?.compatibilityFlags ?? realUploadCompatibilityFlags(built!),
       workerBindings: [
         { type: "plain_text", name: "PX_ENVIRONMENT", text: envName },
         { type: "plain_text", name: "PX_PROJECT_ID", text: project },
@@ -11696,6 +11715,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           target: ctx.envRecord.target,
           configuredSecretValues: ctx.configuredSecretValues,
           ...(appOrigin ? { appOrigin } : {}),
+          kitHash: await promotedKitHash(db, project, params.promotedFromEnv, ctx.buildHash), // story 11.2: the kit Preview ran
         });
       } catch (error) {
         return failRealDeploy(error, { db, orgId, project, envName, deployId, caller, controlPlane, steps: [], hideValues: [env.PX_TELEMETRY_SECRET ?? ""] });
@@ -11767,6 +11787,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         graphHash: ctx.graphHash,
         bundle: {
           code: realUpload?.bundleCode ?? ctx.bundleCode,
+          ...composedBundleParts(realUpload),
           sha256: realUpload?.bundleSha ?? ctx.codeHash,
           ...(realUpload && realUpload.assets.length > 0 ? { assets: realUpload.assets } : {}),
           ...(realUpload?.identity ? { identity: realUpload.identity } : {}),
@@ -11926,6 +11947,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       reusedCachedBuild,
       ...(realSecretHashes ? { secretHashes: realSecretHashes } : {}),
       ...(realUpload ? { liveCodeHash: realUpload.bundleSha } : {}),
+      ...kitRecordOf(realUpload),
       ...(realStudioVersionIds ? { studioVersionIds: realStudioVersionIds } : {}),
       ...(realUpload
         ? {
@@ -15125,6 +15147,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
             // Exactly the vault refs the last deploy resolved each brick secret from (recorded as secretRefs), never a guess by
             // name; a ref no longer in the vault leaves that secret on the Worker untouched (a rollback never deletes a secret).
             configuredSecretValues: await stillValidVaultRefs(db, project, b.previous.secretRefs ?? {}),
+            ...(b.state.kitHash ? { kitHash: b.state.kitHash } : {}), // story 11.2: compose with exactly the recorded kit
             appOrigin: await workersDevOriginFor({
               controlPlane,
               target: envRecord.target,
@@ -15148,6 +15171,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         graphHash: b.graphHash,
         bundle: {
           code: upload?.bundleCode ?? b.bundleCode,
+          ...composedBundleParts(upload),
           sha256: nextCodeHash,
           // A rollback re-uploads the build's assets with its code, so the page goes back with it.
           ...(upload && upload.assets.length > 0 ? { assets: upload.assets } : {}),
@@ -15435,6 +15459,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       // the bindings did not change: the refs the Worker's brick secrets come from are carried forward
       ...(currentDeployedState.secretRefs ? { secretRefs: currentDeployedState.secretRefs } : {}),
       ...(rollbackUpload ? { liveCodeHash: rollbackUpload.bundleSha } : {}),
+      ...kitRecordOf(rollbackUpload), // the replayed kit, so a later rollback to this one replays it too
       noChanges: false,
       reusedCachedBuild: true,
       // Story 6.4 review: whether D1 was restored is unknown: deploys are refused until a rollback review reconciles

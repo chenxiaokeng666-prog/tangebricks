@@ -428,8 +428,9 @@ export function createHttpCloudflareApiClient(options: HttpControlPlaneOptions):
       }
       const assetsUpload = hasAssets ? await uploadAssets(c, scriptName, input.assets!) : null;
       await c.uploadScript(scriptName, {
-        mainModule: MAIN_MODULE,
+        mainModule: input.mainModule ?? MAIN_MODULE,
         code: input.code,
+        ...(input.modules && input.modules.length > 0 ? { modules: input.modules } : {}),
         metadata: {
           compatibility_date: input.compatibilityDate ?? STUDIO_COMPATIBILITY_DATE,
           ...(input.compatibilityFlags && input.compatibilityFlags.length > 0 ? { compatibility_flags: input.compatibilityFlags } : {}),

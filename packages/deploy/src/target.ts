@@ -12,6 +12,8 @@ import { APP_WORKSPACE, GRAPH_TABLE, LATENCY_TABLE } from "./worker/graph-run.ts
 import { synthesizeDeterministicTokenEntry } from "./fake-token-classifier.ts";
 import { CloudflareApiError, CloudflareNetworkError } from "./provisioner/cloudflare.ts";
 import type { AssetFile } from "./provisioner/assets.ts";
+import { composedParts } from "./kit/upload-parts.ts";
+import type { ComposedWorkerParts } from "./kit/upload-parts.ts";
 import {
   DEFAULT_SANDBOX_DISPATCH_NAMESPACE,
   SANDBOX_D1_BYTES_CAP,
@@ -344,7 +346,7 @@ export interface CloudflareApiClient {
       assets?: AssetFile[];
       /** Story 3.1: the project's identity; assets are refused unless it is known and not "stub" (fail closed). */
       identity?: string;
-    },
+    } & ComposedWorkerParts,
   ): Promise<{
     scriptName: string;
     versionId: string;
@@ -539,7 +541,7 @@ export interface DeployBuildArtifactInput {
     assets?: AssetFile[];
     /** Story 3.1: the project's identity (project.json). Assets are uploaded only when it is known and not "stub". */
     identity?: string;
-  };
+  } & ComposedWorkerParts;
   migrations?: Array<{ name?: string; migrationName?: string; sql: string; sha256?: string }> | Record<string, string>;
   queues?: string[];
   cronTriggers?: string[];
@@ -590,7 +592,7 @@ export interface ProvisionerPlanInput {
     assets?: AssetFile[];
     /** Story 3.1: the project's identity (project.json). Assets are uploaded only when it is known and not "stub". */
     identity?: string;
-  };
+  } & ComposedWorkerParts;
   migrations?: ProvisionerMigrationItem[];
   queues?: string[];
   cronTriggers?: string[];
@@ -785,7 +787,7 @@ export interface ProvisionerPromoteInput {
     assets?: AssetFile[];
     /** Story 3.1: the project's identity (project.json). Assets are uploaded only when it is known and not "stub". */
     identity?: string;
-  };
+  } & ComposedWorkerParts;
   migrations?: ProvisionerMigrationItem[];
   queues?: string[];
   cronTriggers?: string[];
@@ -2215,6 +2217,7 @@ export function createByocProvisioner(options: { apiClient: CloudflareApiClient;
       if (scriptChanged) {
         const uploaded = await apiClient.putScript(target.accountId, token, scriptName, {
           code: input.bundle.code,
+          ...composedParts(input.bundle),
           sha256: nextCodeHash,
           ...(carriedSecrets.length > 0 ? { secrets: Object.fromEntries(carriedSecrets) } : {}),
           cronTriggers: input.cronTriggers,
