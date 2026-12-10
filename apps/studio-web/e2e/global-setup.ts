@@ -15,6 +15,7 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import { routerPluginOptions } from "../scripts/route-tree.ts";
 import { BlueprintDO, createStudioApiApp, ensureStudioD1Schema } from "../../studio-api/src/index.ts";
 import { createNodeSandboxDurableObjectNamespace } from "../../../scripts/lib/node-sandbox-do.ts";
+import { generateVapidPair } from "../../../scripts/lib/vapid-pair.ts";
 import type { StudioApiEnv } from "../../studio-api/src/index.ts";
 import { e2eConnectedProjectOptions } from "./connected-project-stubs.ts";
 
@@ -593,11 +594,10 @@ function buildFetchHeaders(req: IncomingMessage): Headers {
   return headers;
 }
 
-/** Story 12.6: a fixture VAPID public key, made fresh per run (no key is committed; nothing is really pushed here). */
-async function e2eVapidPublicKey(): Promise<string> {
-  const pair = (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"])) as CryptoKeyPair;
-  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
-  return Buffer.from(raw).toString("base64url");
+/** Story 12.3: the e2e backend's VAPID keys, a pair made per run, and a test subject. */
+async function e2eVapid(): Promise<{ VAPID_PUBLIC_KEY: string; VAPID_PRIVATE_KEY: string; VAPID_SUBJECT: string }> {
+  const pair = await generateVapidPair();
+  return { VAPID_PUBLIC_KEY: pair.publicKey, VAPID_PRIVATE_KEY: pair.privateKey, VAPID_SUBJECT: "mailto:push-e2e@example.com" };
 }
 
 export default async function globalSetup() {
@@ -630,7 +630,8 @@ export default async function globalSetup() {
     // Story R53: the e2e backend deploys to the in-memory fake, chosen explicitly (refused in production).
     PX_DEPLOY_CLIENT: "fake",
     PX_ENVIRONMENT: "test",
-    VAPID_PUBLIC_KEY: await e2eVapidPublicKey(),
+    // Story 12.3: a VAPID pair made fresh per run (no private key is committed; nothing is really pushed here).
+    ...(await e2eVapid()),
     // Test-only (story 0.21): every spec signs in as the same seeded users (alice, viewer) from one local IP, so the
     // real per-account and per-IP auth limits would refuse logins after the tenth spec. Raise them for the e2e run only;
     // the limiter itself is proven by packages/assembler/test/rate-limit.attack.test.ts and studio-api's auth-rate-limit test.

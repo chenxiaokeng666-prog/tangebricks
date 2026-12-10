@@ -12,7 +12,8 @@ import { useStudioStore } from "../src/store.ts";
 // Story 12.4: the phone Inbox. The list (To review and Done, each item a link to its own screen with the agent, the plain
 // title, the server's Risky tag, the age and a request's expiry) and the item screen (a suggestion's plain summary and
 // changes as rows; a request's one-line action and bound plan; the risk reasons; Back to Inbox). Loading, empty, error,
-// expired, missing and viewer states. Read-only: no decision buttons until 12.5.
+// expired, missing and viewer states. Story 12.5: the decision bar (accept or approve and reject; a risky item only
+// reject, with Review on desktop), sent marked as from the phone.
 
 const NOW = Date.now();
 const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString();
@@ -60,16 +61,24 @@ interface Api {
   proposalsFail?: boolean;
   approvalsFail?: boolean;
   hold?: Promise<void>;
+  /** Story 12.5: the answer to a decision (a POST); absent answers 404. */
+  decide?: (url: string) => Response;
 }
 
 let calls: string[] = [];
+let posts: Array<{ url: string; phone: string | null }> = [];
 
 function mockApi(api: Api) {
   calls = [];
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+  posts = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input);
     calls.push(url);
     if (api.hold) await api.hold;
+    if (init?.method === "POST") {
+      posts.push({ url, phone: new Headers(init.headers).get("x-studio-client") });
+      return api.decide ? api.decide(url) : Response.json({ error: { code: "NOT_FOUND" } }, { status: 404 });
+    }
     if (url.includes("/proposals")) {
       return api.proposalsFail
         ? Response.json({ error: { code: "INTERNAL_ERROR", message: "boom" } }, { status: 500 })
@@ -203,7 +212,7 @@ describe("the phone Inbox list", () => {
 });
 
 describe("the phone Inbox item screen", () => {
-  it("a suggestion: the byline, title, plain summary and its changes as rows, a back link, and where to decide", async () => {
+  it("a suggestion: the byline, title, plain summary and its changes as rows, a back link, and its decision bar", async () => {
     mockApi({ proposals: [suggestion] });
     renderAt("/p/acme/inbox/prop_1");
     await waitFor(() => expect(screen.getByTestId("phone-inbox-suggestion")).toBeTruthy());
@@ -211,12 +220,11 @@ describe("the phone Inbox item screen", () => {
     expect(screen.getByTestId("phone-inbox-plain-summary").textContent).toBe(suggestion.plainSummary);
     expect(screen.getAllByTestId("phone-inbox-change").map((row) => row.textContent)).toEqual(["Added Brick Turn on"]);
     expect(screen.getByTestId("phone-inbox-change-groups").textContent).toMatch(/audit/i);
-    // Plain rows: nothing to tick or expand on the phone.
+    // Plain rows: nothing to tick or expand on the phone; the only buttons are the decisions (story 12.5).
     expect(screen.queryByRole("checkbox")).toBeNull();
-    expect(screen.queryAllByRole("button")).toEqual([]);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Reject", "Accept 1 change"]);
     expect(screen.getByTestId("phone-inbox-back").getAttribute("href")).toBe("/p/acme/inbox");
-    expect(screen.getByTestId("phone-inbox-decide-note").textContent).toBe(PHONE_INBOX_COPY.decideOnDesktop);
-    expect(screen.queryAllByRole("button", { name: /accept|reject|approve/i })).toEqual([]);
+    expect(screen.queryByTestId("phone-inbox-decide-note")).toBeNull();
     expect(screen.queryByTestId("phone-inbox-risk")).toBeNull();
   });
 
@@ -259,5 +267,78 @@ describe("the phone Inbox item screen", () => {
     const note = screen.getByTestId("phone-inbox-decide-note");
     expect(note.hasAttribute("data-allowed")).toBe(false);
     expect(note.textContent).toContain(PHONE_INBOX_COPY.viewerTitle);
+  });
+});
+
+describe("story 12.5: the decision bar", () => {
+  const decided = (over: Record<string, unknown>) => (url: string) =>
+    url.includes("/approvals/")
+      ? Response.json({ approval: request({ status: url.endsWith("/approve") ? "approved" : "rejected", decidedAt: iso(0), decidedBy: "usr_1", ...over }) })
+      : Response.json({ proposal: { ...suggestion, status: url.endsWith("/accept") ? "accepted" : "rejected", acceptedRev: 2 }, revision: 2 });
+
+  it("a non-risky suggestion is accepted whole, marked as from the phone, and says so", async () => {
+    mockApi({ proposals: [suggestion], decide: decided({}) });
+    renderAt("/p/acme/inbox/prop_1");
+    await waitFor(() => expect(screen.getByTestId("phone-inbox-accept")).toBeTruthy());
+    expect(screen.getByTestId("phone-inbox-accept").getAttribute("data-phone-action")).toBe("accept");
+    expect(screen.getByTestId("phone-inbox-reject").getAttribute("data-phone-action")).toBe("reject");
+    expect(screen.queryByTestId("phone-inbox-review-on-desktop")).toBeNull();
+    fireEvent.click(screen.getByTestId("phone-inbox-accept"));
+    await waitFor(() => expect(screen.getByTestId("phone-inbox-decided").textContent).toBe("Accepted."));
+    expect(posts).toEqual([{ url: "/api/projects/acme/proposals/prop_1/accept", phone: "phone" }]);
+    expect(screen.queryByTestId("phone-inbox-decide")).toBeNull();
+  });
+
+  it("a risky suggestion shows only Reject and Review on desktop with the item's link", async () => {
+    mockApi({ proposals: [{ ...suggestion, risk: { level: "risky", reasons: ["Deletes the table Invoices"] } }], decide: decided({}) });
+    renderAt("/p/acme/inbox/prop_1");
+    await waitFor(() => expect(screen.getByTestId("phone-inbox-decide")).toBeTruthy());
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Reject"]);
+    const desk = screen.getByTestId("phone-inbox-review-on-desktop");
+    expect(within(desk).getByRole("heading").textContent).toBe(PHONE_INBOX_COPY.reviewOnDesktopTitle);
+    expect(desk.textContent).toContain(PHONE_INBOX_COPY.riskyOnlyReject);
+    expect(screen.getByTestId("phone-inbox-item-link").textContent).toMatch(/\/p\/acme\/inbox\/prop_1$/);
+    fireEvent.click(screen.getByTestId("phone-inbox-reject"));
+    await waitFor(() => expect(screen.getByTestId("phone-inbox-decided").textContent).toBe("Rejected."));
+    expect(posts.map((p) => p.url)).toEqual(["/api/projects/acme/proposals/prop_1/reject"]);
+  });
+
+  it("a risky request shows only Reject and Review on desktop, and is rejected", async () => {
+    mockApi({ proposals: [], pending: [request()], decide: decided({}) });
+    renderAt("/p/acme/inbox/apr_1");
+    await waitFor(() => expect(screen.getByTestId("phone-inbox-decide")).toBeTruthy());
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Reject"]);
+    expect(screen.getByTestId("phone-inbox-review-on-desktop")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("phone-inbox-reject"));
+    await waitFor(() => expect(screen.getByTestId("phone-inbox-decided").textContent).toBe("Rejected."));
+    expect(posts).toEqual([{ url: "/api/projects/acme/approvals/apr_1/reject", phone: "phone" }]);
+    expect(screen.getByTestId("phone-inbox-approval").getAttribute("data-status")).toBe("rejected");
+  });
+
+  it("a non-risky request is approved from the phone; a refusal shows the copy module's sentence", async () => {
+    const normal = { env: "preview", risk: { level: "normal", reasons: [] } };
+    mockApi({
+      proposals: [],
+      pending: [request(normal)],
+      decide: () => Response.json({ error: { code: "RISKY_NEEDS_DESKTOP", message: "risky" } }, { status: 403 }),
+    });
+    renderAt("/p/acme/inbox/apr_1");
+    await waitFor(() => expect(screen.getByTestId("phone-inbox-approve")).toBeTruthy());
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Reject", "Approve"]);
+    fireEvent.click(screen.getByTestId("phone-inbox-approve"));
+    await waitFor(() => expect(screen.getByTestId("phone-inbox-decide-error").textContent).toContain("on the phone you can only reject it"));
+    expect(posts).toEqual([{ url: "/api/projects/acme/approvals/apr_1/approve", phone: "phone" }]);
+  });
+
+  it("a viewer sees no decision buttons, on a suggestion or a request", async () => {
+    useStudioStore.setState({ orgs: [{ id: "org_1", name: "Acme", slug: "acme", role: "viewer" }] } as never);
+    mockApi({ proposals: [suggestion], pending: [request({ risk: { level: "normal", reasons: [] } })] });
+    renderAt("/p/acme/inbox/prop_1");
+    await waitFor(() => expect(screen.getByTestId("phone-inbox-decide-note")).toBeTruthy());
+    expect(screen.queryAllByRole("button")).toEqual([]);
+    cleanup();
+    renderAt("/p/acme/inbox/apr_1");
+    await waitFor(() => expect(screen.getByTestId("phone-inbox-decide-note")).toBeTruthy());
+    expect(screen.queryAllByRole("button")).toEqual([]);
   });
 });

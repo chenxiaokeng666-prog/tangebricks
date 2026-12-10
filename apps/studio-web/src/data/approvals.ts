@@ -183,8 +183,9 @@ export function useDecideApproval(projectId: string | null, onDecided?: (decisio
   return useMutation(
     {
       mutationKey: [...approvalsKey(projectId ?? ""), "decide"],
-      mutationFn: ({ approvalId, decision }: { approvalId: string; decision: "approve" | "reject" }) =>
-        decideProjectApproval(projectId ?? "", approvalId, decision),
+      // Story 12.5: the phone marks its decisions, so studio-api refuses an approve of a risky request.
+      mutationFn: ({ approvalId, decision, fromPhone = false }: { approvalId: string; decision: "approve" | "reject"; fromPhone?: boolean }) =>
+        decideProjectApproval(projectId ?? "", approvalId, decision, fromPhone),
       onMutate: () => ({ epoch: useStudioStore.getState().sessionEpoch }),
       onSuccess: (result, { decision }, context) => {
         if (context && useStudioStore.getState().sessionEpoch !== context.epoch) return;

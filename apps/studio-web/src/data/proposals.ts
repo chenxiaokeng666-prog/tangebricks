@@ -123,8 +123,8 @@ export class AcceptRefusedError extends StudioApiError {
 }
 
 /** Accepts all changes (`opIds` absent) or the chosen ones; a refusal keeps its wire code and issues (AD-10). */
-async function acceptOrThrow(projectId: string, proposalId: string, opIds?: string[]) {
-  const result = await acceptProjectProposal(projectId, proposalId, opIds);
+async function acceptOrThrow(projectId: string, proposalId: string, opIds?: string[], fromPhone = false) {
+  const result = await acceptProjectProposal(projectId, proposalId, opIds, fromPhone);
   if (!result.ok) {
     const issues = (result.issues ?? []).map((i) => ({ code: String(i.code ?? ""), path: String(i.path ?? ""), message: String(i.message ?? "") }));
     throw new AcceptRefusedError(result.status, result.code ?? "REQUEST_FAILED", result.message, issues);
@@ -133,12 +133,13 @@ async function acceptOrThrow(projectId: string, proposalId: string, opIds?: stri
 }
 
 /** Accepts every change of a suggested change (no op selection: the server applies them all as one revision). */
-export function useAcceptProposal(projectId: string, proposalId: string) {
+export function useAcceptProposal(projectId: string, proposalId: string, { fromPhone = false }: { fromPhone?: boolean } = {}) {
   const client = useQueryClient();
   return useMutation({
     mutationKey: reviewKey(projectId, proposalId, "accept"),
-    // A refusal keeps its wire code, so the page shows the copy module's sentence for it (AD-10).
-    mutationFn: () => acceptOrThrow(projectId, proposalId),
+    // A refusal keeps its wire code, so the page shows the copy module's sentence for it (AD-10). Story 12.5: the phone
+    // marks its accept, so studio-api refuses a risky one.
+    mutationFn: () => acceptOrThrow(projectId, proposalId, undefined, fromPhone),
     onSuccess: (result) => replaceCached(client, projectId, result.proposal),
     // Story 8.3 review fix 1: the inbox frame of the write refetches; only a failure (no frame) refetches here.
     onError: () => invalidateProposals(client, projectId),

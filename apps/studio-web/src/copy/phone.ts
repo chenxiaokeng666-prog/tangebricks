@@ -1,6 +1,8 @@
 // Story 12.1: the phone frame's words (EXPERIENCE.md Form factor: the phone is read-only; a page made for a larger screen
 // says so and gives its link).
 
+import { changeCount } from "./changes.ts";
+
 export const PHONE_COPY = {
   tabsLabel: "Project pages",
   accountLabel: (name: string) => `Account: ${name}`,
@@ -24,7 +26,7 @@ export const PHONE_PUSH_COPY = {
   close: "Done",
 } as const;
 
-/** Story 12.4: the phone Inbox (a list, then each item as its own screen; read-only until 12.5 adds the decisions). */
+/** Story 12.4: the phone Inbox (a list, then each item as its own screen); story 12.5: its decisions. */
 export const PHONE_INBOX_COPY = {
   title: "Inbox",
   showLabel: "Show",
@@ -41,8 +43,18 @@ export const PHONE_INBOX_COPY = {
   changesTitle: "What it changes",
   missingTitle: "This item no longer exists.",
   missingBody: "It may have been removed. Go back to the Inbox for the others.",
-  /** Until 12.5: someone who can decide is told where to. */
-  decideOnDesktop: "To decide on it, open this link on a computer.",
+  /** Story 12.5: the decision bar. */
+  decideLabel: "Your decision",
+  /** The whole suggestion; choosing only some of its changes is done on a computer. */
+  acceptAll: (count: number) => `Accept ${changeCount(count)}`,
+  approve: "Approve",
+  reject: "Reject",
+  saving: "Saving your decision.",
+  partialOnDesktop: "To accept only some of the changes, open this item on a computer.",
+  /** A risky item (the server's risk): only Reject here, and why. */
+  reviewOnDesktopTitle: "Review on desktop",
+  riskyOnlyReject: "This one is risky, so on the phone you can only reject it. To accept or approve it, open this link on a computer and review it in full.",
+  itemLinkLabel: "Link to this item",
   /** A viewer: what their role can't do, from the permission's reason. */
   viewerTitle: "You can read this item.",
   emptyPendingTitle: "Nothing to review.",

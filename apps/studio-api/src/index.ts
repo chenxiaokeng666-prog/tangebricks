@@ -83,6 +83,7 @@ import {
   sessionReviewerRefusal,
 } from "./approvals.ts";
 import type { ApprovalBinding, ApprovalStatus } from "./approvals.ts";
+import { phoneAcceptRefusal, phoneApproveRefusal } from "./phone-decisions.ts";
 import { inboxTargetOf } from "./inbox-events.ts";
 import { createProjectRoutes } from "./routes/projects.ts";
 import { createPushRoutes } from "./routes/push.ts";
@@ -3515,6 +3516,16 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       });
       return c.json({ error: authz.error }, authz.status);
     }
+    const fromPhone = await phoneAcceptRefusal({
+      db: c.env.STUDIO_DB,
+      request: c.req.raw,
+      orgId: authz.orgId,
+      project,
+      actor: resolved.caller.author,
+      blueprint: getBlueprintStub(c.env, project),
+      proposalId,
+    });
+    if (fromPhone) return c.json(fromPhone, 403);
 
     let rawJson: unknown = {};
     try {
@@ -3791,6 +3802,11 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       if (!canMutateProject(authz.role)) {
         return Response.json({ error: { code: "FORBIDDEN_ROLE", message: "Caller lacks mutate permission for project" } }, { status: 403 });
       }
+      const fromPhone =
+        decision === "approved"
+          ? await phoneApproveRefusal({ db: c.env.STUDIO_DB, request: c.req.raw, orgId: authz.orgId, project, actor: caller.author, approvalId })
+          : null;
+      if (fromPhone) return Response.json(fromPhone, { status: 403 });
       const decided = await decideApprovalRequest(
         c.env.STUDIO_DB,
         {

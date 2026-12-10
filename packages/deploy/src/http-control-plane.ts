@@ -35,6 +35,8 @@ const DB_BINDING = "DB";
 const MAIN_MODULE = "worker.mjs";
 export const STUDIO_COMPATIBILITY_DATE = "2026-10-01";
 const ANNOTATION_PREFIX = "projectx-studio code=";
+/** The waits before each read of a just-uploaded Worker's versions (uploadScript): the first read is at once. */
+const VERSION_LIST_RETRY_MS = [0, 1000, 2000, 4000] as const;
 /** How many versions without list annotations are read one by one, looking for Studio's newest annotated upload. */
 const MAX_VERSION_DETAIL_READS = 25;
 
@@ -92,6 +94,7 @@ export function createHttpCloudflareApiClient(options: HttpControlPlaneOptions):
   const log: CloudflareApiCallRecord[] = [];
   const httpLog: CallRecord[] = [];
   const memo = createControlPlaneMemo({ enabled: options.keepReads === true }); // story 11.26: see control-plane-memo.ts
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
   const restClient = (accountId: string, token: string): Client => {
     const key = `${accountId}\u0000${token}`;
@@ -465,9 +468,17 @@ export function createHttpCloudflareApiClient(options: HttpControlPlaneOptions):
           annotations: { "workers/message": `${ANNOTATION_PREFIX}${input.sha256}` },
         },
       });
-      memo.forgetScript(accountId, scriptName);
-      const versions = await memo.versions(accountId, scriptName, () => c.listVersions(scriptName));
-      const versionId = versions?.[0]?.id;
+      // Cloudflare's versions list can lag a Worker's first upload: live (story 11.22) it was empty about 2 s after the
+      // upload and listed the version moments later. So an empty list is read again, a bounded few times (at most 3 more
+      // GETs over 7 s), before the upload is called failed.
+      let versionId: string | undefined;
+      for (const wait of VERSION_LIST_RETRY_MS) {
+        if (wait > 0) await sleep(wait);
+        memo.forgetScript(accountId, scriptName);
+        const versions = await memo.versions(accountId, scriptName, () => c.listVersions(scriptName));
+        versionId = versions?.[0]?.id;
+        if (versionId) break;
+      }
       if (!versionId) throw new Error(`the Worker ${scriptName} was uploaded but Cloudflare lists no version for it`);
       const address = await c.getScriptSubdomain(scriptName);
       if (address === null || !address.enabled) await c.setScriptSubdomain(scriptName, true);

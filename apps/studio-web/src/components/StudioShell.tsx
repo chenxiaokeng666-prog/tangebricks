@@ -525,7 +525,11 @@ export function StudioShell({ children }: StudioShellProps = {}) {
           return;
         }
       } catch {
-        // Fallback to zero-credential choice modal
+        // Story 11.22 (live): Studio couldn't read the environments just now (on Workers Free, one such read hit the CPU
+        // limit). That is not "no Cloudflare account", so the sandbox-or-connect choice would mislead: the plan sheet
+        // opens, and its own load shows the error and a retry.
+        openDeploySheet(envName, section, returnFocus);
+        return;
       }
       setZeroCredModalOpen(true);
     })();

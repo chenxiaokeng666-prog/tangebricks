@@ -214,6 +214,16 @@
       "runTimestamp": "2026-12-09T13:26:21.528Z",
       "status": "recorded"
     },
+    "evidence/deployed/attempts/2026-12-10T09-53-00-000Z-studio-ship-pages-result.json": {
+      "sha256": "d539b35b8c8e5cf4a6010ce83cbdde81d523021bb73b112cf24bee846a0397d0",
+      "runTimestamp": "2026-12-10T09:53:00.000Z",
+      "status": "recorded"
+    },
+    "evidence/deployed/attempts/2026-12-10T11-50-02-742Z-studio-ship-pages-result.json": {
+      "sha256": "6231bb78f42b46577dfeed082df985912a7758d9c699103ade08470d59ce173d",
+      "runTimestamp": "2026-12-10T11:50:02.742Z",
+      "status": "recorded"
+    },
     "evidence/deployed/create-live-result.json": {
       "sha256": "bd28d8b8b63861acecd1d78368cbae1acf5c553c7645fa93a472e8375c51ec60",
       "runTimestamp": "2026-12-02T14:41:20.447Z",
