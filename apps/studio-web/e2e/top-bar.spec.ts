@@ -216,6 +216,19 @@ test.describe("Story 7.7: the top bar and the environment chip", () => {
     await expect(page.getByTestId("deploy-plan-sheet").or(page.getByTestId("zero-credential-deploy-modal"))).toBeVisible({ timeout: 15_000 });
   });
 
+  test("Deploy opens the plan sheet, not the connect-your-account choice, when the environments can't be read", async ({ page }) => {
+    await signInAsAlice(page);
+    // Story 11.22 (live): a failed read of the environments (a 503) is not "no Cloudflare account".
+    await page.route(/\/api\/projects\/[^/]+\/environments(\?|$)/, (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "UNAVAILABLE", message: "try again" } }) })
+        : route.continue(),
+    );
+    await page.getByTestId("deploy-button").click();
+    await expect(page.getByTestId("deploy-plan-sheet")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("zero-credential-deploy-modal")).toHaveCount(0);
+  });
+
   test("at 1024px nothing overflows, search keeps 150px, axe passes and the bar has no tells", async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 768 });
     await signInAsAlice(page);
