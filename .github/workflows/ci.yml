@@ -99,7 +99,9 @@ jobs:
         run: pnpm vitest run --shard=${{ matrix.shard }}/3
 
   e2e:
-    runs-on: ubuntu-latest
+    # Pinned: on the ubuntu-latest (26.04) runner image from 2026-12-07, Playwright's --with-deps install fails
+    # (fonts-freefont-ttf and other font packages have no install candidate).
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
