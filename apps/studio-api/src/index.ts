@@ -301,6 +301,7 @@ import {
 } from "./deploy-client.ts";
 import type { StudioDeployClientEnv, StudioDeployOptions } from "./deploy-client.ts";
 import { simulationHookRefusal } from "./security/simulation-hooks.ts";
+import { rollbackReusedCachedBuild } from "./rollback-build.ts";
 export {
   deriveWorkerAccessKey,
   getStudioControlPlane,
@@ -9501,7 +9502,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     };
 
     // Story 11.20: the made-up answer is the fake client's alone; a Studio on the real client refuses it.
-    const hookRefused = simulationHookRefusal(c.env, "simulatedStatus", body.simulatedStatus !== undefined);
+    const hookRefused = simulationHookRefusal(c.env, body);
     if (hookRefused) return c.json(hookRefused, 400);
 
     if (existingMeta.pending) {
@@ -14369,7 +14370,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       return c.json({ error: authz.error }, authz.status);
     }
     // Story 11.20: an out-of-band change is made only on the fake's account; a Studio on the real client refuses it.
-    const hookRefused = simulationHookRefusal(c.env, "simulateOutOfBand", bodyData?.simulateOutOfBand !== undefined);
+    const hookRefused = simulationHookRefusal(c.env, rawBody);
     if (hookRefused) return c.json(hookRefused, 400);
 
     const environments = await listProjectDeployEnvironments(db, {
@@ -14878,6 +14879,15 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       );
     }
     const bundleCode = cachedBuild.bundle_code;
+    // Story 11.20: whether the cached build was reused is worked out from what the rollback found and did (rollback-build.ts).
+    const assemblesBefore = getProjectAssembleCount(project);
+    const rollbackBuildReused = () =>
+      rollbackReusedCachedBuild({
+        targetBuildHash: targetRow.build_hash,
+        cachedBuildHash: cachedBuild.build_hash,
+        assemblesBefore,
+        assemblesNow: getProjectAssembleCount(project),
+      });
 
     // Story 6.1: the brick moves of the rollback. Moving back is what a rollback is for, but moving a brick forward across a
     // major (a roll forward) needs the same acknowledgement as a deploy, and a target that is not older than the live
@@ -14998,7 +15008,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           rollbackFromDeploymentId,
           currentRevision: currentSnapshot.revision,
           targetRevision: targetSnapshot.revision,
-          reusedCachedBuild: true,
+          reusedCachedBuild: rollbackBuildReused(),
           assembleCount: getProjectAssembleCount(project),
           plan: rollbackPlan,
           rollback: review,
@@ -15313,6 +15323,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       });
     }
 
+    const reusedBuild = rollbackBuildReused();
+
     // The code is rolled back; now the data. A restore that fails is verified against the database itself (its answer may
     // be lost after Cloudflare restored): its own migrations say whether it went back, before anything is recorded.
     let restoreFailure: string | null = null;
@@ -15484,7 +15496,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       ...(rollbackUpload ? { liveCodeHash: rollbackUpload.bundleSha } : {}),
       ...kitRecordOf(rollbackUpload), // the replayed kit, so a later rollback to this one replays it too
       noChanges: false,
-      reusedCachedBuild: true,
+      reusedCachedBuild: reusedBuild,
       // Story 6.4 review: whether D1 was restored is unknown: deploys are refused until a rollback review reconciles
       ...(restoreOutcome === "unknown"
         ? { dataStateUnknown: { since: nowIso, reason: `a data restore failed (${restoreFailure ?? "no answer"}) and the database could not be read back` } }
@@ -15576,7 +15588,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           action: "rollback",
           status: "succeeded",
           statusMessage,
-          reusedCachedBuild: true,
+          reusedCachedBuild: reusedBuild,
           liveWithoutRedeploy: applyResult.liveWithoutRedeploy,
           steps: applyResult.steps,
         }),
@@ -15597,7 +15609,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         envName,
         revision: targetRevision,
         buildHash: targetRow.build_hash,
-        reusedCachedBuild: true,
+        reusedCachedBuild: reusedBuild,
         dataKept: restoredData === null,
         ...(restoredData
           ? {
@@ -15703,7 +15715,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         graphHash: targetRow.graph_hash,
         action: "rollback",
         statusMessage,
-        reusedCachedBuild: true,
+        reusedCachedBuild: reusedBuild,
         assembleCount: getProjectAssembleCount(project),
         liveWithoutRedeploy: applyResult.liveWithoutRedeploy,
         steps: applyResult.steps,
@@ -15731,7 +15743,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           graphHash: targetRow.graph_hash,
           action: "rollback",
           status: "succeeded",
-          reusedCachedBuild: true,
+          reusedCachedBuild: reusedBuild,
         },
         environment: enrichedEnv,
       },

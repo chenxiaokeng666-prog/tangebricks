@@ -10,6 +10,10 @@
 // The hooks stay where they belong: studio-api honours them only with the fake deploy client (refused otherwise, see
 // apps/studio-api/src/security/simulation-hooks.ts), and the tests that need them call the API directly. Tests and e2e
 // specs are not scanned; only what ships is.
+//
+// A guard, not a proof: it catches these known fakes and close rewordings of them (any "N/N Verified", "N of N
+// verified", any letter case), not every way a page could claim a success it did not check. The e2e spec
+// no-simulated-success.spec.ts checks the rendered text as well.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,8 +26,12 @@ const STUDIO_WEB = join(repoRoot, "apps", "studio-web");
 export type SimulatedRule = "token-line" | "case-b-preview" | "simulation-hook";
 
 export const SIMULATED_SUCCESS_RULES: ReadonlyArray<{ id: SimulatedRule; pattern: RegExp; why: string }> = [
-  { id: "token-line", pattern: /\b4\s*\/\s*4\s+Verified\b/i, why: "the token line claimed every permission verified without a check" },
-  { id: "case-b-preview", pattern: /case-b-widget-preview|caseBPreviewStates/, why: "the Case B preview showed connection states no API returned" },
+  {
+    id: "token-line",
+    pattern: /\b\d+\s*\/\s*\d+\s*Verified\b|\bof\s+\d+\s+(?:permissions?\s+)?verified\b/i,
+    why: "the token line claimed every permission verified without a check",
+  },
+  { id: "case-b-preview", pattern: /case-b-widget-preview|caseBPreviewStates/i, why: "the Case B preview showed connection states no API returned" },
   {
     id: "simulation-hook",
     pattern: /\bsimulatedStatus\b|\bsimulateOutOfBand\b/,

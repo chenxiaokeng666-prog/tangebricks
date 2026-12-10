@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { createStudioApiApp } from "../src/index.ts";
 import type { StudioApiEnv } from "../src/index.ts";
-import { simulationHookRefusal } from "../src/security/simulation-hooks.ts";
+import { simulationHookKeys, simulationHookRefusal } from "../src/security/simulation-hooks.ts";
 
 // Story 11.20 (R16): the fake deploy client's test hooks (a Re-check's `simulatedStatus`, a drift check's
 // `simulateOutOfBand`) are honoured only with the fake client (tests, local development). A Studio on the real client
@@ -15,13 +15,19 @@ const ACCOUNT = "0123456789abcdef0123456789abcdef";
 
 describe("simulationHookRefusal", () => {
   it("lets a request without a hook through anywhere, and one with a hook only on the fake client", () => {
-    expect(simulationHookRefusal({}, "simulatedStatus", false)).toBeNull();
-    expect(simulationHookRefusal({ PX_DEPLOY_CLIENT: "fake", PX_ENVIRONMENT: "test" }, "simulatedStatus", true)).toBeNull();
-    expect(simulationHookRefusal({ PX_DEPLOY_CLIENT: "fake", PX_ENVIRONMENT: "development" }, "simulateOutOfBand", true)).toBeNull();
+    expect(simulationHookRefusal({}, { orgId: "o", token: "t" })).toBeNull();
+    expect(simulationHookRefusal({}, undefined)).toBeNull();
+    expect(simulationHookRefusal({ PX_DEPLOY_CLIENT: "fake", PX_ENVIRONMENT: "test" }, { simulatedStatus: "expired" })).toBeNull();
+    expect(simulationHookRefusal({ PX_DEPLOY_CLIENT: "fake", PX_ENVIRONMENT: "development" }, { simulateOutOfBand: {} })).toBeNull();
     for (const real of [{}, { PX_DEPLOY_CLIENT: "http" }, { PX_ENVIRONMENT: "production" }]) {
-      expect(simulationHookRefusal(real, "simulatedStatus", true)?.error.code).toBe("SIMULATION_HOOK_REFUSED");
-      expect(simulationHookRefusal(real, "simulateOutOfBand", true)?.error.message).toContain('"simulateOutOfBand" is a test hook');
+      expect(simulationHookRefusal(real, { simulatedStatus: "active" })?.error.code).toBe("SIMULATION_HOOK_REFUSED");
+      expect(simulationHookRefusal(real, { simulateOutOfBand: { deleteWorker: true } })?.error.message).toContain('"simulateOutOfBand": test hooks');
+      // malformed, or a hook this Studio never knew: refused all the same
+      expect(simulationHookRefusal(real, { simulateOutOfBand: "drop everything" })?.error.code).toBe("SIMULATION_HOOK_REFUSED");
+      expect(simulationHookRefusal(real, { simulateSuccess: true })?.error.code).toBe("SIMULATION_HOOK_REFUSED");
     }
+    expect(simulationHookKeys({ SimulatedStatus: 1, token: "t" })).toEqual(["SimulatedStatus"]);
+    expect(simulationHookKeys(["simulatedStatus"])).toEqual([]);
   });
 });
 
@@ -90,6 +96,14 @@ describe("the real client refuses the fake's test hooks (story 11.20)", () => {
     const drift = await call(`/api/projects/${project}/environments/preview/check-drift`, { orgId, simulateOutOfBand: { deleteWorker: true } }, session);
     expect(drift.status).toBe(400);
     expect(((await drift.json()) as { error: { code: string } }).error.code).toBe("SIMULATION_HOOK_REFUSED");
+    // A malformed hook (the schema rejects it) is refused too, never dropped and ignored.
+    const malformed = await call(
+      `/api/projects/${project}/environments/preview/check-drift?orgId=${orgId}`,
+      { orgId, simulateOutOfBand: "delete the worker" },
+      session,
+    );
+    expect(malformed.status).toBe(400);
+    expect(((await malformed.json()) as { error: { code: string } }).error.code).toBe("SIMULATION_HOOK_REFUSED");
     // Without the hook the route answers as before (no deploy target here).
     const plain = await call(`/api/projects/${project}/environments/preview/check-drift`, { orgId }, session);
     expect(((await plain.json()) as { error: { code: string } }).error.code).toBe("DEPLOY_TARGET_NOT_CONNECTED");

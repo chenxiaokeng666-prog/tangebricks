@@ -43,6 +43,28 @@ describe("story 11.20: the simulated-success check", () => {
     expect(new Set(findings.map((f) => f.rule))).toEqual(new Set(SIMULATED_SUCCESS_RULES.map((r) => r.id)));
   });
 
+  test("flags rewordings too: any N/N Verified, 'N of N verified', and any letter case", () => {
+    const reworded = [
+      "Token permissions: 3/4 Verified",
+      "5 / 5 VERIFIED",
+      "permissions 4/4verified",
+      "4 of 4 verified",
+      "All 4 of 4 permissions verified",
+      'data-testid="CASE-B-WIDGET-PREVIEW"',
+      "const CaseBPreviewStates = [];",
+    ];
+    const findings = findSimulatedSuccess([{ path: "apps/studio-web/src/x.tsx", text: reworded.join("\n") }]);
+    expect(findings.map((f) => `${f.line}:${f.rule}`)).toEqual([
+      "1:token-line",
+      "2:token-line",
+      "3:token-line",
+      "4:token-line",
+      "5:token-line",
+      "6:case-b-preview",
+      "7:case-b-preview",
+    ]);
+  });
+
   test("real checks and honest words pass: a token's last check, the words Verified and Connected from an API", () => {
     const honest = [
       {

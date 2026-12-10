@@ -91,8 +91,9 @@ export function RollbackSheet({ open, project, orgId, envName, target, current, 
   const pendingMajors = majorsFromRollback ? refusedMajors : dryMajors;
   const review = refusal?.rollback ?? answer?.rollback ?? null;
   const plan = refusal?.plan ?? answer?.plan ?? null;
-  // Story 11.20: "Cached build reused" only when the dry run (or its plan) says so, never as a constant.
-  const reusesBuild = (answerOk?.reusedCachedBuild ?? plan?.reusedCachedBuild) === true;
+  // Story 11.20: "Cached build reused" only when the rollback answer says so (the API works it out from the target's
+  // stored build, rollback-build.ts); absent or false, the tag is not shown.
+  const reusesBuild = answerOk?.reusedCachedBuild === true;
   const running = rollback.isPending || (inFlight && otherRunning === null);
   const failed = ownError !== null || (refusal !== null && !majorsFromRollback);
   // A refused dry run blocks the confirm, unless its refusal is the refused target the data review already explains.

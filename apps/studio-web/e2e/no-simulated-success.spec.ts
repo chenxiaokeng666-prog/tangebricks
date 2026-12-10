@@ -7,7 +7,8 @@ import type { Page } from "@playwright/test";
 import { pickProject } from "./shell-helpers.ts";
 import { stubMajorUpgradeStudio } from "./upgrade-ack-stubs.ts";
 
-const TOKEN_LINE = /4\s*\/\s*4\s+Verified|Token permissions\s*4\s*\/\s*4/i;
+// the rendered text of the whole region, across lines and elements; any "N/N Verified" or "N of N verified"
+const TOKEN_LINE = /\d+\s*\/\s*\d+\s*Verified|\bof\s+\d+\s+(?:permissions?\s+)?verified|Token permissions\s*4\s*\/\s*4/i;
 
 async function expectNoFakes(page: Page, scope: string) {
   const root = page.getByTestId(scope);
