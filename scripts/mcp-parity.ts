@@ -690,6 +690,41 @@ export const STUDIO_ROUTE_PARITY_RULES: ReadonlyArray<UIRouteParityRule> = [
     rationale:
       "Story 11.17: a project's display name is renamed by a person in Settings (builder or higher); MCP tokens are refused with 403 and the refusal is audited, so there is deliberately no MCP tool",
   },
+  {
+    method: "GET",
+    path: "/api/push/public-key",
+    category: "human_only_custody_or_transport",
+    rationale:
+      "Story 12.2: the VAPID public key a browser subscribes with; signed-in people only, MCP tokens are refused with 403 FORBIDDEN_TOKEN_CALLER, so there is deliberately no MCP tool",
+  },
+  {
+    method: "POST",
+    path: "/api/orgs/:orgId/push/subscriptions",
+    category: "human_only_custody_or_transport",
+    rationale:
+      "Story 12.2: a person's own push devices; push is turned on per browser by the signed-in person, MCP tokens are refused with 403 FORBIDDEN_TOKEN_CALLER, so there is deliberately no MCP tool",
+  },
+  {
+    method: "GET",
+    path: "/api/orgs/:orgId/push/subscriptions",
+    category: "human_only_custody_or_transport",
+    rationale:
+      "Story 12.2: a person's own push devices; push is turned on per browser by the signed-in person, MCP tokens are refused with 403 FORBIDDEN_TOKEN_CALLER, so there is deliberately no MCP tool",
+  },
+  {
+    method: "DELETE",
+    path: "/api/orgs/:orgId/push/subscriptions",
+    category: "human_only_custody_or_transport",
+    rationale:
+      "Story 12.2: a person's own push devices; push is turned on per browser by the signed-in person, MCP tokens are refused with 403 FORBIDDEN_TOKEN_CALLER, so there is deliberately no MCP tool",
+  },
+  {
+    method: "DELETE",
+    path: "/api/orgs/:orgId/push/subscriptions/:id",
+    category: "human_only_custody_or_transport",
+    rationale:
+      "Story 12.2: a person's own push devices; push is turned on per browser by the signed-in person, MCP tokens are refused with 403 FORBIDDEN_TOKEN_CALLER, so there is deliberately no MCP tool",
+  },
 ];
 
 /**

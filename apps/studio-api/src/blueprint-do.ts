@@ -98,6 +98,8 @@ export interface StudioApiEnv {
   BETTER_AUTH_SECRET?: string;
   PX_VAULT_KEY?: string;
   PX_CONN_KEY?: string;
+  /** Story 12.2: the VAPID public key (base64url, uncompressed P-256) push subscriptions are made with; unset = push off. */
+  VAPID_PUBLIC_KEY?: string;
   PX_TOKEN_KEK?: string;
   PX_TOKEN_KEK_VERSION?: string;
   PX_TOKEN_KEK_MAP?: Record<number, string>;
@@ -1136,6 +1138,14 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
         console.error("projects.display_name column not added:", error instanceof Error ? error.message : error);
       }
     });
+  // Story 12.2: web push subscriptions, one row per device and org (migration 0017 is a no-op; the table is made here).
+  // Keyed by the org and the endpoint's sha256 (endpoint_hash); the sender (12.7) reads it.
+  await db.batch([
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS studio_push_subscriptions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, org_id TEXT NOT NULL, endpoint TEXT NOT NULL, endpoint_hash TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, device_label TEXT, vapid_key_id TEXT NOT NULL, created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, last_success_at TEXT, failure_count INTEGER NOT NULL DEFAULT 0, expires_at TEXT, UNIQUE (org_id, endpoint_hash))",
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS studio_push_subscriptions_member_idx ON studio_push_subscriptions(org_id, user_id, last_seen_at)"),
+  ]);
   // Story 0.21: the shared rate limiter's counters for the custom login and signup (hashed keys only, no workspace).
   // A failure is logged, not thrown: the limiter then fails closed with 503 RATE_LIMIT_UNAVAILABLE on auth routes.
   await applyMigration(db, PX_RATE_LIMITS_DDL).catch((error: unknown) => {

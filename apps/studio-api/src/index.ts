@@ -85,6 +85,7 @@ import {
 import type { ApprovalBinding, ApprovalStatus } from "./approvals.ts";
 import { inboxTargetOf } from "./inbox-events.ts";
 import { createProjectRoutes } from "./routes/projects.ts";
+import { createPushRoutes } from "./routes/push.ts";
 import type { InboxDoTarget } from "./inbox-events.ts";
 import type { BlueprintAuthor, BlueprintClient, StudioRequestFn } from "@tangebricks/mcp-server";
 import {
@@ -1658,6 +1659,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
   app.route("/", createStudioAuthAndOrgRoutes({ sandboxPlatformFor: studioSandboxPlatformFor }));
   // Story 11.17: project routes added since index.ts stopped growing (routes/projects.ts: the rename).
   app.route("/", createProjectRoutes());
+  // Story 12.2: push subscriptions (routes/push.ts).
+  app.route("/", createPushRoutes());
 
   // Studio MCP endpoint (/mcp and /api/mcp) enforcing scoped MCP tokens, org isolation, RBAC, and audit log
   const handleStudioMcp = async (c: { req: { raw: Request }; env: StudioApiEnv }) => {

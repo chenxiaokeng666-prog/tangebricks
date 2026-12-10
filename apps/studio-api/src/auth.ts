@@ -1042,6 +1042,13 @@ export async function removeMember(
          RETURNING id`,
       )
       .bind(nowIso, write.orgId, write.orgId, write.userId, write.userId, write.orgId, write.userId),
+    // Story 12.2: their push subscriptions in the org go too, only if they are then gone (as the revoke above).
+    db
+      .prepare(
+        `DELETE FROM studio_push_subscriptions
+         WHERE org_id = ? AND user_id = ? AND NOT EXISTS (SELECT 1 FROM studio_org_members WHERE org_id = ? AND user_id = ?)`,
+      )
+      .bind(write.orgId, write.userId, write.orgId, write.userId),
   ]);
   const changes = removed?.meta.changes ?? 0;
   if (changes === 0) {
@@ -3605,6 +3612,8 @@ export function createStudioAuthAndOrgRoutes(routeOptions: StudioAuthAndOrgRoute
         .bind(deletedAt, orgId),
       db.prepare("DELETE FROM studio_org_members WHERE org_id = ?").bind(orgId),
       db.prepare("DELETE FROM studio_mcp_tokens WHERE org_id = ?").bind(orgId),
+      // Story 12.2: the org's push subscriptions go with it.
+      db.prepare("DELETE FROM studio_push_subscriptions WHERE org_id = ?").bind(orgId),
       db.prepare("DELETE FROM projects WHERE org_id = ?").bind(orgId),
       // Story 8.12: the org's projects are no longer template projects (a slug made again elsewhere starts afresh).
       db.prepare("DELETE FROM studio_project_templates WHERE org_id = ?").bind(orgId),
