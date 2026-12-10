@@ -6,10 +6,10 @@
  *   node scripts/vapid-keys.ts --state-dir <outside the repo>
  *
  * Writes <state-dir>/vapid.json ({ publicKey, privateKey, createdAt }) and <state-dir>/vapid-private-key.txt (the
- * private key alone, for `wrangler secret put VAPID_PRIVATE_KEY < ...`), both readable by the owner only. A temporary
- * test deploy makes a fresh pair into its run's state folder and discards it at teardown; the hosted Studio's real pair
- * is made by the owner (docs/push-vapid-keys.md). Refuses a folder inside the repository and one that already holds a
- * pair (a pair is never overwritten: a new one means a rotation).
+ * private key alone, for `pnpm exec wrangler secret put VAPID_PRIVATE_KEY < ...` run from apps/studio-api), both
+ * readable by the owner only. A temporary test deploy makes a fresh pair into its run's state folder and discards it at
+ * teardown; the hosted Studio's real pair is made by the owner (docs/push-vapid-keys.md). Refuses a folder inside the
+ * repository and one that already holds a pair (a pair is never overwritten: a new one means a rotation).
  */
 import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
@@ -56,7 +56,9 @@ async function main(argv: string[]): Promise<number> {
     }
   }
   console.log(`VAPID_PUBLIC_KEY=${pair.publicKey}`);
-  console.log(`The private key is in ${privateFile} (not printed). Set it with: npx wrangler secret put VAPID_PRIVATE_KEY < "${privateFile}"`);
+  console.log(
+    `The private key is in ${privateFile} (not printed). From apps/studio-api, set it with: pnpm exec wrangler secret put VAPID_PRIVATE_KEY < "${privateFile}"`,
+  );
   return 0;
 }
 
