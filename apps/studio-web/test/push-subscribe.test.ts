@@ -5,6 +5,8 @@
 // the fixture public key is made per run.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  needsHomeScreen,
+  pushSupported,
   readPushState,
   refreshPush,
   releasePushOnSignOut,
@@ -360,6 +362,32 @@ describe("Story 12.6: push-subscribe", () => {
     expect(await readPushState("org_a", browser.env())).toEqual({ kind: "not-configured" });
     browser.permission = "granted";
     await expect(turnOnPush("org_a", browser.env())).rejects.toMatchObject({ code: "PUSH_NOT_CONFIGURED" });
+    expect(browser.registered).toEqual([]);
+  });
+});
+
+describe("Story 12.11: iOS outside a home-screen app", () => {
+  const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
+  const IPAD_AS_MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15";
+
+  it("an iPhone or iPad in a Safari tab needs Studio on the Home Screen; standalone, a Mac and other browsers don't", () => {
+    const browser = new FakeBrowser();
+    expect(needsHomeScreen(browser.env({ userAgent: IPHONE, standalone: false }))).toBe(true);
+    expect(needsHomeScreen(browser.env({ userAgent: IPAD_AS_MAC, standalone: false, maxTouchPoints: 5 }))).toBe(true);
+    expect(needsHomeScreen(browser.env({ userAgent: IPHONE, standalone: true }))).toBe(false);
+    expect(needsHomeScreen(browser.env({ userAgent: IPAD_AS_MAC, standalone: false, maxTouchPoints: 0 }))).toBe(false);
+    expect(needsHomeScreen(browser.env({ standalone: false }))).toBe(false);
+    // Unknown (a stub without it) gates nothing.
+    expect(needsHomeScreen(browser.env({ userAgent: IPHONE }))).toBe(false);
+  });
+
+  it("reads as add-to-home-screen, is not offered, and turning on refuses without asking or registering", async () => {
+    const browser = new FakeBrowser();
+    const env = browser.env({ userAgent: IPHONE, standalone: false });
+    expect(await readPushState("org_a", env)).toEqual({ kind: "add-to-home-screen" });
+    expect(pushSupported(env)).toBe(false);
+    await expect(turnOnPush("org_a", env)).rejects.toMatchObject({ code: "PUSH_UNSUPPORTED" });
+    expect(browser.permissionAsks).toBe(0);
     expect(browser.registered).toEqual([]);
   });
 });

@@ -30,7 +30,7 @@ function environment(overrides: Partial<PushEnvironment> = {}, permission: Notif
   };
 }
 
-function show(env: PushEnvironment, props: { hideWhenUnavailable?: boolean } = {}) {
+function show(env: PushEnvironment, props: { hideWhenUnavailable?: boolean; phoneAction?: boolean } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
@@ -96,5 +96,26 @@ describe("Story 12.6: PushControl", () => {
     const unsupported = show(environment({ pushSupported: false }), { hideWhenUnavailable: true });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(unsupported.container.innerHTML).toBe("");
+  });
+
+  it("Story 12.11: an iPhone in a Safari tab is told to add Studio to the Home Screen, with no button", async () => {
+    const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
+    show(environment({ userAgent: iphone, standalone: false }));
+    await waitFor(() => expect(screen.getByTestId("push-control").getAttribute("data-state")).toBe("add-to-home-screen"));
+    expect(screen.getByTestId("push-control-state").textContent).toBe(PUSH_COPY.addToHomeScreen);
+    expect(screen.queryByTestId("push-control-toggle")).toBeNull();
+    expect(asks).toBe(0);
+    cleanup();
+    const offer = show(environment({ userAgent: iphone, standalone: false }), { hideWhenUnavailable: true });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(offer.container.innerHTML).toBe("");
+  });
+
+  it("Story 12.11: on the phone its buttons carry the guard's push allowance, and only there", async () => {
+    show(environment(), { phoneAction: true });
+    await waitFor(() => expect(screen.getByTestId("push-control-toggle").getAttribute("data-phone-action")).toBe("push"));
+    cleanup();
+    show(environment());
+    await waitFor(() => expect(screen.getByTestId("push-control-toggle").getAttribute("data-phone-action")).toBeNull());
   });
 });

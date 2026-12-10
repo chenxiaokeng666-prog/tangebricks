@@ -23,6 +23,11 @@ export interface PushControlProps {
   showDevices?: boolean;
   /** Render nothing when push can't be used here (unsupported browser, not set up on this Studio): for offers in context. */
   hideWhenUnavailable?: boolean;
+  /**
+   * Story 12.11: on the phone, its buttons carry `data-phone-action="push"`, the route-tree guard's narrow allowance (they
+   * change only which of the person's own devices get notifications, never the project).
+   */
+  phoneAction?: boolean;
   /** Tests pass a stub browser. */
   environment?: PushEnvironment;
 }
@@ -49,6 +54,8 @@ function sentence(state: PushState | undefined): string {
       return PUSH_COPY.on;
     case "off":
       return PUSH_COPY.off;
+    case "add-to-home-screen":
+      return PUSH_COPY.addToHomeScreen;
     case "unsupported":
       return PUSH_COPY.unsupported;
     case "not-configured":
@@ -60,7 +67,7 @@ function sentence(state: PushState | undefined): string {
   }
 }
 
-export function PushControl({ orgId, showDevices = true, hideWhenUnavailable = false, environment }: PushControlProps) {
+export function PushControl({ orgId, showDevices = true, hideWhenUnavailable = false, phoneAction = false, environment }: PushControlProps) {
   const titleId = useId();
   const queryClient = useQueryClient();
   const state = useQuery({
@@ -92,13 +99,14 @@ export function PushControl({ orgId, showDevices = true, hideWhenUnavailable = f
   });
 
   const kind = state.data?.kind;
+  const mark = phoneAction ? { "data-phone-action": "push" } : {};
   const on = kind === "on";
   const usable = kind === "on" || kind === "off";
   const mine = thisDeviceId(orgId, environment);
   const failure = toggle.error ?? remove.error ?? state.error ?? devices.error;
   const described = failure ? describeError(failure) : null;
   const busy = toggle.isPending;
-  if (hideWhenUnavailable && (kind === undefined || kind === "unsupported" || kind === "not-configured")) return null;
+  if (hideWhenUnavailable && (kind === undefined || kind === "unsupported" || kind === "not-configured" || kind === "add-to-home-screen")) return null;
 
   return (
     <section aria-labelledby={titleId} data-testid="push-control" data-state={kind ?? "checking"} className="flex min-w-0 flex-col gap-2">
@@ -116,6 +124,7 @@ export function PushControl({ orgId, showDevices = true, hideWhenUnavailable = f
             icon={on ? BellSlashIcon : BellRingingIcon}
             loading={busy}
             data-testid="push-control-toggle"
+            {...mark}
             onClick={() => toggle.mutate(!on)}
           >
             {on ? PUSH_COPY.turnOff : PUSH_COPY.turnOn}
@@ -151,6 +160,7 @@ export function PushControl({ orgId, showDevices = true, hideWhenUnavailable = f
                       aria-label={PUSH_COPY.removeLabel(label)}
                       loading={remove.isPending && remove.variables === device.id}
                       data-testid="push-device-remove"
+                      {...mark}
                       onClick={() => remove.mutate(device.id)}
                     />
                   </li>
