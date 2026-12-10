@@ -1153,6 +1153,11 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
       "CREATE TABLE IF NOT EXISTS studio_push_subscriptions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, org_id TEXT NOT NULL, endpoint TEXT NOT NULL, endpoint_hash TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, device_label TEXT, vapid_key_id TEXT NOT NULL, created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, last_success_at TEXT, failure_count INTEGER NOT NULL DEFAULT 0, expires_at TEXT, UNIQUE (org_id, endpoint_hash))",
     ),
     db.prepare("CREATE INDEX IF NOT EXISTS studio_push_subscriptions_member_idx ON studio_push_subscriptions(org_id, user_id, last_seen_at)"),
+    // Story 12.7: each device's last push per project, for the one-push-per-minute coalescing (migration 0018 is a no-op).
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS studio_push_sends (subscription_id TEXT NOT NULL, project_id TEXT NOT NULL, sent_at TEXT NOT NULL, PRIMARY KEY (subscription_id, project_id))",
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS studio_push_sends_project_idx ON studio_push_sends(project_id, sent_at)"),
   ]);
   // Story 0.21: the shared rate limiter's counters for the custom login and signup (hashed keys only, no workspace).
   // A failure is logged, not thrown: the limiter then fails closed with 503 RATE_LIMIT_UNAVAILABLE on auth routes.

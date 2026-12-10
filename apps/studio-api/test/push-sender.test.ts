@@ -143,10 +143,10 @@ interface Device {
   privateKey: Key;
 }
 
-async function newDevice(): Promise<Device> {
+async function newDevice(base = "https://fcm.googleapis.com/fcm/send/"): Promise<Device> {
   const pair = (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"])) as { privateKey: Key; publicKey: Key };
   return {
-    endpoint: `https://fcm.googleapis.com/fcm/send/${crypto.randomUUID()}`,
+    endpoint: `${base}${crypto.randomUUID()}`,
     p256dh: b64url(new Uint8Array((await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer)),
     auth: b64url(crypto.getRandomValues(new Uint8Array(16))),
     privateKey: pair.privateKey,
@@ -154,8 +154,8 @@ async function newDevice(): Promise<Device> {
 }
 
 /** Turns push on for a new device of `person` in `orgId`, through the real subscribe route. */
-async function subscribe(person: { token: string }, orgId: string): Promise<Device> {
-  const device = await newDevice();
+async function subscribe(person: { token: string }, orgId: string, base?: string): Promise<Device> {
+  const device = await newDevice(base);
   const res = await call(`/api/orgs/${orgId}/push/subscriptions`, {
     token: person.token,
     body: { endpoint: device.endpoint, keys: { p256dh: device.p256dh, auth: device.auth }, expirationTime: null, deviceLabel: "Phone" },
@@ -199,7 +199,7 @@ async function world() {
   // The leaver is removed from the org directly (as a removal racing the send would leave it): their row is still there.
   await db.prepare("DELETE FROM studio_org_members WHERE org_id = ? AND user_id = ?").bind(orgId, leaver.userId).run();
   const tokenRow = await db.prepare("SELECT id FROM studio_mcp_tokens WHERE project_id = ? LIMIT 1").bind(project).first<{ id: string }>();
-  return { orgId, project, owner, devices, agent: issued.body.token as string, tokenId: tokenRow!.id };
+  return { orgId, project, owner, ownerId: owner.userId, builderId: builder.userId, devices, agent: issued.body.token as string, tokenId: tokenRow!.id };
 }
 
 function vapidEnv(extra: Record<string, unknown> = {}) {
@@ -278,11 +278,11 @@ describe("Story 12.7: the payload builder (owner decision, option B)", () => {
 
   it("names the project and the agent, says (risky) for a risky item, and links to the item", () => {
     expect(buildPushPayload({ ...base, projectName: "Acme shop", agentName: "Claude Desktop" })).toEqual({
-      title: "Acme shop: Claude Desktop suggests a change",
+      title: 'Acme shop: agent "Claude Desktop" suggests a change',
       url: "/p/acme-shop/inbox/prop_0123456789abcdef",
     });
     expect(buildPushPayload({ ...base, kind: "approval", itemId: "apr_1", risky: true, projectName: "Acme shop", agentName: "Claude Desktop" })).toEqual({
-      title: "Acme shop: Claude Desktop needs your approval (risky)",
+      title: 'Acme shop: agent "Claude Desktop" needs your approval (risky)',
       url: "/p/acme-shop/inbox/apr_1",
     });
   });
@@ -295,7 +295,7 @@ describe("Story 12.7: the payload builder (owner decision, option B)", () => {
 
   it("makes names one plain line and caps them and the title", () => {
     const title = buildPushPayload({ ...base, projectName: "Acme\nshop\u202e\u0000", agentName: "Bad\r\nAgent\u2028Name" })!.title;
-    expect(title).toBe("Acme shop: Bad Agent Name suggests a change");
+    expect(title).toBe('Acme shop: agent "Bad Agent Name" suggests a change');
     const long = buildPushPayload({ ...base, risky: true, projectName: "P".repeat(500), agentName: "A".repeat(500) })!.title;
     expect([...long].length).toBeLessThanOrEqual(PUSH_TITLE_MAX);
     expect(long.endsWith(" (risky)")).toBe(true);
@@ -336,7 +336,7 @@ describe("Story 12.7: sending", () => {
       expect(got, who).toHaveLength(1);
       const payload = JSON.parse(await decryptPush(got[0]!.body, w.devices[who])) as Record<string, unknown>;
       expect(Object.keys(payload)).toEqual(["title", "url"]);
-      expect(payload).toEqual({ title: `${w.project}: Claude Desktop suggests a change (risky)`, url: `/p/${w.project}/inbox/${frame.id}` });
+      expect(payload).toEqual({ title: `${w.project}: agent "Claude Desktop" suggests a change (risky)`, url: `/p/${w.project}/inbox/${frame.id}` });
       expect(got[0]!.headers).toMatchObject({ "content-encoding": "aes128gcm", ttl: "86400", urgency: "normal" });
       expect(got[0]!.headers.topic).toMatch(/^[A-Za-z0-9_-]{32}$/);
     }
@@ -364,7 +364,7 @@ describe("Story 12.7: sending", () => {
     const got = service.to(w.devices.owner);
     expect(got).toHaveLength(1);
     expect(JSON.parse(await decryptPush(got[0]!.body, w.devices.owner))).toEqual({
-      title: "Acme shop: Claude Desktop needs your approval (risky)",
+      title: 'Acme shop: agent "Claude Desktop" needs your approval (risky)',
       url: `/p/${w.project}/inbox/${approvalId}`,
     });
     expect(got[0]!.headers.urgency).toBe("high");
@@ -417,45 +417,134 @@ describe("Story 12.7: sending", () => {
     expect(service.to(w.devices.owner)).toHaveLength(2);
   });
 
-  it("stops at the per-project hourly cap", async () => {
+  it("stops at the hourly cap, counted apart for suggestions and approval requests", async () => {
     const w = await world();
     const service = pushService();
-    const limits = { PX_RATE_LIMITS: JSON.stringify({ "push-project": { limit: 1, windowSeconds: 3600 } }) };
+    const limits = { PX_RATE_LIMITS: JSON.stringify({ "push-project-suggestions": { limit: 1, windowSeconds: 3600 } }) };
     const t0 = Date.now();
     expect((await sendInboxPush(depsFor(service.fetch, { now: t0, env: limits }), frameFor(w.project)))?.sent).toBe(3);
     const capped = await sendInboxPush(depsFor(service.fetch, { now: t0 + 120_000, env: limits }), frameFor(w.project));
     expect(capped).toMatchObject({ capped: true, sent: 0 });
     expect(service.received).toHaveLength(3);
+    // A flood of suggestions doesn't silence an approval request.
+    const approval = await sendInboxPush(depsFor(service.fetch, { now: t0 + 240_000, env: limits }), frameFor(w.project, { kind: "approval", id: "apr_0123" }));
+    expect(approval).toMatchObject({ capped: false, sent: 3 });
   });
 
-  it("410 and 404 delete the device; 5 failures in a row delete it; a success resets the count", async () => {
+  it("coalesced events don't use up the hourly cap", async () => {
+    const w = await world();
+    const service = pushService();
+    const limits = { PX_RATE_LIMITS: JSON.stringify({ "push-project-suggestions": { limit: 2, windowSeconds: 3600 } }) };
+    // Inside one clock hour, so the fixed cap window is the same for all three events.
+    const t0 = Math.floor(Date.now() / 3_600_000) * 3_600_000 + 60_000;
+    expect((await sendInboxPush(depsFor(service.fetch, { now: t0, env: limits }), frameFor(w.project)))?.sent).toBe(3);
+    for (let i = 1; i <= 5; i += 1) {
+      expect(await sendInboxPush(depsFor(service.fetch, { now: t0 + i * 5_000, env: limits }), frameFor(w.project))).toMatchObject({
+        coalesced: 3,
+        capped: false,
+      });
+    }
+    // Had the coalesced events counted, this one would be capped.
+    expect(await sendInboxPush(depsFor(service.fetch, { now: t0 + 61_000, env: limits }), frameFor(w.project))).toMatchObject({ sent: 3, capped: false });
+    // And a capped event gives its slots back: once the cap is over, the next event in the same minute still pushes.
+    expect(await sendInboxPush(depsFor(service.fetch, { now: t0 + 122_000, env: limits }), frameFor(w.project))).toMatchObject({ capped: true });
+    const later = { PX_RATE_LIMITS: JSON.stringify({ "push-project-suggestions": { limit: 100, windowSeconds: 3600 } }) };
+    expect(await sendInboxPush(depsFor(service.fetch, { now: t0 + 125_000, env: later }), frameFor(w.project))).toMatchObject({ sent: 3 });
+  });
+
+  it("410 and 404 delete the device at once; a success resets the failure count", async () => {
     const w = await world();
     const { owner, admin, builder } = w.devices;
     const answers = new Map<string, number | "throw">([
       [owner.endpoint, 410],
       [admin.endpoint, 404],
-      [builder.endpoint, 500],
+      [builder.endpoint, 503],
     ]);
     const service = pushService((endpoint) => answers.get(endpoint) ?? 201);
-    let t = Date.now();
+    const t = Date.now();
     const first = await sendInboxPush(depsFor(service.fetch, { now: t }), frameFor(w.project));
     expect(first).toMatchObject({ removed: 2, failed: 1 });
     expect(await subscriptionRow(owner.endpoint)).toBeNull();
     expect(await subscriptionRow(admin.endpoint)).toBeNull();
     expect((await subscriptionRow(builder.endpoint))?.failure_count).toBe(1);
-    // A success resets the count.
     answers.set(builder.endpoint, 201);
-    t += 61_000;
-    await sendInboxPush(depsFor(service.fetch, { now: t }), frameFor(w.project));
+    await sendInboxPush(depsFor(service.fetch, { now: t + 61_000 }), frameFor(w.project));
     expect((await subscriptionRow(builder.endpoint))?.failure_count).toBe(0);
-    // Then 5 failures in a row (a 500 or a network error) delete it.
-    for (let i = 1; i <= PUSH_MAX_FAILURES; i += 1) {
-      answers.set(builder.endpoint, i % 2 === 0 ? "throw" : 503);
+  });
+
+  it("5xx, 429 and network errors delete a device only after 5 in a row with no success for a day; other 4xx count nothing", async () => {
+    const w = await world();
+    const { owner, builder } = w.devices;
+    const answers = new Map<string, number | "throw">([[owner.endpoint, 400]]);
+    const service = pushService((endpoint) => answers.get(endpoint) ?? 201);
+    let t = Date.now();
+    // A success now: the device worked within the span.
+    await sendInboxPush(depsFor(service.fetch, { now: t }), frameFor(w.project));
+    // An outage and a rate limit: more than 5 failures in a row within the day delete nothing.
+    const failures: Array<number | "throw"> = [503, 429, "throw", 500, 429, 503, "throw"];
+    expect(failures.length).toBeGreaterThan(PUSH_MAX_FAILURES);
+    for (const answer of failures) {
+      answers.set(builder.endpoint, answer);
       t += 61_000;
       await sendInboxPush(depsFor(service.fetch, { now: t }), frameFor(w.project));
-      if (i < PUSH_MAX_FAILURES) expect((await subscriptionRow(builder.endpoint))?.failure_count).toBe(i);
     }
+    expect((await subscriptionRow(builder.endpoint))?.failure_count).toBe(failures.length);
+    // A 400 is counted nowhere.
+    expect((await subscriptionRow(owner.endpoint))?.failure_count).toBe(0);
+    // With no success for a day (its last success and its subscribe both older), the next failure deletes it.
+    const old = new Date(t - 25 * 3600 * 1000).toISOString();
+    await db.prepare("UPDATE studio_push_subscriptions SET last_success_at = ?, created_at = ? WHERE endpoint = ?").bind(old, old, builder.endpoint).run();
+    t += 61_000;
+    const last = await sendInboxPush(depsFor(service.fetch, { now: t }), frameFor(w.project));
+    expect(last?.removed).toBe(1);
     expect(await subscriptionRow(builder.endpoint)).toBeNull();
+    expect(await subscriptionRow(owner.endpoint)).not.toBeNull();
+  });
+
+  it("a 401 or 403 stops the send to that push host, deletes and counts nothing, and warns once without an endpoint", async () => {
+    const w = await world();
+    const mozilla = await subscribe(w.owner, w.orgId, "https://updates.push.services.mozilla.com/wpush/v2/");
+    const warnings: string[] = [];
+    vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => {
+      warnings.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "));
+    });
+    for (const [index, refusal] of [403, 401].entries()) {
+      const service = pushService((endpoint) => (endpoint.startsWith("https://fcm.googleapis.com/") ? refusal : 201));
+      warnings.length = 0;
+      const report = await sendInboxPush(depsFor(service.fetch, { now: Date.now() + (index + 1) * 120_000 }), frameFor(w.project));
+      // One FCM device was tried; the other two weren't; Mozilla still got its push.
+      expect(service.received.filter((r) => r.endpoint.startsWith("https://fcm.googleapis.com/"))).toHaveLength(1);
+      expect(service.to(mozilla)).toHaveLength(1);
+      expect(report).toMatchObject({ sent: 1, blocked: 3, removed: 0, failed: 0 });
+      for (const who of ["owner", "admin", "builder"] as const) expect((await subscriptionRow(w.devices[who].endpoint))?.failure_count, who).toBe(0);
+      expect(warnings.filter((line) => line.includes("refused Studio's VAPID header"))).toHaveLength(1);
+      expect(warnings.join("\n")).toContain("fcm.googleapis.com");
+      for (const device of [...Object.values(w.devices), mozilla]) expect(warnings.join("\n")).not.toContain(device.endpoint);
+    }
+  });
+
+  it("a hanging push service times out and counts a failure", async () => {
+    const w = await world();
+    const hanging: PushFetch = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new Error("timed out")));
+      });
+    const started = Date.now();
+    const report = await sendInboxPush({ ...depsFor(hanging), timeoutMs: 50 }, frameFor(w.project));
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(report).toMatchObject({ sent: 0, failed: 3 });
+    expect((await subscriptionRow(w.devices.owner.endpoint))?.failure_count).toBe(1);
+  });
+
+  it("nobody gets a push after a downgrade to viewer, and nothing is sent for a deleted project", async () => {
+    const w = await world();
+    await joinOrgDirectly(db, w.orgId, w.builderId, "viewer");
+    const service = pushService();
+    expect(await sendInboxPush(depsFor(service.fetch), frameFor(w.project))).toMatchObject({ sent: 2 });
+    expect(service.to(w.devices.builder)).toEqual([]);
+    await db.prepare("DELETE FROM projects WHERE project_id = ?").bind(w.project).run();
+    expect(await sendInboxPush(depsFor(service.fetch, { now: Date.now() + 120_000 }), frameFor(w.project))).toBeNull();
+    expect(service.received).toHaveLength(2);
   });
 
   it("skips a device made with another VAPID key, and deletes expired and stale ones", async () => {
@@ -471,11 +560,37 @@ describe("Story 12.7: sending", () => {
       .run();
     const service = pushService();
     const report = await sendInboxPush(depsFor(service.fetch), frameFor(w.project));
-    expect(report).toMatchObject({ sent: 0, skipped: 1 });
+    expect(report).toMatchObject({ sent: 0 });
     expect(service.received).toEqual([]);
     expect(await subscriptionRow(w.devices.owner.endpoint)).not.toBeNull();
     expect(await subscriptionRow(w.devices.admin.endpoint)).toBeNull();
     expect(await subscriptionRow(w.devices.builder.endpoint)).toBeNull();
+  });
+
+  it("old-key rows don't crowd valid devices out of the per-event limit", async () => {
+    const w = await world();
+    // 60 rows made with an old key, all seen more recently than the valid devices.
+    const recent = new Date(Date.now() + 60_000).toISOString();
+    const inserts = Array.from({ length: 60 }, (_, i) =>
+      db
+        .prepare(
+          `INSERT INTO studio_push_subscriptions (id, user_id, org_id, endpoint, endpoint_hash, p256dh, auth, vapid_key_id, created_at, last_seen_at)
+           VALUES (?, ?, ?, ?, ?, 'x', 'x', 'ffffffffffffffff', ?, ?)`,
+        )
+        .bind(
+          `psub_old_${w.project}_${i}`,
+          w.ownerId,
+          w.orgId,
+          `https://fcm.googleapis.com/fcm/send/old-${w.project}-${i}`,
+          `old-${w.project}-${i}`,
+          recent,
+          recent,
+        ),
+    );
+    await db.batch(inserts);
+    const service = pushService();
+    expect(await sendInboxPush(depsFor(service.fetch), frameFor(w.project))).toMatchObject({ sent: 3 });
+    expect(service.received.every((r) => !r.endpoint.includes("/old-"))).toBe(true);
   });
 
   it("no request header or body, and no log line, holds the private key or an endpoint", async () => {
@@ -545,13 +660,38 @@ describe("Story 12.7: through the Blueprint DO", () => {
     const proposalId = json.proposalId as string;
     expect(service.received).toHaveLength(3);
     expect(JSON.parse(await decryptPush(service.to(w.devices.builder)[0]!.body, w.devices.builder))).toEqual({
-      title: `${w.project}: Claude Desktop suggests a change`,
+      title: `${w.project}: agent "Claude Desktop" suggests a change`,
       url: `/p/${w.project}/inbox/${proposalId}`,
     });
     const accepted = await call(`/api/projects/${w.project}/proposals/${proposalId}/accept`, { token: w.owner.token, body: {} });
     expect(accepted.status, accepted.text).toBe(200);
     await settled(w.project);
     expect(service.received).toHaveLength(3);
+  });
+
+  it("a hanging push service never holds the write", async () => {
+    const w = await world();
+    let started = 0;
+    let finished = 0;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await useService(w.project, async () => {
+      started += 1;
+      await gate;
+      finished += 1;
+      return new Response(null, { status: 201 });
+    });
+    const written = await propose(w, "While the push service hangs");
+    expect(written.json.proposalId).toEqual(expect.any(String));
+    // The host's first device goes alone (a 401 or 403 from it would stop the rest), and it hangs.
+    await expect.poll(() => started).toBe(1);
+    // The write has answered while the push is still waiting on the push service.
+    expect(finished).toBe(0);
+    release();
+    await settled(w.project);
+    expect(finished).toBe(3);
   });
 
   it("a push service that fails or throws leaves the write's response unchanged", async () => {

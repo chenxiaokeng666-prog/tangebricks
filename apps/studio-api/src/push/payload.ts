@@ -1,8 +1,9 @@
 // Story 12.7 (architecture AD-8): the one place a push payload is made. Its shape is closed: { title, url }.
 //
 // Owner decision (2026-12-11, option B): the title names the project and the agent, and says " (risky)" when the
-// server's risk level is risky: "Acme shop: Claude Desktop suggests a change", "Acme shop: Claude Desktop needs your
-// approval (risky)". It never carries anything from the item: no summary, diff, SQL, ops, secrets, table names or risk
+// server's risk level is risky: 'Acme shop: agent "Claude Desktop" suggests a change', 'Acme shop: agent "Claude
+// Desktop" needs your approval (risky)'. The agent's name is the agent's own text, so it is quoted after the word
+// "agent" (security review): it can't pose as Studio. It never carries anything from the item: no summary, diff, SQL, ops, secrets, table names or risk
 // reasons. The builder reads only the named fields below, so nothing else a caller holds can reach a title.
 //
 // Names are one plain line: control, format and line-break characters go, whitespace is collapsed, each is capped. A
@@ -75,13 +76,14 @@ export function buildPushPayload(input: PushPayloadInput): PushPayload | null {
   if (typeof itemId !== "string" || !ITEM_ID.test(itemId)) return null;
   if (kind !== "proposal" && kind !== "approval") return null;
   const projectName = plainName(input.projectName) ?? project;
-  const agent = plainName(input.agentName);
+  // The agent names itself, so its name is quoted and labelled: it can't read as Studio's own words. Its own quotes go.
+  const agent = plainName(typeof input.agentName === "string" ? input.agentName.replace(/["\u201c\u201d\u201e\u201f\u00ab\u00bb]/g, "'") : null);
   let sentence: string;
   if (kind === "proposal") {
-    sentence = agent ? `${agent} suggests a change` : "An agent suggested a change";
+    sentence = agent ? `agent "${agent}" suggests a change` : "An agent suggested a change";
   } else {
     const action = typeof input.action === "string" ? input.action : "";
-    sentence = agent ? `${agent} needs your approval` : (APPROVAL_FALLBACKS[action] ?? "An agent asks for your approval");
+    sentence = agent ? `agent "${agent}" needs your approval` : (APPROVAL_FALLBACKS[action] ?? "An agent asks for your approval");
   }
   const suffix = risky === true ? " (risky)" : "";
   const title = `${cut(`${projectName}: ${sentence}`, PUSH_TITLE_MAX - suffix.length)}${suffix}`;

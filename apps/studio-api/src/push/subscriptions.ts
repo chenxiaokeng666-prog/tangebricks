@@ -27,8 +27,8 @@ export const PUSH_RATE_LIMITS = {
  * The browser push services an endpoint may point at: Chrome and Chromium-based browsers (FCM), Firefox (Mozilla
  * autopush), Safari (Apple) and Edge on Windows (WNS, whose hosts vary by region under notify.windows.com).
  */
-const PUSH_HOSTS = new Set(["fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"]);
-const PUSH_HOST_SUFFIXES = [".notify.windows.com"];
+export const PUSH_HOSTS = new Set(["fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"]);
+export const PUSH_HOST_SUFFIXES = [".notify.windows.com"];
 
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
