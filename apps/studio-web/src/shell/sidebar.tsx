@@ -1,6 +1,7 @@
 import { useId, useSyncExternalStore } from "react";
 import tokens from "../design/tokens.json";
 import type { StudioNavTab } from "../types.ts";
+import { PhoneViewItem } from "../phone/view-switch.tsx";
 import { cn } from "../ui/lib/utils.ts";
 import { NavItem } from "../ui/nav-item.tsx";
 import { SIDEBAR_GROUPS, SIDEBAR_ITEMS, isSidebarItemCurrent, sidebarTarget } from "./sidebar-items.ts";
@@ -150,6 +151,7 @@ export function Sidebar(props: SidebarProps) {
             <Item item={item} {...props} />
           </li>
         ))}
+        <PhoneViewItem collapsed={collapsed} />
       </ul>
     </nav>
   );

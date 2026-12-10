@@ -2,6 +2,9 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import type { ProjectDeployEnvironmentRecord, StudioSandboxSummaryPayload } from "../../api.ts";
 import { readinessCopy } from "../../copy/readiness.ts";
+import { OpenOnDesktop } from "../../phone/open-on-desktop.tsx";
+import { openOnDesktopCopy } from "../../phone/routes.ts";
+import { PhoneTabBar } from "../../phone/tab-bar.tsx";
 import { can } from "../../data/permissions.ts";
 import { AccountMenu } from "../../shell/account-menu.tsx";
 import { EnvironmentChip } from "../../shell/environment-chip.tsx";
@@ -231,6 +234,40 @@ export function ShellGallery() {
               </div>
             </State>
           ))}
+        </div>
+      </section>
+
+      <section aria-labelledby="gallery-shell-phone-heading" data-testid="gallery-shell-phone" className="mt-10">
+        <h2 id="gallery-shell-phone-heading" className="type-h2">
+          Phone tab bar and Open on desktop
+        </h2>
+        <p className="mt-1 type-caption text-text-secondary">
+          Below 1024px (story 12.1): Overview, Inbox, History and Deploys at the bottom, the current tab marked; a page made for a larger screen gives its link.
+        </p>
+        <div className="mt-4 flex flex-wrap items-start gap-6">
+          {(
+            [
+              ["overview", "Overview current", "overview"],
+              ["inbox", "Inbox current (an Inbox item)", "inbox"],
+              ["none", "A page without a tab (Bricks): none current", null],
+            ] as const
+          ).map(([state, label, current]) => (
+            <State key={state} component="phone-tab-bar" state={state} label={label}>
+              <div className="w-sheet-min max-w-full rounded-md bg-surface-0 ring-1 ring-border-1">
+                <PhoneTabBar project="invoice-intake" current={current} label={`Project pages (${state} example)`} />
+              </div>
+            </State>
+          ))}
+          <State component="phone-open-on-desktop" state="default" label="Open on desktop: Bricks">
+            <div className="w-sheet-min max-w-full rounded-md bg-surface-0 ring-1 ring-border-1">
+              <OpenOnDesktop {...openOnDesktopCopy("/p/$project/bricks")} />
+            </div>
+          </State>
+          <State component="phone-open-on-desktop" state="coming" label="A tab whose phone page is still coming: History">
+            <div className="w-sheet-min max-w-full rounded-md bg-surface-0 ring-1 ring-border-1">
+              <OpenOnDesktop {...openOnDesktopCopy("/p/$project/history")} />
+            </div>
+          </State>
         </div>
       </section>
 

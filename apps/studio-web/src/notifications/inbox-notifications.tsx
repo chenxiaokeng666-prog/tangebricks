@@ -49,6 +49,8 @@ export interface InboxNotificationsProps {
   canApprove?: boolean;
   /** The suggested-change preview strip while one is shown under the top bar: the stack sits under its measured bottom edge. */
   previewStrip?: HTMLElement | null;
+  /** Where focus goes when a pop-up it was in closes (default: the sidebar's Inbox; story 12.1: the phone's Inbox tab). */
+  fallbackFocus?: () => HTMLElement | null;
 }
 
 /** How many past announcements stay in the live region (only additions are read; older lines drop off). */
@@ -64,6 +66,7 @@ export function InboxNotifications({
   onReview,
   canApprove = true,
   previewStrip = null,
+  fallbackFocus = sidebarInboxLink,
 }: InboxNotificationsProps) {
   const [cards, setCards] = useState<Arrival[]>([]);
   // Review fix 4: each announcement is its own line, added to the region, so two in one batch or two with the same
@@ -210,7 +213,7 @@ export function InboxNotifications({
   return (
     <>
       {items.length > 0 ? (
-        <InboxPopups items={items} onReview={review} onDismiss={remove} announce={false} ask={ask} under={previewStrip} fallbackFocus={sidebarInboxLink} />
+        <InboxPopups items={items} onReview={review} onDismiss={remove} announce={false} ask={ask} under={previewStrip} fallbackFocus={fallbackFocus} />
       ) : null}
       <div role="status" aria-live="polite" aria-relevant="additions" aria-atomic="false" data-testid="inbox-announcer" className="sr-only">
         {announcements.map((line) => (
