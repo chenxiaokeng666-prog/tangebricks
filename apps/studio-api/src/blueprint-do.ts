@@ -79,6 +79,14 @@ export interface StudioApiEnv {
   PX_ENVIRONMENT?: string;
   /** "fake" deploys to the in-memory Cloudflare fake (tests only; refused in production). Absent: the real Cloudflare client. */
   PX_DEPLOY_CLIENT?: string;
+  /**
+   * Story 11.2: the deploy kits, in Studio's own static assets (/__kits/<kitHash>/{manifest.json,kit.pack}, and
+   * /__kits/current.json, this Studio's own kit, both written by `pnpm kit:build -- --assets`). With it, a real deploy
+   * composes the Worker from a kit; with no kit installed it refuses with KITS_NOT_CONFIGURED.
+   */
+  KITS?: { fetch(request: Request): Promise<Response> };
+  /** Story 11.2: "esbuild" uses the injected Node bundler (a dev fallback) even where kits are configured. */
+  PX_DEPLOY_BUILDER?: string;
   /** Story 8.15: the hosted sandboxes, one Durable Object (SandboxDO) per project sandbox. Required unless PX_SANDBOX_PLATFORM=memory. */
   SANDBOX_DO?: DurableObjectNamespace;
   /** "memory" runs hosted sandboxes in one isolate's memory (tests and local harnesses only; refused outside test/development). */
@@ -1116,6 +1124,16 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
     .catch((error: unknown) => {
       if (!/duplicate column name/i.test(error instanceof Error ? `${error.message} ${String((error as { cause?: unknown }).cause ?? "")}` : String(error))) {
         console.error("deploy_tokens.pending_at column not added:", error instanceof Error ? error.message : error);
+      }
+    });
+  // Story 11.17: a project's display name (migration 0016 is a no-op; the column is added here). Null means none: the
+  // slug is shown. The Blueprint DO's own projects table is not touched; the name lives on STUDIO_DB only.
+  await db
+    .prepare("ALTER TABLE projects ADD COLUMN display_name TEXT")
+    .run()
+    .catch((error: unknown) => {
+      if (!/duplicate column name/i.test(error instanceof Error ? `${error.message} ${String((error as { cause?: unknown }).cause ?? "")}` : String(error))) {
+        console.error("projects.display_name column not added:", error instanceof Error ? error.message : error);
       }
     });
   // Story 0.21: the shared rate limiter's counters for the custom login and signup (hashed keys only, no workspace).

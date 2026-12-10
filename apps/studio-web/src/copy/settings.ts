@@ -1,7 +1,8 @@
 import type { StudioOrgRole } from "../types.ts";
 
 // Story 11.16 (AD-10; EXPERIENCE.md Settings): the Settings page's words, and the invite the invited person answers.
-// Members is the first section; Project, Retention and Danger zone come with stories 11.17 and 11.18.
+// Story 11.17 adds Project (the display name and the read-only slug) and Retention (moved from History); Danger zone
+// comes with story 11.18.
 
 const ROLE_WORD: Record<StudioOrgRole, string> = { owner: "Owner", admin: "Admin", builder: "Builder", viewer: "Viewer" };
 
@@ -15,9 +16,29 @@ const ROLE_MEANING: Record<StudioOrgRole, string> = {
 
 export const SETTINGS_COPY = {
   title: "Settings",
-  description: "Who is in your organization and what each person can do.",
+  description: "Your project's name, who is in your organization, and how long Studio keeps your data.",
   sectionsLabel: "Settings sections",
-  sections: { members: "Members" },
+  sections: { project: "Project", members: "Members", retention: "Data retention" },
+
+  project: {
+    heading: "Project",
+    nameLabel: "Name",
+    nameHelper: "What people see in the project switcher. Up to 64 characters. Leave it empty to show the slug.",
+    save: "Save name",
+    saving: "Studio is saving the name.",
+    loading: "The project is still loading.",
+    unchanged: "Change the name first.",
+    saved: (name: string) => `Renamed to ${name}.`,
+    cleared: "Name cleared. The project shows its slug.",
+    tooLong: (max: number) => `Use ${max} characters or fewer.`,
+    badCharacters: "Use letters, numbers, spaces and punctuation only. Line breaks and hidden characters can't be used.",
+    slugLabel: "Slug",
+    slugHelper:
+      "The slug is the project's address. It is in every link to the project, in your agents' settings and in your deploys, so it can't change: anything that points at this project keeps working.",
+    copySlug: "Copy slug",
+    copied: "Slug copied.",
+    copyFailed: "Couldn't copy. Select the slug and copy it by hand.",
+  },
 
   members: {
     tableLabel: "Members",

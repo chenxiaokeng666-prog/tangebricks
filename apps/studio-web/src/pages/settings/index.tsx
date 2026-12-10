@@ -4,6 +4,7 @@ import { SETTINGS_COPY } from "../../copy/settings.ts";
 import { describeError } from "../../copy/errors.ts";
 import { activeRoleOf, useCan } from "../../data/permissions.ts";
 import { useChangeMembers, useMembers } from "../../data/members.ts";
+import { BUILT_SETTINGS_SECTIONS } from "../../navigation.ts";
 import { getActiveOrg, useStudioStore } from "../../store.ts";
 import type { StudioOrgRole } from "../../types.ts";
 import { Button } from "../../ui/button.tsx";
@@ -21,9 +22,12 @@ import { Tag } from "../../ui/tag.tsx";
 import { toast } from "../../ui/toast.tsx";
 import { DEFAULT_INVITE_ROLE, inviteEmailReason, joinedDate, memberRows, roleChoices } from "./members-face.ts";
 import type { MemberRow } from "./members-face.ts";
+import { ProjectSection } from "./project.tsx";
+import { RetentionSection } from "./retention.tsx";
 
 // Story 11.16 (EXPERIENCE.md Settings; AD-2, AD-7, AD-10, AD-13; epic R13): the Settings page. Its sections are in the
-// URL (`section=`); Members is the first one built, and 11.17 and 11.18 add Project, Retention and Danger zone.
+// URL (`section=`, Members when omitted). Story 11.17 adds Project (project.tsx: the name and the read-only slug) and
+// Data retention (retention.tsx, moved from History); 11.18 adds Danger zone.
 //
 // Members: the org's members (name, email for owners and admins, role, joined) and its open invites. "Add member"
 // invites someone by email; they join when they accept the invite in Studio (the API answers the same whether or not
@@ -35,6 +39,7 @@ type ViewState = "loading" | "error" | "ready" | "read-only";
 
 export function SettingsPage() {
   const section = useStudioStore((s) => s.view.settingsSection);
+  const project = useStudioStore((s) => s.activeProjectId ?? "");
   const setView = useStudioStore((s) => s.setView);
   return (
     <div data-testid="view-settings" data-section={section} className="flex min-h-0 min-w-0 flex-col gap-6 overflow-y-auto pr-2">
@@ -45,10 +50,11 @@ export function SettingsPage() {
           label: SETTINGS_COPY.sectionsLabel,
           value: section,
           onValueChange: (value) => {
-            if (value === "members") setView({ settingsSection: value });
+            const next = BUILT_SETTINGS_SECTIONS.find((s) => s === value);
+            if (next) setView({ settingsSection: next });
           },
-          items: [{ value: "members", label: SETTINGS_COPY.sections.members }],
-          panel: <MembersSection />,
+          items: BUILT_SETTINGS_SECTIONS.map((value) => ({ value, label: SETTINGS_COPY.sections[value] })),
+          panel: section === "project" ? <ProjectSection /> : section === "retention" ? <RetentionSection project={project} /> : <MembersSection />,
         }}
       />
     </div>

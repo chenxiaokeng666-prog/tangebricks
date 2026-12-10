@@ -291,6 +291,10 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   WORKSPACE_ID_REQUIRED: { sentence: "No workspace is selected.", fix: "Pick a workspace from the list." },
   WORKSPACE_MISMATCH: { sentence: "That record belongs to another workspace.", fix: "Switch to its workspace." },
   WORKSPACE_NOT_IN_PROJECT: { sentence: "That workspace isn't part of this project.", fix: "Pick a workspace from the list." },
+  INVALID_PROJECT_NAME: {
+    sentence: "That project name can't be used.",
+    fix: "Use 64 characters or fewer, without line breaks or hidden characters.",
+  },
   INVALID_RETENTION_SETTINGS: { sentence: "Those retention settings aren't valid.", fix: "Use a number of days between the limits shown." },
 
   // Runs, tests, logs and metrics
@@ -396,7 +400,30 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
     fix: "Ask the person who runs this Studio to set up its bundler.",
   },
   BUILD_NOT_ASSEMBLED: { sentence: "The project didn't build, so there's nothing to deploy.", fix: "Fix the issues in Needs attention, then deploy." },
-  BUILD_SOURCE_MISMATCH: { sentence: "The build was made from different brick versions than the ones now installed.", fix: "Deploy again to build it fresh." },
+  BUILD_SOURCE_MISMATCH: {
+    sentence: "The build was made from brick versions this Studio no longer has a deploy kit for.",
+    fix: "Deploy a new revision to build it with the current bricks.",
+  },
+  KITS_NOT_CONFIGURED: {
+    sentence: "This Studio server has no deploy kit installed, so it can't build apps for deploying.",
+    fix: "Ask the person who runs this Studio to build its kits (pnpm kit:build).",
+  },
+  KIT_NOT_FOUND: {
+    sentence: "This Studio doesn't have the deploy kit this build needs.",
+    fix: "Deploy a new revision; it builds with the kit this Studio has.",
+  },
+  KIT_HASH_MISMATCH: {
+    sentence: "The deploy kit failed its integrity check, so nothing was uploaded.",
+    fix: "Ask the person who runs this Studio to rebuild its kits.",
+  },
+  KIT_FIXTURES_REFUSED: { sentence: "This deploy kit is for tests and can't deploy apps.", fix: "Ask the person who runs this Studio to rebuild its kits." },
+  COMPOSE_UNKNOWN_SPECIFIER: { sentence: "The app imports a package this Studio can't deploy.", fix: "Remove the import, or use a brick that provides it." },
+  COMPOSE_DYNAMIC_IMPORT: { sentence: "The app loads code with a dynamic import, which hosted deploys don't support.", fix: "Use a regular import instead." },
+  COMPOSE_UNREADABLE_MODULE: { sentence: "One of the app's files couldn't be read for deploying.", fix: "Read the details, fix that file, then deploy." },
+  COMPOSE_ISOLATED_BRICK_UNSUPPORTED: { sentence: "Hosted deploys don't support isolated bricks yet.", fix: "Deploy this app from the command line." },
+  COMPOSE_TAIL_WORKER_UNSUPPORTED: { sentence: "Hosted deploys don't support alert Workers yet.", fix: "Deploy this app from the command line." },
+  COMPOSE_NO_ENTRY: { sentence: "The build has no entry file, so there's nothing to deploy.", fix: "Deploy a new revision." },
+  COMPOSE_INVALID_PROJECT: { sentence: "The build's project file couldn't be read.", fix: "Deploy a new revision." },
   ASSETS_NEED_REAL_IDENTITY: { sentence: "Apps with static files need a real sign-in brick.", fix: "Turn on Core auth or another sign-in brick, then deploy." },
   SECRET_NOT_IN_VAULT: { sentence: "A secret the app uses has no saved value.", fix: "Add its value again in Connections, then deploy." },
   SMOKE_CHECK_FAILED: { sentence: "The deployed app didn't answer its health check in time.", fix: "Read the details, then deploy again." },
