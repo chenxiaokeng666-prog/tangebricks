@@ -15,6 +15,11 @@
  * Usage:
  *   pnpm npm:trust             print the commands
  *   pnpm npm:trust -- --apply  run them, then verify each
+ *   pnpm npm:trust -- --apply --only sdk,core-auth   only these packages
+ *
+ * npm expires a trusted publisher that no publish has validated within about 48 hours, and an expired one can only be
+ * deleted (the package's access page on npmjs.com) and set up again. So set up a package shortly before the release that
+ * publishes it. A package that already has this trusted publisher (npm's 409) is not a failure: `npm trust list` checks it.
  */
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
@@ -34,6 +39,29 @@ export const TRUST_PAUSE_MS = 2_000;
 /** The `npm trust github` arguments for one package. */
 export function trustArgs(name: string): string[] {
   return ["trust", "github", name, "--file", TRUST_WORKFLOW, "--repo", TRUST_REPO, "--env", TRUST_ENVIRONMENT, "--allow-publish", "-y"];
+}
+
+/** Whether a failed `npm trust github` says the package already has a matching trusted publisher (npm's 409). */
+export function alreadyTrusted(output: string): boolean {
+  return /\bE409\b|409 Conflict/.test(output);
+}
+
+/**
+ * The packages `--only a,b` names (bare brick names get the @tangebricks/ scope), all of them without it. Refuses a
+ * name that is not on the publish list.
+ */
+export function selectPackages(all: readonly string[], argv: readonly string[]): string[] {
+  const i = argv.indexOf("--only");
+  if (i === -1) return [...all];
+  const wanted = (argv[i + 1] ?? "")
+    .split(",")
+    .map((n) => n.trim())
+    .filter(Boolean)
+    .map((n) => (n.startsWith("@") ? n : `@tangebricks/${n}`));
+  if (wanted.length === 0) throw new Error("--only needs a comma-separated list of packages");
+  const unknown = wanted.filter((n) => !all.includes(n));
+  if (unknown.length > 0) throw new Error(`not on the publish list: ${unknown.join(", ")}`);
+  return all.filter((n) => wanted.includes(n));
 }
 
 /** Whether `npm trust list` output names this repository and workflow. */
@@ -94,7 +122,9 @@ export async function setUpTrust(options: TrustOptions): Promise<TrustResult> {
     if (i > 0) await options.sleep(TRUST_PAUSE_MS);
     options.log(commands[i]!);
     const run = options.npm(trustArgs(name));
-    if (run.status !== 0) result.failed.push({ name, why: `npm trust github exited ${run.status}: ${run.out.trim().slice(-400)}` });
+    // npm answers 409 when the package already has this trusted publisher: the list check below decides
+    if (run.status !== 0 && alreadyTrusted(run.out)) options.log(`${name}: already has a trusted publisher; checked with npm trust list`);
+    else if (run.status !== 0) result.failed.push({ name, why: `npm trust github exited ${run.status}: ${run.out.trim().slice(-400)}` });
   }
   for (const name of options.packages) {
     if (result.failed.some((f) => f.name === name)) continue;
@@ -118,7 +148,10 @@ export async function main(argv: string[]): Promise<number> {
   };
   try {
     const result = await setUpTrust({
-      packages: publishList(repoRoot).map((p) => p.name),
+      packages: selectPackages(
+        publishList(repoRoot).map((p) => p.name),
+        argv,
+      ),
       apply: argv.includes("--apply"),
       npm,
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),

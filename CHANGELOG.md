@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0-rc.3] - 2026-12-10
+
+### Changed
+
+- **Publishing is tokenless from this release on.** Every package was set up for trusted publishing from the release
+  workflow, the bootstrap token was deleted, and each package requires 2FA and disallows tokens. This release
+  validates the trusted publishers of the ten release-version packages within npm's 48-hour window. See
+  [RELEASING.md](RELEASING.md#trusted-publishing-expires-unless-a-publish-validates-it).
+- **`pnpm npm:trust`** takes `--only <packages>` to set up just the bricks a release will publish, and counts a package
+  that already has the trusted publisher (npm's 409) as set up once `npm trust list` confirms it.
+
+### Bricks
+
+No brick changed its version since v0.6.0-rc.2 (its release snapshot, releases/v0.6.0-rc.2.json).
+
 ## [0.6.0-rc.2] - 2026-12-09
 
 ### Fixed
@@ -1748,7 +1763,8 @@ Public repository:
 
 - Proof of concept merged to `main` in the private pre-public repository (story 0.1): the hypothesis register, its evidence and `PROOF.md`, the bricks, assembler, runtime, deploy tooling, MCP endpoint and studio, with a green CI gate.
 
-[Unreleased]: https://github.com/tangebricks/tangebricks/compare/v0.6.0-rc.2...HEAD
+[Unreleased]: https://github.com/tangebricks/tangebricks/compare/v0.6.0-rc.3...HEAD
+[0.6.0-rc.3]: https://github.com/tangebricks/tangebricks/releases/tag/v0.6.0-rc.3
 [0.6.0-rc.2]: https://github.com/tangebricks/tangebricks/releases/tag/v0.6.0-rc.2
 [0.6.0-rc.1]: https://github.com/tangebricks/tangebricks/releases/tag/v0.6.0-rc.1
 [0.5.0]: https://github.com/tangebricks/tangebricks/releases/tag/v0.5.0
