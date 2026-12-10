@@ -3623,6 +3623,40 @@ export async function fetchProjectAgents(orgId: string, projectId: string): Prom
   return (await readJsonOrThrow<{ tokens: AgentTokenSummary[] }>(res, "Failed to load agents")).tokens ?? [];
 }
 
+/** Story 11.14: a token just issued. `token` is the secret itself: shown once, never stored or logged. */
+export interface IssuedAgentToken {
+  token: string;
+  id: string;
+  clientName: string;
+  projectId: string;
+  scopes: AgentScope[];
+}
+
+/**
+ * `POST /api/orgs/:orgId/mcp-tokens`: issues a token bound to one project that acts for the signed-in person (owner or
+ * admin; the server refuses anyone else). The answer is the only time the token is ever sent.
+ */
+export async function issueAgentToken(orgId: string, input: { projectId: string; scopes: AgentScope[]; clientName: string }): Promise<IssuedAgentToken> {
+  const res = await studioFetch(`${orgPath(orgId)}/mcp-tokens`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  const body = await readJsonOrThrow<{ token?: unknown; id?: unknown; clientName?: unknown; projectId?: unknown; scopes?: unknown }>(
+    res,
+    "Failed to connect the agent",
+  );
+  if (typeof body.token !== "string" || typeof body.id !== "string") throw new StudioApiError(res.status, "REQUEST_FAILED", "The answer had no token");
+  return {
+    token: body.token,
+    id: body.id,
+    clientName: typeof body.clientName === "string" ? body.clientName : input.clientName,
+    projectId: typeof body.projectId === "string" ? body.projectId : input.projectId,
+    scopes: Array.isArray(body.scopes) ? (body.scopes.filter((s) => typeof s === "string") as AgentScope[]) : input.scopes,
+  };
+}
+
 /** `PATCH /api/orgs/:orgId/mcp-tokens/:tokenId`: replaces the agent's scopes (one to four). */
 export async function updateAgentScopes(orgId: string, tokenId: string, scopes: AgentScope[]): Promise<AgentTokenSummary> {
   const res = await studioFetch(`${orgPath(orgId)}/mcp-tokens/${encodeURIComponent(tokenId)}`, {

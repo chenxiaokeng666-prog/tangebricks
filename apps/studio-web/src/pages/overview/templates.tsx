@@ -1,4 +1,5 @@
 import { ArrowCounterClockwiseIcon, FileIcon, RobotIcon } from "@phosphor-icons/react";
+import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import type { Ref } from "react";
 import type { StarterTemplate } from "../../api.ts";
@@ -13,7 +14,6 @@ import { ErrorState } from "../../ui/error-state.tsx";
 import { Link } from "../../ui/link.tsx";
 import { PageHeader } from "../../ui/page-header.tsx";
 import { toast } from "../../ui/toast.tsx";
-import { ConnectAgentDialog } from "./connect-agent.tsx";
 import { brickNames, templateExtras } from "./state.ts";
 
 // Story 8.9 (EXPERIENCE.md Overview, empty project; J1): "What are you building?" An empty project offers the starter
@@ -22,14 +22,14 @@ import { brickNames, templateExtras } from "./state.ts";
 // endpoint; a toast says "Added <name>" with Undo, which goes back to the revision before for as long as the template's
 // revision is the latest, and becomes a link to History once something newer lands (never a silent multi-revert).
 // Review fixes: the picker shows only for a blank project (index.tsx, data/templates.ts `isBlankProject`), and the apply
-// re-reads the project first; "Connect your coding agent" opens the connection setup; focus moves with the page.
+// re-reads the project first; "Connect your coding agent" opens the Agents page's Connect an agent sheet (story 11.14);
+// focus moves with the page.
 
 type Search = { env?: "production" | "sandbox" };
 
 export interface TemplatePickerProps {
   project: string;
   search: Search;
-  orgId: string | null;
   /** The page title's ref, so the page can move focus to it. */
   titleRef?: Ref<HTMLHeadingElement>;
   onStartEmpty: () => void;
@@ -39,7 +39,7 @@ export interface TemplatePickerProps {
   onUndone: () => void;
 }
 
-export function TemplatePicker({ project, search, orgId, titleRef, onStartEmpty, onApplied, onUndone }: TemplatePickerProps) {
+export function TemplatePicker({ project, search, titleRef, onStartEmpty, onApplied, onUndone }: TemplatePickerProps) {
   const templates = useTemplates();
   const apply = useApplyTemplate(project);
   const gate = useCan("apply_template");
@@ -49,7 +49,9 @@ export function TemplatePicker({ project, search, orgId, titleRef, onStartEmpty,
   const [picked, setPicked] = useState<StarterTemplate | null>(null);
   // The revision a template made, until the store shows it: no second template can go in meanwhile.
   const [applied, setApplied] = useState<number | null>(null);
-  const [connecting, setConnecting] = useState(false);
+  const navigate = useNavigate();
+  // Story 11.14: connecting an agent happens in one place, the Agents page's Connect an agent sheet.
+  const connectAgent = () => void navigate({ to: "/p/$project/agents", params: { project }, search: { ...search, connect: "1" } });
 
   const pick = async (template: StarterTemplate) => {
     setPicked(template);
@@ -159,14 +161,13 @@ export function TemplatePicker({ project, search, orgId, titleRef, onStartEmpty,
       </section>
 
       <section aria-label="Other ways to start" className="flex min-w-0 flex-wrap items-center gap-3">
-        <Button icon={RobotIcon} onClick={() => setConnecting(true)} data-testid="overview-connect-agent">
+        <Button icon={RobotIcon} onClick={connectAgent} data-testid="overview-connect-agent">
           Connect your coding agent
         </Button>
         <Button icon={FileIcon} onClick={onStartEmpty} data-testid="overview-start-empty">
           Start empty
         </Button>
       </section>
-      <ConnectAgentDialog open={connecting} onOpenChange={setConnecting} project={project} orgId={orgId} />
     </div>
   );
 }
