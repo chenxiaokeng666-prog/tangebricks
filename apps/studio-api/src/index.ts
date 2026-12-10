@@ -12047,10 +12047,11 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     // Story 11.4: Production is reached by promoting what Preview runs, so its plan is the promote's plan: Preview's
     // deployed build (its diff, majors, destructive migrations and notes), as POST promote ships it. With nothing on
     // Preview yet, the plan is of the head revision, as before.
-    const previewBuildHash =
+    const previewEnv =
       envName === "production"
-        ? ((await listProjectDeployEnvironments(db, { orgId: authz.orgId, projectId: project })).find((e) => e.envName === "preview")?.buildHash ?? undefined)
-        : undefined;
+        ? ((await listProjectDeployEnvironments(db, { orgId: authz.orgId, projectId: project })).find((e) => e.envName === "preview") ?? null)
+        : null;
+    const previewBuildHash = previewEnv?.buildHash ?? undefined;
     const ctx = await buildEnvironmentPlanContext({
       env: c.env,
       project,
@@ -12113,7 +12114,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         project,
         orgId: authz.orgId,
         envName,
-        revision: ctx.current.revision,
+        // Story 11.4: a plan of Preview's build is of the revision that build was made from (what ships), not the head's.
+        revision: previewBuildHash && typeof previewEnv?.deployedRev === "number" ? previewEnv.deployedRev : ctx.current.revision,
         deployedRev: ctx.envRecord.deployedRev,
         codeHash: ctx.codeHash,
         graphHash: ctx.graphHash,

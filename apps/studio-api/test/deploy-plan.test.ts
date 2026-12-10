@@ -500,6 +500,9 @@ describe("Story 5.3 — Pre-deploy Plan & Diff, Destructive-Migration Guard, and
     const productionPlan = (await (await call("/environments/production/plan", {})).json()) as Plan;
     expect(productionPlan.worker.nextBuildHash).toBe(preview.buildHash);
     expect(productionPlan.promotedFromEnv).toBe("preview");
+    // the revision Preview's build was made from, not the head's (the edit made a newer one)
+    expect(previewPlan.revision).toBeGreaterThan(preview.deployedRev!);
+    expect(productionPlan.revision).toBe(preview.deployedRev);
     expect(productionPlan.reusedCachedBuild).toBe(true);
 
     // The promote ships exactly that build.

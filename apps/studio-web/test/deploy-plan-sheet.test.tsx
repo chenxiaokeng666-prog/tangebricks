@@ -540,7 +540,8 @@ describe("Deploy plan sheet (story 11.3)", () => {
     );
     // Story 11.4: Production's plan is of the build Preview runs (the server plans it so), and says so.
     const PREVIEW_BUILD = "prev99887766aabbccdd";
-    const productionPlan = planBody({ secrets: [], blockers: [], envName: "production", reusedCachedBuild: true, promotedFromEnv: "preview" });
+    // The head is r9; Preview runs r8's build, which is what the promote ships: the plan says r8.
+    const productionPlan = planBody({ secrets: [], blockers: [], envName: "production", revision: 8, reusedCachedBuild: true, promotedFromEnv: "preview" });
     route("POST", "/api/projects/acme/environments/production/plan", { ...productionPlan, worker: { ...productionPlan.worker, nextBuildHash: PREVIEW_BUILD } });
     route(
       "POST",
@@ -559,6 +560,10 @@ describe("Deploy plan sheet (story 11.3)", () => {
     expect((await screen.findByTestId("deploy-plan-reused-build")).textContent).toBe(
       `Promotes Preview's build ${PREVIEW_BUILD.slice(0, 12)}. Nothing is rebuilt.`,
     );
+    // Every revision the sheet shows for this plan is Preview's (r8), never the head's
+    await waitFor(() => expect(screen.getByTestId("deploy-plan-reason").textContent).toBe("Deploys revision r8 to Production."));
+    expect(screen.getByTestId("download-openapi-btn").getAttribute("data-openapi-url")).toBe("/api/projects/acme/openapi.json?rev=8");
+    expect(sheet().textContent).not.toContain("r9");
     fireEvent.click(screen.getByTestId("deploy-plan-deploy"));
     await waitFor(() => expect(sheet().getAttribute("data-state")).toBe("deployed"));
     expect(screen.getByTestId("deploy-plan-progress").textContent).toContain(
