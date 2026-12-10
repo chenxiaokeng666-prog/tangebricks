@@ -1,6 +1,8 @@
 import type { D1Like, D1Statement } from "@tangebricks/sdk";
 import { effectiveRateLimit, hitRateLimit, rateLimitStorageKey } from "@tangebricks/sdk";
 import { z } from "zod";
+import { vapidConfig } from "./vapid-config.ts";
+import type { VapidEnv } from "./vapid-config.ts";
 
 // Story 12.2 (architecture AD-8, AD-11; epic R9): web push subscriptions, stored per user and org, one row per device.
 //
@@ -104,11 +106,14 @@ export function pushSubscriptionProblem(body: PushSubscribeBody): string | null 
   return null;
 }
 
-/** The configured VAPID public key and its id (the first 16 hex characters of its sha256), or null when push is off. */
-export async function pushPublicKey(env: { VAPID_PUBLIC_KEY?: string }): Promise<{ publicKey: string; keyId: string } | null> {
-  const publicKey = env.VAPID_PUBLIC_KEY?.trim();
-  if (!publicKey || !isP256PublicKey(publicKey)) return null;
-  return { publicKey, keyId: (await sha256Hex(publicKey)).slice(0, 16) };
+/**
+ * The VAPID public key and its id (the first 16 hex characters of its sha256), or null when push is off. Story 12.3:
+ * only when the whole configuration checks out (vapid-config.ts: the private key matches, the subject is set), so no
+ * browser subscribes to a key Studio can't push with. Never the private key.
+ */
+export async function pushPublicKey(env: VapidEnv): Promise<{ publicKey: string; keyId: string } | null> {
+  const config = await vapidConfig(env);
+  return config ? { publicKey: config.publicKey, keyId: config.keyId } : null;
 }
 
 async function sha256Hex(value: string): Promise<string> {

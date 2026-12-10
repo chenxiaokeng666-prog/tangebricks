@@ -100,6 +100,7 @@
     "fidelity:check": "node scripts/measure-importer-fidelity.ts --check",
     "catalog:build": "node scripts/build-catalog.ts",
     "kit:build": "node scripts/kit-build.ts",
+    "vapid:keys": "node scripts/vapid-keys.ts",
     "catalog:conformance": "node scripts/check-manifests.ts",
     "check:brick-claims": "node scripts/check-brick-claims.ts",
     "auth:hash-bench": "node scripts/measure-password-hash.ts",
