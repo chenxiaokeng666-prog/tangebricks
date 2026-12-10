@@ -6,6 +6,7 @@ import { PHONE_COPY } from "../copy/phone.ts";
 import { PhoneDeploys } from "./deploys/index.tsx";
 import { PhoneInboxItem } from "./inbox/item.tsx";
 import { PhoneInboxList } from "./inbox/list.tsx";
+import { PhoneOverview } from "./overview/index.tsx";
 
 // Story 12.1 (AD-12; epic 12 Notes, 2026-12-10): the phone frame never renders the router Outlet's desktop page. It maps
 // the matched route to a phone page here; every route without one shows "Open on desktop". So no canvas, inspector or
@@ -46,6 +47,7 @@ export type PhonePage = ComponentType<{ project: string }>;
 
 /** The phone pages, by route. Every other route shows "Open on desktop" until its phone story lands. */
 const PHONE_PAGES: Partial<Record<StudioRouteId, PhonePage>> = {
+  "/p/$project/overview": PhoneOverview, // story 12.8
   "/p/$project/inbox": PhoneInboxList,
   "/p/$project/inbox/$itemId": PhoneInboxItem,
   "/p/$project/deploys": PhoneDeploys, // story 12.13
