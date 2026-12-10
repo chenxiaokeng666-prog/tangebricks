@@ -7,7 +7,7 @@ import { RECORDS_COPY, WALLET_LEDGER_COPY } from "../../copy/data.ts";
 import { describeError } from "../../copy/errors.ts";
 import { useRecordWorkspaces } from "../../data/records.ts";
 import { LEDGER_WINDOW, formatCreditChange, formatCredits, useWalletLedger } from "../../data/wallet-ledger.ts";
-import { DEFAULT_VIEW, hrefForState } from "../../navigation.ts";
+import { DEFAULT_LOGS_FILTERS, DEFAULT_VIEW, hrefForState } from "../../navigation.ts";
 import type { StudioView } from "../../navigation.ts";
 import { getActiveOrg, useStudioStore } from "../../store.ts";
 import { ErrorState } from "../../ui/error-state.tsx";
@@ -21,7 +21,8 @@ import { WALLET_BRICK } from "./tables.ts";
 // Story 10.11 (EXPERIENCE.md Data, State Patterns; AD-7, AD-10; R11, R13): the wallet ledger under "System ledgers".
 // The environment and workspace wells (the URL's `env` and `ws`, shared with Records), the lock and its reason, the
 // balance, the 30-day net change and this period's usage, then the journal in the ui Table, each entry linking to the run
-// behind it (its replay URL, story 9.8). It is read-only in every environment and for every role: the page offers no
+// behind it (its replay URL, story 9.8) and to the run's logs in Monitor (story 11.9: Monitor's Logs tab filtered to the
+// run; Monitor's Runs tab has no run filter). It is read-only in every environment and for every role: the page offers no
 // write, and the data browser refuses one (LEDGER_IMMUTABLE_READ_ONLY).
 
 const ENVIRONMENTS: StudioView["environment"][] = ["preview", "production", "sandbox"];
@@ -45,6 +46,9 @@ export function WalletLedger({ onOpenBrick }: WalletLedgerProps) {
   const view = useStudioStore((s) => s.view);
   const setView = useStudioStore((s) => s.setView);
   const startRunReplay = useStudioStore((s) => s.startRunReplay);
+  const activeProposalId = useStudioStore((s) => s.activeProposalId);
+  const requestedProposalId = useStudioStore((s) => s.requestedProposalId);
+  const openRunInMonitor = useStudioStore((s) => s.openRunInMonitor);
   const environment = view.environment;
   const selectedWorkspace = view.browserWorkspace;
   const orgId = getActiveOrg({ orgs, activeOrgId })?.id;
@@ -85,6 +89,27 @@ export function WalletLedger({ onOpenBrick }: WalletLedgerProps) {
       requestedProposalId: null,
       view: { ...DEFAULT_VIEW, environment: view.environment, replayRun: runId },
     }) ?? "#";
+  // Story 11.9: the run's logs in Monitor (its Logs tab filtered to the run, as the replay's Open in Monitor opens), as
+  // a real URL too; it keeps the environment the runs are read in and the suggested change under review. A plain click
+  // goes through the store, as the replay link does.
+  const logsHref = (runId: string): string =>
+    hrefForState({
+      activeOrgId,
+      orgs,
+      activeProjectId,
+      activeNav: "monitor",
+      selection: null,
+      activeWorkflowId: null,
+      runHistoryDrawerOpen: false,
+      activeProposalId,
+      requestedProposalId,
+      view: { ...DEFAULT_VIEW, environment: env, monitorTab: "logs", monitorLogs: { ...DEFAULT_LOGS_FILTERS, runId } },
+    }) ?? "#";
+  const openLogs = (event: MouseEvent<HTMLAnchorElement>, runId: string) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openRunInMonitor({ runId });
+  };
   const openRun = (event: MouseEvent<HTMLAnchorElement>, entry: WorkspaceLedgerEntryPayload) => {
     if (!entry.runId || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
@@ -130,19 +155,39 @@ export function WalletLedger({ onOpenBrick }: WalletLedgerProps) {
       value: (e) => e.runId ?? null,
       cell: (e) =>
         e.runId ? (
-          <a href={replayHref(e.runId)} data-testid={`wallet-ledger-run-${e.entryId}`} className={RUN_LINK_CLASS} onClick={(event) => openRun(event, e)}>
-            {/* The visible run id is part of the link's name (WCAG 2.5.3), after what the link does. */}
-            <span className="sr-only">{WALLET_LEDGER_COPY.openRun}</span> {e.runId}
-            {e.nodeId ? (
-              <>
-                {" "}
-                <span aria-hidden="true" className="text-text-muted">
-                  ·
-                </span>{" "}
-                <span className="sr-only">{WALLET_LEDGER_COPY.atStep}</span> <span className="text-text-muted">{e.nodeId}</span>
-              </>
-            ) : null}
-          </a>
+          // The run id gives way (truncated, whole in its title and its link's name) so the Logs link always shows.
+          <span className="flex min-w-0 items-baseline gap-3">
+            <a
+              href={replayHref(e.runId)}
+              title={e.runId}
+              data-testid={`wallet-ledger-run-${e.entryId}`}
+              className={cn(RUN_LINK_CLASS, "min-w-0 truncate")}
+              onClick={(event) => openRun(event, e)}
+            >
+              {/* The visible run id is part of the link's name (WCAG 2.5.3), after what the link does. */}
+              <span className="sr-only">{WALLET_LEDGER_COPY.openRun}</span> {e.runId}
+              {e.nodeId ? (
+                <>
+                  {" "}
+                  <span aria-hidden="true" className="text-text-muted">
+                    ·
+                  </span>{" "}
+                  <span className="sr-only">{WALLET_LEDGER_COPY.atStep}</span> <span className="text-text-muted">{e.nodeId}</span>
+                </>
+              ) : null}
+            </a>
+            <a
+              href={logsHref(e.runId)}
+              aria-label={WALLET_LEDGER_COPY.runLogsLabel(e.runId)}
+              data-testid={`wallet-ledger-run-logs-${e.entryId}`}
+              className={cn(RUN_LINK_CLASS, "shrink-0 type-body")}
+              onClick={(event) => {
+                if (e.runId) openLogs(event, e.runId);
+              }}
+            >
+              {WALLET_LEDGER_COPY.runLogs}
+            </a>
+          </span>
         ) : (
           <span className="text-text-muted">
             <span aria-hidden="true">—</span>

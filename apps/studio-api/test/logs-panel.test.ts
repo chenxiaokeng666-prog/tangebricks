@@ -16,6 +16,7 @@ import { appWithPlaceholderExecutors as studioApp } from "./placeholder-executor
 import type { StudioApiEnv } from "../src/index.ts";
 import { seedPreviewWorkspace } from "./preview-workspace-seed.ts";
 import { activateTestSandbox } from "./sandbox-data-store.ts";
+import { joinOrgDirectly } from "./org-member.ts";
 
 const rawEnv = env as unknown as StudioApiEnv;
 const studioDb = rawEnv.STUDIO_DB as D1Like;
@@ -136,14 +137,7 @@ describe("Story 6.3 — Studio API Structured Logs & Errors Panel (/api/projects
     };
     viewerToken = viewerData.token;
 
-    const addMemberRes = await callStudio(`/api/orgs/${orgId}/members`, {
-      token: ownerToken,
-      body: {
-        userId: viewerData.user.id,
-        role: "viewer",
-      },
-    });
-    expect(addMemberRes.status).toBe(201);
+    await joinOrgDirectly(studioDb, orgId, viewerData.user.id, "viewer");
 
     await callStudio(`/api/orgs/${orgId}/projects`, {
       token: ownerToken,

@@ -12,6 +12,7 @@ import type {
   SemanticDiffPayload,
   StudioConnectionRequest,
   StudioOrg,
+  StudioOrgRole,
   StudioProjectSummary,
   StudioSecretKind,
   StudioSecretMetadata,
@@ -1767,6 +1768,10 @@ interface StudioActionErrorPayload {
   requiredMigrationNames?: string[];
   refusals?: UpgradeRefusalPayload[];
   requiresAcknowledgement?: string[];
+  /** Story 11.5: a rollback whose code went back while its data restore failed or is unknown. */
+  codeRolledBack?: boolean;
+  dataRestored?: boolean | "unknown";
+  deployId?: string;
 }
 
 /** Story 6.2: a refused plan, with the refusal's code and, for an unacknowledged major, its per-brick details. */
@@ -2159,6 +2164,10 @@ export type RollbackExecutionResponse =
         message: string;
         refusals?: UpgradeRefusalPayload[];
         requiresAcknowledgement?: string[];
+        /** Story 11.5: the code went back, but the data restore failed (false) or its outcome is unknown. */
+        codeRolledBack?: boolean;
+        dataRestored?: boolean | "unknown";
+        deployId?: string;
       };
       plan?: DeployPlanPayload;
       rollback?: RollbackReviewPayload;
@@ -2177,6 +2186,8 @@ export async function rollbackProjectEnvironment(
     orgId?: string;
     /** Story 6.2: the major brick upgrades a roll forward acknowledges (`<brick>@<major>`). */
     acknowledgeUpgrades?: string[];
+    /** Story 11.5: the deploy the dry run showed as live; a newer one live now is refused (ROLLBACK_LIVE_CHANGED). */
+    expectedCurrentDeploymentId?: string | null;
   },
 ): Promise<RollbackExecutionResponse> {
   const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(envName)}/rollback`, {
@@ -2200,6 +2211,9 @@ export async function rollbackProjectEnvironment(
       message: errObj.message ?? "Rollback failed",
       ...(errObj.refusals ? { refusals: errObj.refusals } : {}),
       ...(errObj.requiresAcknowledgement ? { requiresAcknowledgement: errObj.requiresAcknowledgement } : {}),
+      ...(errObj.codeRolledBack === true ? { codeRolledBack: true } : {}),
+      ...(errObj.dataRestored !== undefined ? { dataRestored: errObj.dataRestored } : {}),
+      ...(errObj.deployId ? { deployId: errObj.deployId } : {}),
     },
     plan: data.plan as DeployPlanPayload | undefined,
     ...(data.rollback ? { rollback: data.rollback as RollbackReviewPayload } : {}),
@@ -3463,6 +3477,108 @@ export function applyTemplate(project: string, blueprint: BlueprintState, templa
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Story 11.16: the org's members and invites (the 11.15 members API, with invites), and the signed-in person's own
+// invites. Adding someone who is not a member is an invite they accept in Studio.
+
+interface OrgMember {
+  userId: string;
+  name: string | null;
+  /** Only owners and admins get emails. */
+  email?: string | null;
+  role: StudioOrgRole;
+  joinedAt: string;
+}
+
+interface OrgInvite {
+  id: string;
+  /** The email the admin typed. */
+  email: string;
+  role: StudioOrgRole;
+  invitedBy: { userId: string; name: string | null };
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface OrgMembersPayload {
+  members: OrgMember[];
+  /** Open invites; only owners and admins get them. */
+  invites?: OrgInvite[];
+}
+
+/** `GET /api/orgs/:orgId/members`: any member. */
+export async function fetchOrgMembers(orgId: string): Promise<OrgMembersPayload> {
+  const res = await studioFetch(`${orgPath(orgId)}/members`, { credentials: "include" });
+  const data = await readJsonOrThrow<OrgMembersPayload>(res, "Failed to load members");
+  return { members: data.members ?? [], ...(data.invites ? { invites: data.invites } : {}) };
+}
+
+/**
+ * `POST /api/orgs/:orgId/members` by email: an existing member's role changes (201); anyone else gets an invite (202),
+ * the same answer whether or not the email has an account.
+ */
+export async function inviteOrgMember(orgId: string, email: string, role: StudioOrgRole): Promise<{ kind: "invited" | "member" }> {
+  const res = await studioFetch(`${orgPath(orgId)}/members`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, role }),
+  });
+  await readJsonOrThrow<unknown>(res, "Failed to add the member");
+  return { kind: res.status === 202 ? "invited" : "member" };
+}
+
+/** `PATCH /api/orgs/:orgId/members/:userId`. */
+export async function changeOrgMemberRole(orgId: string, userId: string, role: StudioOrgRole): Promise<void> {
+  const res = await studioFetch(`${orgPath(orgId)}/members/${encodeURIComponent(userId)}`, {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ role }),
+  });
+  await readJsonOrThrow<unknown>(res, "Failed to change the role");
+}
+
+/** `DELETE /api/orgs/:orgId/members/:userId`. */
+export async function removeOrgMember(orgId: string, userId: string): Promise<void> {
+  const res = await studioFetch(`${orgPath(orgId)}/members/${encodeURIComponent(userId)}`, { method: "DELETE", credentials: "include" });
+  await readJsonOrThrow<unknown>(res, "Failed to remove the member");
+}
+
+/** `DELETE /api/orgs/:orgId/invites/:inviteId`. */
+export async function cancelOrgInvite(orgId: string, inviteId: string): Promise<void> {
+  const res = await studioFetch(`${orgPath(orgId)}/invites/${encodeURIComponent(inviteId)}`, { method: "DELETE", credentials: "include" });
+  await readJsonOrThrow<unknown>(res, "Failed to cancel the invite");
+}
+
+export interface MyInvite {
+  id: string;
+  orgId: string;
+  orgName: string;
+  role: StudioOrgRole;
+  invitedByName: string | null;
+  createdAt: string;
+  expiresAt: string;
+}
+
+/** `GET /api/me/invites`: the signed-in person's open invites. */
+export async function fetchMyInvites(): Promise<MyInvite[]> {
+  const res = await studioFetch("/api/me/invites", { credentials: "include" });
+  return (await readJsonOrThrow<{ invites: MyInvite[] }>(res, "Failed to load invites")).invites ?? [];
+}
+
+/**
+ * `POST /api/me/invites/:inviteId/accept` or `/decline`. An accept names the role the person saw (`expectedRole`); if
+ * the invite changed meanwhile the server answers 409 INVITE_CHANGED and nothing happens.
+ */
+export async function answerMyInvite(inviteId: string, answer: "accept" | "decline", expectedRole: StudioOrgRole): Promise<void> {
+  const res = await studioFetch(`/api/me/invites/${encodeURIComponent(inviteId)}/${answer}`, {
+    method: "POST",
+    credentials: "include",
+    ...(answer === "accept" ? { headers: { "content-type": "application/json" }, body: JSON.stringify({ expectedRole }) } : {}),
+  });
+  await readJsonOrThrow<unknown>(res, answer === "accept" ? "Failed to accept the invite" : "Failed to decline the invite");
+}
+
 // Story 11.13: the org's agents (MCP tokens), from the 11.12 API: the list, a scope change and a revoke.
 
 export type AgentScope = "read" | "edit" | "deploy" | "connect";

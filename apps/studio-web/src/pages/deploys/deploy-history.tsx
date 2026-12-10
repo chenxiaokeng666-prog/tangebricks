@@ -11,7 +11,7 @@ import type { DeployEnvironment } from "./deploy-face.ts";
 
 // Story 11.1 (EXPERIENCE.md Deploys; component-specs 10): the deploy history of the environment the page shows, from the
 // deployments API (newest first), or for the sandbox its latest deploy from the sandbox API (it keeps only that one).
-// Every row but the live one can be rolled back to, through the legacy rollback dialog, for a role that may roll back.
+// Every row but the live one can be rolled back to, through the rollback sheet (story 11.5), for a role that may roll back.
 
 interface HistoryRow {
   id: string;

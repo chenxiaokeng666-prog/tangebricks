@@ -1,6 +1,8 @@
 import { MONITOR_COPY } from "../../copy/monitor.ts";
 import type { MonitorWindow } from "../../navigation.ts";
 import { Link } from "../../ui/link.tsx";
+import { failedRunsSearch } from "../_shared/monitor-links.ts";
+import type { CarriedSearch } from "../_shared/monitor-links.ts";
 
 // Story 11.7: what Monitor's Runs and Failing tabs share: the page's link context, a workflow's name, and the two links every run and failing workflow carries: to the run's replay on the canvas, and
 // to the Runs tab filtered to a workflow's failed runs.
@@ -13,7 +15,7 @@ export interface MonitorLinkContext {
   /** Monitor's health window, which Failing lists over. */
   window: MonitorWindow;
   /** What a link to another page keeps (AD-2): the environment (Preview omitted) and the suggested change under review. */
-  carried: { env?: "production"; proposal?: string };
+  carried: CarriedSearch;
   /** The project's workflows, for their names and the workflow filter. */
   workflows: ReadonlyArray<{ id: string; name: string }>;
 }
@@ -24,14 +26,8 @@ export function workflowName(workflows: MonitorLinkContext["workflows"], workflo
 }
 
 /** The Runs tab's search for one workflow's failed runs over Monitor's window (the window kept, as the counts are its). */
-export function failedRunsSearch(context: MonitorLinkContext, workflowId: string) {
-  return {
-    ...context.carried,
-    ...(context.window !== "24h" ? { window: context.window } : {}),
-    status: "failed" as const,
-    workflow: workflowId,
-    since: context.window,
-  };
+export function failedRunsSearchIn(context: MonitorLinkContext, workflowId: string) {
+  return failedRunsSearch(context.carried, context.window, workflowId);
 }
 
 /** A run's id, linking to its replay on the canvas (story 9.8's URL). */
@@ -56,7 +52,7 @@ export function FailedRunsLink({ context, workflowId, testId }: { context: Monit
     <Link
       to="/p/$project/monitor"
       params={{ project: context.project }}
-      search={failedRunsSearch(context, workflowId)}
+      search={failedRunsSearchIn(context, workflowId)}
       aria-label={MONITOR_COPY.failing.showRuns(name)}
       data-testid={testId}
     >

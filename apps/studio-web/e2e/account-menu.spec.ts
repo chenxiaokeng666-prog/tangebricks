@@ -125,9 +125,10 @@ test.describe("Story 7.14: the account menu", () => {
     await expect(header).toContainText(/Owner in /);
     await expect(header.locator("a")).toHaveCount(0);
     await expect(menu.getByRole("group", { name: "Switch org" })).toBeVisible();
+    // Story 11.16: Members is on, and opens Settings on its Members section (checked in settings-members.spec.ts).
     const members = menu.getByTestId("account-members");
-    await expect(members).toHaveAttribute("aria-disabled", "true");
-    await expect(members).toContainText("Members and roles arrive with Settings");
+    await expect(members).not.toHaveAttribute("aria-disabled", "true");
+    await expect(members).toHaveText("Members");
     await expect(menu.getByTestId("account-sign-out")).toHaveText("Sign out");
     await expectAxeClean(page, '[data-slot="menu"]');
 
@@ -328,6 +329,7 @@ test.describe("Story 7.14: the account menu in the gallery", () => {
       ["owner", "Owner in Sample Labs"],
       ["viewer", "Viewer in Partner Co"],
       ["failed-sign-out", "Owner in Sample Labs"],
+      ["invited", "Owner in Sample Labs"],
     ];
     for (const [state, role] of rows) {
       const cell = page.getByTestId(`gallery-shell-account-${state}`);
@@ -337,7 +339,8 @@ test.describe("Story 7.14: the account menu in the gallery", () => {
       const menu = page.getByRole("menu");
       await expect(menu.getByTestId("account-menu-header")).toHaveText(/Sample User.*sample\.user@example\.com.*/);
       await expect(menu.getByTestId("account-menu-header")).toContainText(role);
-      await expect(menu.getByTestId("account-members")).toContainText("Members and roles arrive with Settings");
+      await expect(menu.getByTestId("account-members")).toHaveText("Members");
+      if (state === "invited") await expect(menu.getByTestId("account-invite-inv_sample")).toContainText("Join Northwind");
       await expectAxeClean(page, '[data-slot="menu"]');
       if (state === "failed-sign-out") {
         await page.keyboard.press("Escape");

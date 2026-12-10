@@ -3,8 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApprovalRequestRecord, DeployPlanPayload, EnvironmentDeploymentRecordPayload } from "../src/api.ts";
 import { DeployPlanModal } from "../src/components/DeployPlanModal.tsx";
-import { RollbackModal } from "../src/components/RollbackModal.tsx";
 import { majorUpgradesOf, mergeAcknowledgements } from "../src/components/UpgradeAcknowledgement.tsx";
+import { RollbackSheet } from "../src/pages/deploys/rollback-sheet.tsx";
 import { ApprovalDetail } from "../src/pages/inbox/approval-detail.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { PRESET_BLUEPRINTS } from "../src/types.ts";
@@ -109,6 +109,18 @@ function mockStudio(opts: { planRefuses: boolean }) {
   });
   return calls;
 }
+
+/** Story 11.5: the rollback sheet (which replaced the rollback dialog), with its own query client. */
+function rollbackSheet(target: EnvironmentDeploymentRecordPayload, client: QueryClient) {
+  return (
+    <QueryClientProvider client={client}>
+      <RollbackSheet open project="acme-saas" orgId="org_acme" envName="preview" target={target} current={null} onClose={() => {}} />
+    </QueryClientProvider>
+  );
+}
+/** A ui Button that can't run stays focusable: it says so with aria-disabled. */
+const isDisabled = (el: HTMLElement) => el.hasAttribute("disabled") || el.getAttribute("aria-disabled") === "true";
+const sheetClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 describe("major upgrade acknowledgement (story 6.2)", () => {
   beforeEach(() => {
@@ -229,16 +241,16 @@ describe("major upgrade acknowledgement (story 6.2)", () => {
       codeHash: "f".repeat(64),
       graphHash: "0".repeat(64),
     } as unknown as EnvironmentDeploymentRecordPayload;
-    render(<RollbackModal open projectSlug="acme-saas" orgId="org_acme" envName="preview" targetDeployment={target} onClose={() => {}} />);
+    render(rollbackSheet(target, sheetClient()));
 
     const panel = await screen.findByTestId("rollback-upgrade-ack");
     expect(panel.textContent).toContain("brick-a: 1.4.0 → 2.0.0 (major)");
-    expect((screen.getByTestId("confirm-rollback-button") as HTMLButtonElement).disabled).toBe(true);
+    expect(isDisabled(screen.getByTestId("confirm-rollback-button"))).toBe(true);
     fireEvent.click(screen.getByTestId("rollback-upgrade-ack-checkbox-brick-a"));
     fireEvent.click(screen.getByTestId("rollback-upgrade-ack-checkbox-brick-b"));
     fireEvent.click(screen.getByTestId("rollback-upgrade-ack-confirm"));
     await screen.findByTestId("rollback-acknowledged-upgrades");
-    await waitFor(() => expect((screen.getByTestId("confirm-rollback-button") as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect(isDisabled(screen.getByTestId("confirm-rollback-button"))).toBe(false));
     fireEvent.click(screen.getByTestId("confirm-rollback-button"));
     await screen.findByTestId("rollback-success-banner");
     expect(calls.map((c) => [c.dryRun === true, c.acknowledgeUpgrades])).toEqual([
@@ -384,11 +396,10 @@ describe("major upgrade acknowledgement (story 6.2)", () => {
         codeHash: "f".repeat(64),
         graphHash: "0".repeat(64),
       }) as unknown as EnvironmentDeploymentRecordPayload;
-    const { rerender } = render(
-      <RollbackModal open projectSlug="acme-saas" orgId="org_acme" envName="preview" targetDeployment={target("dep_5")} onClose={() => {}} />,
-    );
+    const client = sheetClient();
+    const { rerender } = render(rollbackSheet(target("dep_5"), client));
     await waitFor(() => expect(dryCalls).toBe(1));
-    rerender(<RollbackModal open projectSlug="acme-saas" orgId="org_acme" envName="preview" targetDeployment={target("dep_4")} onClose={() => {}} />);
+    rerender(rollbackSheet(target("dep_4"), client));
     await screen.findByTestId("rollback-worker-diff-card");
     releaseDry(json(refusalFor([]), 422));
     await new Promise((r) => setTimeout(r, 20));

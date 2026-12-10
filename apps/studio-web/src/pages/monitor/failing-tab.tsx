@@ -8,7 +8,7 @@ import { useStudioStore } from "../../store.ts";
 import { Table } from "../../ui/table.tsx";
 import type { TableColumn } from "../../ui/table.tsx";
 import { runAge, triggerWord } from "../_shared/run-words.ts";
-import { FailedRunsLink, ReplayLink, failedRunsSearch, workflowName } from "./runs-face.tsx";
+import { FailedRunsLink, ReplayLink, failedRunsSearchIn, workflowName } from "./runs-face.tsx";
 import type { MonitorLinkContext } from "./runs-face.tsx";
 
 // Story 11.7 (EXPERIENCE.md Monitor; AD-7; epic R7): Monitor's Failing tab, over Monitor's window. The failing workflows
@@ -38,7 +38,7 @@ export function FailingTab({ context, health }: { context: MonitorLinkContext; h
   const failedRows = failedRuns.data?.runs ?? [];
   const more = failedRuns.data?.hasMore === true;
 
-  const toRuns = (workflowId: string) => void navigate({ to: "/p/$project/monitor", params: { project }, search: failedRunsSearch(context, workflowId) });
+  const toRuns = (workflowId: string) => void navigate({ to: "/p/$project/monitor", params: { project }, search: failedRunsSearchIn(context, workflowId) });
   const showAllRuns = { label: MONITOR_COPY.failing.showAllRuns, icon: ListBulletsIcon, onClick: () => setView({ monitorTab: "runs" }) };
 
   const workflowColumns: TableColumn<FailingWorkflow>[] = [
