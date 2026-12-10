@@ -1,4 +1,5 @@
-import type { CloudflareTokenMetadataSummary, DeployExecutionResponse, DeployPlanPayload } from "../../api.ts";
+import type { CloudflareTokenMetadataSummary, DeployExecutionResponse, DeployPlanPayload, DestructiveMigrationWarningPayload } from "../../api.ts";
+import type { MajorUpgrade } from "../../components/UpgradeAcknowledgement.tsx";
 import { PLAN_SHEET_COPY } from "../../copy/deploys.ts";
 import { errorCopy } from "../../copy/errors.ts";
 import { readinessCopy, subjectFromPath, subjectOfNeed } from "../../copy/readiness.ts";
@@ -329,18 +330,42 @@ export function tokenLine(tokenRef: string | null, tokens: readonly CloudflareTo
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The hand-off to the full plan (upgrade acknowledgements and the destructive confirm stay there until story 11.4).
+// Story 11.4: what the old full plan asked for, now in the sheet: the majors to acknowledge and the data to confirm.
 
-export type FullPlanReason = "major" | "destructive" | null;
+/** A major move the plan's own review names and nobody acknowledged yet (by the review, or the sheet before). */
+export function reviewMajors(plan: DeployPlanPayload | null, acknowledged: readonly string[]): MajorUpgrade[] {
+  return (plan?.upgrades?.review?.bricks ?? [])
+    .filter((b) => b.kind === "major" && b.acknowledgement && !b.acknowledgement.acknowledged)
+    .filter((b) => !acknowledged.includes(b.acknowledgement!.key) && !acknowledged.includes(`${b.id}@${b.to}`))
+    .map((b) => ({ brick: b.id, from: b.from, to: b.to, acknowledge: b.acknowledgement!.key }));
+}
 
-/** Why this deploy must go through the full plan: a major upgrade (planned or refused), or a migration that deletes data. */
-export function fullPlanReason(plan: DeployPlanPayload | null, refusalCode: string | null): FullPlanReason {
-  if (refusalCode === "UPGRADE_MAJOR_REQUIRES_ACK") return "major";
-  // A major upgrade the plan already shows goes to the full plan before any deploy (its acknowledgement is there).
-  if (plan?.upgrades?.review?.bricks.some((b) => b.kind === "major")) return "major";
-  if (plan && plan.d1.destructiveWarnings.length > 0) return "destructive";
-  if (refusalCode === "DESTRUCTIVE_MIGRATION_CONFIRMATION_REQUIRED") return "destructive";
-  return null;
+export interface DestructiveStep {
+  /** Each migration that deletes data, once, in the plan's order: what the confirm sends. */
+  migrationNames: string[];
+  warnings: DestructiveMigrationWarningPayload[];
+}
+
+/**
+ * The data a deploy deletes: the plan's destructive warnings, and a refusal's (DESTRUCTIVE_MIGRATION_CONFIRMATION_REQUIRED)
+ * required migrations when it names more. Null when nothing is deleted.
+ */
+export function destructiveStep(
+  plan: DeployPlanPayload | null,
+  refusal: { code?: string; destructiveWarnings?: DestructiveMigrationWarningPayload[]; requiredMigrationNames?: string[] } | null,
+): DestructiveStep | null {
+  const fromRefusal = refusal?.code === "DESTRUCTIVE_MIGRATION_CONFIRMATION_REQUIRED" ? refusal : null;
+  const warnings = [...(plan?.d1.destructiveWarnings ?? []), ...(fromRefusal?.destructiveWarnings ?? [])];
+  const names = [...new Set([...warnings.map((w) => w.migrationName), ...(fromRefusal?.requiredMigrationNames ?? [])])];
+  if (names.length === 0) return null;
+  const seen = new Set<string>();
+  const unique = warnings.filter((w) => {
+    const key = `${w.migrationName}|${w.kind}|${w.affectedTable}|${w.affectedColumn ?? ""}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return { migrationNames: names, warnings: unique };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

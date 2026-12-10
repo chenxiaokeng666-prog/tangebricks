@@ -1,15 +1,31 @@
-import { ArrowClockwiseIcon, ArrowSquareOutIcon, KeyIcon, RocketLaunchIcon, UserSwitchIcon, WrenchIcon } from "@phosphor-icons/react";
+import {
+  ArrowClockwiseIcon,
+  CaretDownIcon,
+  CaretUpIcon,
+  DownloadSimpleIcon,
+  KeyIcon,
+  RocketLaunchIcon,
+  UserSwitchIcon,
+  WrenchIcon,
+} from "@phosphor-icons/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { RefObject } from "react";
+import { DeployPlanError, downloadProjectOpenApiSpec, getProjectOpenApiUrl } from "../../api.ts";
+import type { DeployExecutionResponse } from "../../api.ts";
+import { UpgradeAcknowledgement, majorUpgradesOf, mergeAcknowledgements } from "../../components/UpgradeAcknowledgement.tsx";
+import type { MajorUpgrade } from "../../components/UpgradeAcknowledgement.tsx";
+import { UpgradeReview } from "../../components/UpgradeReview.tsx";
 import { PLAN_SHEET_COPY, environmentName } from "../../copy/deploys.ts";
 import { describeError, errorCopy } from "../../copy/errors.ts";
 import { readinessCopy, subjectOfIssue } from "../../copy/readiness.ts";
 import { useCloudflareTokens, useRecheckCloudflareToken } from "../../data/cloudflare-tokens.ts";
-import { deployPlanKey, useDeployEnvironment, useDeployInFlight, useDeployPlan } from "../../data/deploy-plan.ts";
-import type { PlanEnvironment } from "../../data/deploy-plan.ts";
+import { deployPlanKey, useDeployEnvironment, useDeployInFlight, useDeployPlan, useLatestDeploy } from "../../data/deploy-plan.ts";
+import type { DeployRequest, PlanEnvironment } from "../../data/deploy-plan.ts";
 import { useCan } from "../../data/permissions.ts";
 import { useReadinessIssues } from "../../data/readiness.ts";
 import { useTryYourApp, useTryYourAppState } from "../../data/sandbox.ts";
+import { useEnvironmentUpgrades } from "../../data/upgrades.ts";
 import { sealNewSecret } from "../../data/secrets.ts";
 import type { SidebarTarget } from "../../shell/sidebar-items.ts";
 import { useStudioStore } from "../../store.ts";
@@ -17,6 +33,7 @@ import { BoundPlan, PlanCounts } from "../../ui/bound-plan.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Callout } from "../../ui/callout.tsx";
 import { CheckList } from "../../ui/check-list.tsx";
+import { Checkbox } from "../../ui/checkbox.tsx";
 import type { CheckListItem } from "../../ui/check-list.tsx";
 import { ErrorState } from "../../ui/error-state.tsx";
 import { Field } from "../../ui/field.tsx";
@@ -25,7 +42,7 @@ import { ProgressSteps } from "../../ui/progress-steps.tsx";
 import type { ProgressStep } from "../../ui/progress-steps.tsx";
 import { Sheet, SheetSection } from "../../ui/sheet.tsx";
 import { Loading, Skeleton } from "../../ui/skeleton.tsx";
-import { deployedSteps, fullPlanReason, planBlocked, planChecks, planParts, planTokenRef, tokenLine, issueTarget } from "./plan-face.ts";
+import { deployedSteps, destructiveStep, issueTarget, planBlocked, planChecks, planParts, planTokenRef, reviewMajors, tokenLine } from "./plan-face.ts";
 import type { PlanCheck } from "./plan-face.ts";
 
 // Story 11.3 (EXPERIENCE.md Deploys, deploy plan sheet; component-specs 12, 21; AD-7, AD-10, AD-13; R2, R17): the deploy
@@ -34,8 +51,13 @@ import type { PlanCheck } from "./plan-face.ts";
 // real check from the cloudflare-tokens API, with Re-check, and no token line for the sandbox); "What changes" as plain
 // resources and the SQL in a code well, through the bound-plan view (8.5); a footer with the reason line, Cancel and
 // Deploy to <environment>; then the deploy's progress. The shell opens it behind can('deploy'), and Deploy asks again.
-// An unacknowledged major upgrade and a migration that deletes data stay in the full (legacy) plan until story 11.4:
-// the sheet says so and opens it.
+// Story 11.4: the rest of the old full plan lives here too. Upgrades: each brick's move with its notes, migrations and
+// settings (the upgrade review), and a major upgrade's acknowledgement, one per brick, before anything deploys; a refused
+// deploy is sent again as it was with the acknowledgements, a refused plan is planned again with them. A deploy that
+// deletes data shows what goes, and Deploy waits for its confirm (inline: no dialog on a sheet); the server requires
+// both. The no-op and hot-apply notes, Production promoting Preview's cached build, and the OpenAPI download. The sheet
+// opens at its Upgrades when asked (the environment chip). A sheet opened while a deploy runs follows it only when it
+// deploys the build this plan shows; another build's deploy is named and Deploy waits.
 
 export type SheetEnvironment = PlanEnvironment | "sandbox";
 
@@ -44,9 +66,11 @@ export interface DeployPlanSheetProps {
   project: string;
   orgId: string | null;
   envName: SheetEnvironment;
+  /** Story 11.4: the section to open at, scrolled to and focused once loaded. */
+  section?: "upgrades";
+  /** Where focus goes when the sheet closes (what opened it when omitted). */
+  finalFocus?: RefObject<HTMLElement | null>;
   onClose: () => void;
-  /** Opens the legacy full plan on this environment (upgrade acknowledgements, the destructive confirm). */
-  onOpenFullPlan: (env: PlanEnvironment) => void;
   /** Goes to where a readiness need is fixed; the sheet closes first. */
   onFix: (target: SidebarTarget) => void;
 }
@@ -139,7 +163,7 @@ export function DeployPlanSheet(props: DeployPlanSheetProps) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Preview and production: the plan, its checks and the deploy.
 
-function PlanSheet({ open, project, orgId, envName, onClose, onOpenFullPlan, onFix }: DeployPlanSheetProps & { envName: PlanEnvironment }) {
+function PlanSheet({ open, project, orgId, envName, section, finalFocus, onClose, onFix }: DeployPlanSheetProps & { envName: PlanEnvironment }) {
   const env = environmentName(envName);
   const now = useNow();
   const reasonId = useId();
@@ -149,13 +173,33 @@ function PlanSheet({ open, project, orgId, envName, onClose, onOpenFullPlan, onF
   const projectState = useStudioStore((s) => s.projectState);
   const commitOps = useStudioStore((s) => s.commitOps);
 
-  const plan = useDeployPlan(project, envName, { orgId, enabled: open });
+  // Story 11.4: every acknowledgement given; the plan's own (a refused plan is asked again with them); the boxes ticked
+  // now; and whether the data a deploy deletes is confirmed (for the migrations it was confirmed for).
+  const [acknowledged, setAcknowledged] = useState<string[]>([]);
+  const [planAcks, setPlanAcks] = useState<string[]>([]);
+  const [ackChecked, setAckChecked] = useState<string[]>([]);
+  const [confirmedFor, setConfirmedFor] = useState<string | null>(null);
+  const [focusAfterAck, setFocusAfterAck] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(section === "upgrades");
+  const [openApiFailed, setOpenApiFailed] = useState(false);
+  const ackHeadingRef = useRef<HTMLHeadingElement>(null);
+  const ackBannerRef = useRef<HTMLParagraphElement>(null);
+  const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
+  const upgradesRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+
+  const plan = useDeployPlan(project, envName, { orgId, enabled: open, acknowledgeUpgrades: planAcks });
+  const upgrades = useEnvironmentUpgrades(project, envName, { orgId, enabled: open });
   const tokens = useCloudflareTokens(orgId, open);
   const recheck = useRecheckCloudflareToken(orgId);
   const deploy = useDeployEnvironment(project, envName, orgId);
-  // A deploy of this environment still running from a sheet closed since: its progress shows here, and no second starts.
-  const inFlight = useDeployInFlight(project, envName);
   const queryClient = useQueryClient();
+
+  // A deploy of this environment still running from a sheet closed since: this sheet follows it to its answer when it
+  // deploys the build this plan shows, and says so (and waits) when it deploys another; it never starts a second one.
+  const inFlight = useDeployInFlight(project, envName);
+  const latest = useLatestDeploy(project, envName);
+  const [followed, setFollowed] = useState<number | null>(() => (latest?.status === "pending" ? latest.submittedAt : null));
 
   // The stub-identity fix: core-auth on (its "paid" profile without an email sender), and the identity set to it.
   const switchIdentity = useMutation({
@@ -172,35 +216,96 @@ function PlanSheet({ open, project, orgId, envName, onClose, onOpenFullPlan, onF
   });
 
   const data = plan.data ?? null;
-  const result = deploy.data ?? null;
+  const shownBuild = data?.worker.nextBuildHash ?? null;
+  // Until the plan shows its build, a running deploy counts as this one (its progress shows; nothing starts).
+  const sameTarget = shownBuild === null || latest?.variables?.buildHash === shownBuild;
+  const ownActive = deploy.status !== "idle";
+  const adopted = !ownActive && followed !== null && latest?.submittedAt === followed && sameTarget ? latest : null;
+  const otherRunning = !ownActive && inFlight && latest?.status === "pending" && !sameTarget ? latest : null;
+
+  const ownError = deploy.isError ? deploy.error : adopted?.status === "error" ? adopted.error : null;
+  const result = deploy.data ?? (adopted?.status === "success" ? (adopted.data ?? null) : null);
   const refusal = result && !result.ok ? result.error : null;
-  const planErrorCode =
-    plan.error && typeof (plan.error as unknown as { code?: unknown }).code === "string" ? (plan.error as unknown as { code: string }).code : null;
-  const handoff = fullPlanReason(data, refusal?.code ?? (data ? null : planErrorCode));
+  const refusedMajors = majorUpgradesOf(refusal);
+  // While the plan is asked again (after an acknowledgement), the last refusal's majors stay shown, less those just
+  // acknowledged, so the panel doesn't vanish and come back.
+  const settledPlanMajors = plan.error instanceof DeployPlanError ? majorUpgradesOf(plan.error) : [];
+  const lastPlanMajors = useRef<MajorUpgrade[]>([]);
+  if (!plan.isFetching) lastPlanMajors.current = settledPlanMajors;
+  const planMajors = plan.isFetching ? lastPlanMajors.current.filter((m) => !acknowledged.includes(m.acknowledge)) : settledPlanMajors;
+  const planReviewMajors = reviewMajors(data, acknowledged);
+  // A deploy refused for a major is sent again by the acknowledgement; a refused plan is asked again; a major the plan's
+  // own review names waits for its acknowledgement before any deploy.
+  const majorsFrom: "deploy" | "plan" | "review" | null =
+    refusedMajors.length > 0 ? "deploy" : planMajors.length > 0 ? "plan" : planReviewMajors.length > 0 ? "review" : null;
+  const pendingMajors = majorsFrom === "deploy" ? refusedMajors : majorsFrom === "plan" ? planMajors : planReviewMajors;
+  const refusedRequest = deploy.variables ?? adopted?.variables ?? null;
+
+  const destructive = destructiveStep(data, refusal);
+  const destructiveKey = destructive ? destructive.migrationNames.join("|") : null;
+  const destructiveConfirmed = destructive !== null && confirmedFor === destructiveKey;
 
   const checks = data ? planChecks(data, project, projectState) : [];
   const parts = data ? planParts(data) : null;
   const token = data ? tokenLine(planTokenRef(data), tokens.data ?? [], now) : null;
-  const deploying = deploy.isPending || inFlight;
+  const deploying = deploy.isPending || (inFlight && otherRunning === null);
   const deployed = result?.ok ? result : null;
-  const failed = deploy.isError || (refusal !== null && handoff === null);
+  const failed = ownError !== null || (refusal !== null && majorsFrom !== "deploy" && refusal.code !== "DESTRUCTIVE_MIGRATION_CONFIRMATION_REQUIRED");
+
+  // After an acknowledgement settles, focus goes to what is there now: the panel's heading while a brick is still
+  // refused, else the acknowledged line (or Cancel).
+  useEffect(() => {
+    if (!focusAfterAck || plan.isFetching || deploying) return;
+    setFocusAfterAck(false);
+    const next = pendingMajors.length > 0 ? ackHeadingRef.current : (ackBannerRef.current ?? cancelRef.current);
+    next?.focus();
+  }, [focusAfterAck, plan.isFetching, deploying, pendingMajors.length]);
+
+  // A deploy that finished while this sheet waited on it (another build's): what is live changed, so the plan loads again.
+  const wasInFlight = useRef(inFlight);
+  useEffect(() => {
+    if (wasInFlight.current && !inFlight && open && !ownActive && adopted === null) void plan.refetch();
+    wasInFlight.current = inFlight;
+  }, [inFlight]);
+
+  // The review: the plan's own (the build it deploys), else the next new revision's from GET upgrades.
+  const planReview = data?.upgrades?.review;
+  const reviewSource: "plan" | "next-revision" = planReview && planReview.bricks.length > 0 ? "plan" : "next-revision";
+  const review = reviewSource === "plan" ? planReview : upgrades.data?.upgradeAvailable ? upgrades.data.review : undefined;
+  const reviewBricks = review?.bricks.length ?? 0;
+  const showUpgrades = reviewBricks > 0 || pendingMajors.length > 0 || acknowledged.length > 0 || (section === "upgrades" && upgrades.isPending);
+
+  // Opened at its Upgrades (the environment chip): once they have loaded, they are scrolled to and focused, once.
+  const focusedSection = useRef(false);
+  useEffect(() => {
+    if (section !== "upgrades" || focusedSection.current || upgrades.isPending || plan.isPending) return;
+    const target = reviewHeadingRef.current ?? ackHeadingRef.current ?? upgradesRef.current;
+    if (!target) return;
+    focusedSection.current = true;
+    target.scrollIntoView?.({ block: "start" });
+    target.focus();
+  }, [section, upgrades.isPending, plan.isPending, reviewBricks, pendingMajors.length]);
 
   // The reason line: why Deploy can't run, or what it will do.
   const reason =
     deployGate.reason ??
-    (deploying
-      ? PLAN_SHEET_COPY.deployingReason
-      : handoff
-        ? PLAN_SHEET_COPY.fullPlan.reason
+    (otherRunning
+      ? PLAN_SHEET_COPY.otherRunningReason
+      : deploying
+        ? PLAN_SHEET_COPY.deployingReason
         : failed
           ? PLAN_SHEET_COPY.planAgainReason
-          : !data
-            ? PLAN_SHEET_COPY.loadingReason
-            : data.action === "noop"
-              ? PLAN_SHEET_COPY.noopReason
-              : planBlocked(data)
-                ? PLAN_SHEET_COPY.blockedReason
-                : null);
+          : pendingMajors.length > 0
+            ? PLAN_SHEET_COPY.acknowledgeReason
+            : !data || plan.isFetching
+              ? PLAN_SHEET_COPY.loadingReason
+              : data.action === "noop"
+                ? PLAN_SHEET_COPY.noopReason
+                : planBlocked(data)
+                  ? PLAN_SHEET_COPY.blockedReason
+                  : destructive && !destructiveConfirmed
+                    ? PLAN_SHEET_COPY.destructive.reason
+                    : null);
   const readyLine = data ? PLAN_SHEET_COPY.readyReason(env, data.revision ?? null) : "";
 
   const tokenItem: CheckListItem | null = token
@@ -262,27 +367,30 @@ function PlanSheet({ open, project, orgId, envName, onClose, onOpenFullPlan, onF
     if (check.kind === "secret" && check.missing) {
       return { ...base, fix: <SecretFix name={check.name} brick={check.brick} onSaved={() => void plan.refetch()} /> };
     }
-    if (check.kind === "upgrades") {
-      return { ...base, action: { label: PLAN_SHEET_COPY.fullPlan.action, icon: ArrowSquareOutIcon, onClick: () => onOpenFullPlan(envName) } };
-    }
     return base;
   };
+
+  const doneSentence = (done: Extract<DeployExecutionResponse, { ok: true }>) =>
+    done.noChanges
+      ? PLAN_SHEET_COPY.progress.noChanges(env, done.revision)
+      : done.promotedFromEnv
+        ? PLAN_SHEET_COPY.progress.promoted(
+            env,
+            done.revision,
+            environmentName(done.promotedFromEnv),
+            (done.buildHash ?? done.deployment.buildHash).slice(0, 12),
+          )
+        : done.liveWithoutRedeploy
+          ? PLAN_SHEET_COPY.progress.hotApplied(env, done.revision)
+          : PLAN_SHEET_COPY.progress.done(env, done.revision);
 
   const progress: ProgressStep[] | null = deploying
     ? [{ id: "deploy", title: PLAN_SHEET_COPY.progress.runningTitle(env), sentence: PLAN_SHEET_COPY.progress.runningSentence(env), state: "running" }]
     : deployed
-      ? [
-          ...deployedSteps(deployed),
-          {
-            id: "deploy",
-            title: PLAN_SHEET_COPY.progress.runningTitle(env),
-            sentence: deployed.noChanges ? PLAN_SHEET_COPY.progress.noChanges(env, deployed.revision) : PLAN_SHEET_COPY.progress.done(env, deployed.revision),
-            state: "done",
-          },
-        ]
+      ? [...deployedSteps(deployed), { id: "deploy", title: PLAN_SHEET_COPY.progress.runningTitle(env), sentence: doneSentence(deployed), state: "done" }]
       : failed
         ? (() => {
-            const err = deploy.isError ? deploy.error : { code: refusal?.code, message: refusal?.message };
+            const err = ownError ?? { code: refusal?.code, message: refusal?.message };
             const described = describeError(err);
             const copy = errorCopy((err as { code?: string }).code ?? null);
             return [
@@ -292,10 +400,7 @@ function PlanSheet({ open, project, orgId, envName, onClose, onOpenFullPlan, onF
                 sentence: copy.known ? copy.sentence : described.text,
                 state: "failed" as const,
                 why: copy.fix ?? described.text,
-                fix: {
-                  label: PLAN_SHEET_COPY.planAgain,
-                  onClick: planAgain,
-                },
+                fix: { label: PLAN_SHEET_COPY.planAgain, onClick: planAgain },
                 ...(described.details ? { details: described.details } : {}),
               },
             ];
@@ -306,27 +411,125 @@ function PlanSheet({ open, project, orgId, envName, onClose, onOpenFullPlan, onF
   function planAgain() {
     const carried = result && !result.ok ? (result.plan ?? null) : null;
     deploy.reset();
-    if (carried) queryClient.setQueryData(deployPlanKey(project, envName), carried);
+    setFollowed(null);
+    if (carried) queryClient.setQueryData(deployPlanKey(project, envName, planAcks), carried);
     else void plan.refetch();
   }
 
+  const request = (acknowledgeUpgrades: readonly string[]): DeployRequest => ({
+    buildHash: shownBuild,
+    revision: data?.revision ?? null,
+    acknowledgeUpgrades,
+    ...(destructive && destructiveConfirmed ? { confirmedMigrationNames: destructive.migrationNames } : {}),
+  });
+
   const send = () => {
-    if (!deployGate.allowed || reason !== null || deploying) return;
-    deploy.mutate();
+    if (!deployGate.allowed || reason !== null || deploying || otherRunning) return;
+    deploy.mutate(request(acknowledged));
   };
-  const handoffCallout = handoff ? (
-    <div data-testid="deploy-plan-full-plan-callout">
-      <Callout
-        variant="warn"
-        title={handoff === "major" ? PLAN_SHEET_COPY.fullPlan.majorTitle : PLAN_SHEET_COPY.fullPlan.destructiveTitle}
-        action={{ label: PLAN_SHEET_COPY.fullPlan.action, icon: ArrowSquareOutIcon, onClick: () => onOpenFullPlan(envName) }}
-      >
-        {handoff === "major" ? PLAN_SHEET_COPY.fullPlan.majorBody : PLAN_SHEET_COPY.fullPlan.destructiveBody}
-      </Callout>
-    </div>
+
+  const acknowledge = () => {
+    const next = mergeAcknowledgements(acknowledged, ackChecked);
+    setAcknowledged(next);
+    setAckChecked([]);
+    setFocusAfterAck(true);
+    // A refused deploy is sent again as it was, with every acknowledgement so far.
+    if (majorsFrom === "deploy" && refusedRequest) {
+      if (deployGate.allowed && !deploying && !otherRunning) deploy.mutate({ ...refusedRequest, acknowledgeUpgrades: next });
+      return;
+    }
+    // A refused plan (or a major the plan's review names) is planned again with them.
+    setPlanAcks(next);
+  };
+
+  const downloadOpenApi = async () => {
+    setOpenApiFailed(false);
+    const answer = await downloadProjectOpenApiSpec(project, data?.revision);
+    if (!answer.ok) setOpenApiFailed(true);
+  };
+
+  const state = deploying ? "deploying" : deployed ? "deployed" : failed ? "failed" : plan.isPending ? "loading" : plan.isError && !data ? "error" : "ready";
+  const planError = plan.isError && majorsFrom !== "plan" ? describeError(plan.error) : null;
+
+  const upgradesSection = showUpgrades ? (
+    <SheetSection title={PLAN_SHEET_COPY.upgradesTitle}>
+      <div ref={upgradesRef} tabIndex={-1} data-testid="deploy-plan-upgrade-available" className="flex min-w-0 flex-col gap-3 outline-hidden">
+        <UpgradeAcknowledgement
+          upgrades={pendingMajors}
+          acknowledged={acknowledged}
+          checked={ackChecked}
+          onToggle={(key, on) => setAckChecked((prev) => (on ? mergeAcknowledgements(prev, [key]) : prev.filter((k) => k !== key)))}
+          onConfirm={acknowledge}
+          busy={plan.isFetching || deploying}
+          confirmLabel={majorsFrom === "deploy" ? PLAN_SHEET_COPY.acknowledgeAndDeploy(env) : PLAN_SHEET_COPY.acknowledgeAndPlan}
+          testIdPrefix="deploy-plan"
+          headingRef={ackHeadingRef}
+        />
+        {pendingMajors.length === 0 && acknowledged.length > 0 && data ? (
+          <p ref={ackBannerRef} tabIndex={-1} data-testid="deploy-plan-acknowledged-upgrades" className="type-body text-text-secondary outline-hidden">
+            {PLAN_SHEET_COPY.acknowledged(acknowledged.join(", "))}
+          </p>
+        ) : null}
+        {reviewBricks > 0 ? (
+          <>
+            <div>
+              <Button
+                size="dense"
+                icon={reviewOpen ? CaretUpIcon : CaretDownIcon}
+                aria-expanded={reviewOpen}
+                aria-controls={`${reasonId}-review`}
+                data-testid="deploy-plan-review-upgrade-toggle"
+                onClick={() => setReviewOpen((o) => !o)}
+              >
+                {reviewOpen ? PLAN_SHEET_COPY.hideReview : PLAN_SHEET_COPY.showReview(reviewBricks)}
+              </Button>
+            </div>
+            <div id={`${reasonId}-review`}>
+              {reviewOpen ? (
+                <UpgradeReview review={review} acknowledged={acknowledged} testIdPrefix="deploy-plan" headingRef={reviewHeadingRef} source={reviewSource} />
+              ) : null}
+            </div>
+          </>
+        ) : upgrades.isPending ? (
+          <Loading label={PLAN_SHEET_COPY.upgradesLoading}>
+            <Skeleton shape="row" className="w-full" />
+          </Loading>
+        ) : null}
+      </div>
+    </SheetSection>
   ) : null;
 
-  const state = deploying ? "deploying" : deployed ? "deployed" : failed ? "failed" : plan.isPending ? "loading" : plan.isError ? "error" : "ready";
+  const destructiveSection =
+    destructive && !deployed ? (
+      <SheetSection title={PLAN_SHEET_COPY.destructive.title}>
+        <div data-testid="destructive-migration-guard" className="flex min-w-0 flex-col gap-3 rounded-md border border-status-danger elev-sunk px-4 py-3">
+          <p className="type-body text-text-primary">{PLAN_SHEET_COPY.destructive.intro(destructive.migrationNames.length, env)}</p>
+          {destructive.warnings.length > 0 ? (
+            <ul className="flex min-w-0 flex-col gap-2">
+              {destructive.warnings.map((w, index) => (
+                <li
+                  key={`${w.migrationName}-${w.kind}-${w.affectedTable}-${w.affectedColumn ?? index}`}
+                  data-testid={`deploy-plan-destructive-item-${index}`}
+                  data-kind={w.kind}
+                >
+                  <p className="type-body text-text-primary">
+                    {PLAN_SHEET_COPY.destructive.item(w.kind, w.migrationName, w.affectedTable, w.affectedColumn ?? null)}
+                  </p>
+                  <p className="type-caption text-text-secondary">{w.message}</p>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <Checkbox
+            testId="destructive-migration-confirm-checkbox"
+            label={PLAN_SHEET_COPY.destructive.label(env)}
+            checked={destructiveConfirmed}
+            onCheckedChange={(on) => setConfirmedFor(on ? destructiveKey : null)}
+            {...(deploying ? { disabledReason: PLAN_SHEET_COPY.deployingReason } : {})}
+          />
+        </div>
+      </SheetSection>
+    ) : null;
 
   return (
     <Sheet
@@ -337,17 +540,28 @@ function PlanSheet({ open, project, orgId, envName, onClose, onOpenFullPlan, onF
       title={PLAN_SHEET_COPY.title(env)}
       description={PLAN_SHEET_COPY.description(env)}
       width="wide"
+      {...(finalFocus ? { finalFocus } : {})}
       footer={
-        <div data-testid="deploy-plan-sheet-footer" className="flex min-w-0 flex-1 items-center justify-end gap-2">
+        <div data-testid="deploy-plan-sheet-footer" className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
           <p id={reasonId} data-testid="deploy-plan-reason" className="mr-auto min-w-0 type-caption text-text-secondary">
             {deployed ? "" : (reason ?? readyLine)}
           </p>
-          <Button onClick={onClose} data-testid="deploy-plan-cancel">
+          {data ? (
+            <Button
+              icon={DownloadSimpleIcon}
+              data-testid="download-openapi-btn"
+              data-openapi-url={getProjectOpenApiUrl(project, data.revision)}
+              onClick={() => void downloadOpenApi()}
+            >
+              {PLAN_SHEET_COPY.openApi}
+            </Button>
+          ) : null}
+          <Button ref={cancelRef} onClick={onClose} data-testid="deploy-plan-cancel">
             {deployed ? PLAN_SHEET_COPY.close : PLAN_SHEET_COPY.cancel}
           </Button>
           {deployed ? null : (
             <Button
-              variant="primary"
+              variant={destructive ? "danger" : "primary"}
               icon={RocketLaunchIcon}
               loading={deploying}
               onClick={send}
@@ -375,37 +589,86 @@ function PlanSheet({ open, project, orgId, envName, onClose, onOpenFullPlan, onF
             </div>
           </SheetSection>
         ) : null}
-        {progress && !failed ? null : plan.isPending ? (
-          <Loading label={PLAN_SHEET_COPY.loading}>
-            <Skeleton shape="row" className="w-full" />
-            <Skeleton shape="row" className="w-full" />
-            <Skeleton shape="row" className="w-full" />
-          </Loading>
+        {otherRunning ? (
+          <div data-testid="deploy-plan-other-running">
+            <Callout variant="info" title={PLAN_SHEET_COPY.otherRunning(env)} />
+          </div>
+        ) : null}
+        {openApiFailed ? (
+          <div role="alert" data-testid="deploy-plan-openapi-error">
+            <Callout variant="danger" title={PLAN_SHEET_COPY.openApiFailed} />
+          </div>
+        ) : null}
+        {progress && !failed ? (
+          // After the deploy: what it went through stays readable (the review, the data it deleted is gone from the plan).
+          upgradesSection
+        ) : !data && majorsFrom === "plan" ? (
+          // A plan refused for a major: no plan to show, only what needs acknowledging (kept while it is asked again).
+          upgradesSection
+        ) : plan.isPending && !data ? (
+          // Until the plan loads (or when it can't), the next new revision's upgrades are still readable.
+          <>
+            <Loading label={PLAN_SHEET_COPY.loading}>
+              <Skeleton shape="row" className="w-full" />
+              <Skeleton shape="row" className="w-full" />
+              <Skeleton shape="row" className="w-full" />
+            </Loading>
+            {upgradesSection}
+          </>
         ) : !data ? (
-          (handoffCallout ?? (
+          <>
             <div data-testid="deploy-plan-error">
               <ErrorState
-                sentence={describeError(plan.error).text}
+                sentence={planError?.text ?? describeError(plan.error).text}
                 onRetry={() => void plan.refetch()}
                 retrying={plan.isFetching}
-                {...(describeError(plan.error).details ? { details: describeError(plan.error).details! } : {})}
+                {...(planError?.details ? { details: planError.details } : {})}
               />
             </div>
-          ))
+            {upgradesSection}
+          </>
         ) : (
           <>
             <div data-testid="deploy-plan-counts">
               <PlanCounts label={PLAN_SHEET_COPY.countsLabel} creates={parts!.creates.length} changes={parts!.changes.length} removes={parts!.removes.length} />
             </div>
             <SheetSection title={PLAN_SHEET_COPY.checksTitle}>
-              {handoffCallout}
               {data.action === "noop" ? (
                 <div data-testid="deploy-plan-noop">
                   <Callout variant="info" title={PLAN_SHEET_COPY.noop(env, data.revision ?? data.deployedRev ?? 0)} />
                 </div>
               ) : null}
+              {data.action === "hot_apply_graphs" ? (
+                <div data-testid="deploy-plan-hot-apply">
+                  <Callout variant="info" title={PLAN_SHEET_COPY.hotApply.title}>
+                    {PLAN_SHEET_COPY.hotApply.body}
+                  </Callout>
+                </div>
+              ) : null}
+              {envName === "production" && data.reusedCachedBuild ? (
+                <p data-testid="deploy-plan-reused-build" className="type-body text-text-secondary">
+                  {PLAN_SHEET_COPY.reusedBuild(data.worker.nextBuildHash.slice(0, 12))}
+                </p>
+              ) : null}
+              {data.accountPlan ? (
+                <div data-testid="deploy-plan-account-plan">
+                  <Callout variant="info" title={data.accountPlan.summary}>
+                    {data.accountPlan.suggestions.length > 0 ? (
+                      <ul className="flex min-w-0 flex-col gap-1">
+                        {data.accountPlan.suggestions.map((s) => (
+                          <li key={`${s.brick}.${s.setting}`} data-testid={`deploy-plan-account-plan-suggestion-${s.brick}`}>
+                            {s.message}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </Callout>
+                </div>
+              ) : null}
               <CheckList label={PLAN_SHEET_COPY.checksLabel} items={[...(tokenItem ? [tokenItem] : []), ...checks.map(checkItem)]} />
             </SheetSection>
+            {upgradesSection}
+            {destructiveSection}
             <SheetSection title={PLAN_SHEET_COPY.changesTitle}>
               <BoundPlan
                 label={PLAN_SHEET_COPY.planLabel}

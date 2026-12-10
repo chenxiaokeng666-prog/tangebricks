@@ -35,11 +35,9 @@ import { useProjectLoad } from "../useProjectLoad.ts";
 import { useOpenDeployListener } from "../shell/open-deploy.ts";
 import { ENVIRONMENTS_UPDATED_EVENT, fetchEnvironments } from "../data/environments.ts";
 import { ConnectedProjectsView } from "./ConnectedProjectsView.tsx";
-import { DeployPlanModal } from "./DeployPlanModal.tsx";
 import { DeployPlanSheet } from "../pages/deploys/plan-sheet.tsx";
 import type { SheetEnvironment } from "../pages/deploys/plan-sheet.tsx";
 import { navigateToTarget } from "../shell/navigate-target.ts";
-import { UpgradeReviewDialog } from "./UpgradeReview.tsx";
 import { HistoryAndLedgerView } from "./HistoryAndLedgerView.tsx";
 import { RightDock } from "./RightDock.tsx";
 import { BricksPage } from "../pages/bricks/index.tsx";
@@ -174,22 +172,20 @@ export function StudioShell({ children }: StudioShellProps = {}) {
   const [newProjectSlug, setNewProjectSlug] = useState("");
   const [creatingProject, setCreatingProject] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [topBarDeployModalOpen, setTopBarDeployModalOpen] = useState(false);
   const [topBarEnvironments, setTopBarEnvironments] = useState<ProjectDeployEnvironmentRecord[]>([]);
   const [topBarSandbox, setTopBarSandbox] = useState<StudioSandboxSummaryPayload | null>(null);
   // Story 6.1: brick upgrades available for the live environment (production, else preview).
   const [topBarUpgrades, setTopBarUpgrades] = useState<EnvironmentUpgradesPayload | null>(null);
-  // Story 6.3: the upgrade review opened from the badge, and whether the deploy plan opens with its review expanded.
-  const [upgradeReviewOpen, setUpgradeReviewOpen] = useState(false);
-  const [deployModalReviewOpen, setDeployModalReviewOpen] = useState(false);
-  const [deployModalEnv, setDeployModalEnv] = useState<"preview" | "production">("preview");
   // Story 11.3: the deploy plan sheet. `id` gives each opening a fresh sheet (its plan loads again, its deploy state starts
-  // empty); closing keeps the environment, so the sheet closes in place.
-  const [deploySheet, setDeploySheet] = useState<{ open: boolean; env: SheetEnvironment; id: number }>({ open: false, env: "preview", id: 0 });
+  // empty); closing keeps the environment, so the sheet closes in place. Story 11.4: `section` opens it at its Upgrades
+  // (the environment chip's Upgrades line, which gets focus back when the sheet closes).
+  const [deploySheet, setDeploySheet] = useState<{ open: boolean; env: SheetEnvironment; id: number; section?: "upgrades" }>({
+    open: false,
+    env: "preview",
+    id: 0,
+  });
   // Story 7.7: the environment chip; a dialog opened from its menu returns focus here.
   const envChipRef = useRef<HTMLButtonElement>(null);
-  // A deploy plan the upgrade review's Continue opened gives focus back to the environment chip it started from.
-  const deployFromReviewRef = useRef(false);
   const [zeroCredModalOpen, setZeroCredModalOpen] = useState(false);
   const [moveToByocModalOpen, setMoveToByocModalOpen] = useState(false);
   const [deployingSandbox, setDeployingSandbox] = useState(false);
@@ -205,11 +201,6 @@ export function StudioShell({ children }: StudioShellProps = {}) {
     oldSandboxDestroyed: boolean;
     assembleCalledDuringPromote: boolean;
   } | null>(null);
-
-  const closeUpgradeReview = useCallback(() => {
-    setUpgradeReviewOpen(false);
-    envChipRef.current?.focus();
-  }, []);
 
   const activeOrg = getActiveOrg({ orgs, activeOrgId });
   // AD-13: every gate here comes from the role helper.
@@ -428,9 +419,9 @@ export function StudioShell({ children }: StudioShellProps = {}) {
 
   // Story 11.3 (AD-13): every open site of the deploy plan sheet (the top bar, Overview's next action, the Deploys cards)
   // comes here, and the role is asked again before it opens. The sandbox needs no Cloudflare account of the user's.
-  const openDeploySheet = (env: SheetEnvironment) => {
+  const openDeploySheet = (env: SheetEnvironment, section?: "upgrades") => {
     if (!can("deploy", activeRoleOf(useStudioStore.getState())).allowed) return;
-    setDeploySheet((prev) => ({ open: true, env, id: prev.id + 1 }));
+    setDeploySheet((prev) => ({ open: true, env, id: prev.id + 1, ...(section ? { section } : {}) }));
   };
   const closeDeploySheet = () => {
     setDeploySheet((prev) => ({ ...prev, open: false }));
@@ -438,9 +429,8 @@ export function StudioShell({ children }: StudioShellProps = {}) {
     window.dispatchEvent(new CustomEvent(ENVIRONMENTS_UPDATED_EVENT));
   };
 
-  const openDeployPlan = (envName: SheetEnvironment = "preview") => {
+  const openDeployPlan = (envName: SheetEnvironment = "preview", section?: "upgrades") => {
     if (!deployGate.allowed) return;
-    deployFromReviewRef.current = false;
     if (envName === "sandbox") {
       openDeploySheet("sandbox");
       return;
@@ -449,7 +439,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
       try {
         const envData = await fetchEnvironments(queryClient, displayProjectName, activeOrg?.id);
         if (envData.activeToken) {
-          openDeploySheet(envName);
+          openDeploySheet(envName, section);
           return;
         }
       } catch {
@@ -468,7 +458,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
 
   // Story 8.8: Overview's next action ("Try your app", "Deploy n changes") opens this same deploy entry point, on the
   // environment it names, for this project only.
-  useOpenDeployListener(displayProjectName, (detail) => openDeployPlan(detail.envName));
+  useOpenDeployListener(displayProjectName, (detail) => openDeployPlan(detail.envName, detail.section));
 
   return (
     <div data-testid="studio-shell" className="min-h-screen bg-surface-base text-text-primary flex flex-col">
@@ -497,7 +487,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
             issuesOpen={issuesDrawerOpen}
             needs={chipNeeds}
             promoteDisabledReason={byocGate.reason ?? undefined}
-            onOpenUpgrades={() => setUpgradeReviewOpen(true)}
+            onOpenUpgrades={() => openDeployPlan(topBarUpgrades?.envName === "production" ? "production" : "preview", "upgrades")}
             onOpenDrift={() => setActiveNav("connections")}
             onOpenHistory={() => setActiveNav("history")}
             onToggleIssues={toggleIssuesDrawer}
@@ -809,23 +799,6 @@ export function StudioShell({ children }: StudioShellProps = {}) {
         />
       ) : null}
 
-      {/* Pre-deploy Plan & Diff Modal triggered from Top Bar Deploy button */}
-      {/* Story 6.3: the upgrade review, from the environment chip's menu (story 7.7); it continues to the deploy plan (preview first) */}
-      <UpgradeReviewDialog
-        open={upgradeReviewOpen}
-        upgrades={topBarUpgrades}
-        onClose={closeUpgradeReview}
-        onContinue={(envName) => {
-          setUpgradeReviewOpen(false);
-          // the deploy plan of the environment the review described
-          if (!deployGate.allowed) return;
-          setDeployModalEnv(envName);
-          setDeployModalReviewOpen(true);
-          deployFromReviewRef.current = true;
-          setTopBarDeployModalOpen(true);
-        }}
-      />
-
       {/* Story 11.3: the deploy plan sheet, from the top bar, Overview and the Deploys cards (its plan is server state, so
           it needs the app's query client; unit tests that render the shell alone have none). Mounted only while open, so a
           closed sheet holds no queries (sign-out's cache wipe stays empty); each opening is a fresh sheet anyway. */}
@@ -836,43 +809,14 @@ export function StudioShell({ children }: StudioShellProps = {}) {
           project={displayProjectName}
           orgId={activeOrg?.id ?? null}
           envName={deploySheet.env}
+          {...(deploySheet.section ? { section: deploySheet.section, finalFocus: envChipRef } : {})}
           onClose={closeDeploySheet}
-          onOpenFullPlan={(env) => {
-            // Upgrade acknowledgements and the destructive confirm stay in the full plan until story 11.4.
-            closeDeploySheet();
-            if (!deployGate.allowed) return;
-            setDeployModalEnv(env);
-            setDeployModalReviewOpen(false);
-            setTopBarDeployModalOpen(true);
-          }}
           onFix={(target) => {
             closeDeploySheet();
             if (router) navigateToTarget(router.navigate as unknown as UseNavigateResult<string>, target);
           }}
         />
       ) : null}
-
-      <DeployPlanModal
-        open={topBarDeployModalOpen}
-        projectSlug={displayProjectName}
-        orgId={activeOrg?.id}
-        initialEnvName={deployModalEnv}
-        initialReviewOpen={deployModalReviewOpen}
-        onClose={() => {
-          setTopBarDeployModalOpen(false);
-          setDeployModalReviewOpen(false);
-          setDeployModalEnv("preview");
-          // Story 8.8 review fix 1: whatever the plan did (a deploy, a promote), the deploy-state hooks load again.
-          window.dispatchEvent(new CustomEvent(ENVIRONMENTS_UPDATED_EVENT));
-          if (deployFromReviewRef.current) {
-            deployFromReviewRef.current = false;
-            requestAnimationFrame(() => envChipRef.current?.focus());
-          }
-        }}
-        onDeployed={() => {
-          window.dispatchEvent(new CustomEvent("studio:environments-updated"));
-        }}
-      />
 
       {/* Story 9.3: Zero-Credential Deploy Choice Modal */}
       {zeroCredModalOpen && (

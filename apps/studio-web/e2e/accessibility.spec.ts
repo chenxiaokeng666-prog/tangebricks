@@ -330,15 +330,11 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     for (const m of MAJORS) await expect(approval).toContainText(`${m.brick}: ${m.from} → ${m.to} (major)`);
     await assertZeroCriticalOrSeriousAxeViolations(page, "Pending approval acknowledging major upgrades");
 
-    // the deploy plan's acknowledgement panel: the deploy plan sheet hands the major to the full plan (story 11.3)
+    // the deploy plan's acknowledgement panel: story 11.4, in the deploy plan sheet (the full plan is gone)
     await page.getByTestId("deploy-button").click();
-    const handoff = page.getByTestId("deploy-plan-full-plan-callout");
-    await expect(handoff).toBeVisible({ timeout: 15_000 });
-    await assertZeroCriticalOrSeriousAxeViolations(page, "Deploy plan sheet handing a major upgrade to the full plan");
-    await handoff.getByRole("button", { name: "Open the full plan" }).click();
-    const modal = page.getByTestId("deploy-plan-modal");
+    const modal = page.getByTestId("deploy-plan-sheet");
     const panel = modal.getByTestId("deploy-plan-upgrade-ack");
-    await expect(panel).toBeVisible();
+    await expect(panel).toBeVisible({ timeout: 15_000 });
     await assertZeroCriticalOrSeriousAxeViolations(page, "Deploy plan: major upgrade acknowledgement");
 
     const first = modal.getByTestId(`deploy-plan-upgrade-ack-checkbox-${MAJORS[0].brick}`);
@@ -354,16 +350,15 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await expect(modal.getByTestId("deploy-plan-upgrade-ack-confirm")).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(modal.getByTestId("deploy-plan-acknowledged-upgrades")).toBeVisible();
-    // focus is not lost with the panel: it moves to the acknowledged banner, inside the dialog
+    // focus is not lost with the panel: it moves to the acknowledged banner, inside the sheet
     await expect(modal.getByTestId("deploy-plan-acknowledged-upgrades")).toBeFocused();
-    await expect
-      .poll(() => page.evaluate(() => document.querySelector('[data-testid="deploy-plan-modal"]')?.contains(document.activeElement) ?? false))
-      .toBe(true);
+    await expect.poll(() => page.evaluate(() => document.querySelector("[data-slot=sheet]")?.contains(document.activeElement) ?? false)).toBe(true);
     await expect
       .poll(() => sent.filter((r) => r.route === "plan" && !r.refused).map((r) => r.body.acknowledgeUpgrades))
       .toContainEqual(MAJORS.map((m) => m.acknowledge));
     await assertZeroCriticalOrSeriousAxeViolations(page, "Deploy plan with acknowledged major upgrades");
-    await modal.getByTestId("close-deploy-plan-modal").click();
+    await page.getByTestId("deploy-plan-cancel").click();
+    await expect(modal).toHaveCount(0);
 
     // the rollback's acknowledgement panel
     // Story 11.10: Roll back lives on the Deploys page; Preview's card rolls back to the deploy before the live one.
@@ -418,6 +413,7 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
   // the environment chip's menu opens it (story 7.7 moved the badge there), Escape closes it and gives focus back to the
   // chip, and the review toggle is a button.
   test("Story 6.3 upgrade review: the dialog and the deploy plan's review pass the axe-core audit and work from the keyboard", async ({ page }) => {
+    // Story 11.4: the review dialog is gone; the chip's Upgrades line opens the deploy plan sheet at its Upgrades.
     await stubMajorUpgradeStudio(page);
     await stubUpgradeReview(page);
     await signInAsAlice(page);
@@ -430,45 +426,39 @@ test.describe("Story 8.3 — WCAG 2.1 AA Accessibility Audit (axe-core) & Live R
     await expect(upgrades).toHaveAttribute("data-upgrade-kind", "major", { timeout: 15_000 });
     await upgrades.focus();
     await page.keyboard.press("Enter");
-    const dialog = page.getByTestId("upgrade-review-dialog");
-    await expect(dialog).toBeVisible();
-    await expect(page.locator("#upgrade-review-dialog-title")).toBeFocused();
-    await assertZeroCriticalOrSeriousAxeViolations(page, "Upgrade review dialog");
-    await page.keyboard.press("Escape");
-    await expect(dialog).toHaveCount(0);
-    await expect(chip).toBeFocused();
-
-    // again, then on to the deploy plan with the keyboard alone
-    await page.keyboard.press("Enter");
-    await upgrades.focus();
-    await page.keyboard.press("Enter");
-    await expect(dialog).toBeVisible();
-    const cont = dialog.getByTestId("upgrade-review-dialog-continue");
-    await cont.focus();
-    await page.keyboard.press("Enter");
-    const modal = page.getByTestId("deploy-plan-modal");
+    const modal = page.getByTestId("deploy-plan-sheet");
+    await expect(modal).toBeVisible();
+    await expect(page.getByTestId("upgrade-review-dialog")).toHaveCount(0);
     const review = modal.getByTestId("deploy-plan-upgrade-review");
     await expect(review).toBeVisible();
     await expect(review.getByTestId(`deploy-plan-upgrade-review-brick-${MINOR.id}`)).toBeVisible();
     await expect(modal.getByTestId("deploy-plan-upgrade-ack")).toBeVisible();
-    // focus lands on the review once it has loaded, inside the dialog
+    // focus lands on the review once it has loaded, inside the sheet
     await expect
       .poll(() => page.evaluate(() => document.querySelector('[data-testid="deploy-plan-upgrade-review"]')?.contains(document.activeElement) ?? false))
       .toBe(true);
     await assertZeroCriticalOrSeriousAxeViolations(page, "Deploy plan with the upgrade review and the acknowledgement panel");
+    await page.keyboard.press("Escape");
+    await expect(modal).toHaveCount(0);
+    await expect(chip).toBeFocused();
 
+    // again, with the keyboard alone
+    await page.keyboard.press("Enter");
+    await upgrades.focus();
+    await page.keyboard.press("Enter");
+    await expect(modal.getByTestId("deploy-plan-upgrade-review")).toBeVisible();
     const toggle = modal.getByTestId("deploy-plan-review-upgrade-toggle");
     await toggle.focus();
     await page.keyboard.press("Enter");
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect(review).toHaveCount(0);
+    await expect(modal.getByTestId("deploy-plan-upgrade-review")).toHaveCount(0);
     await page.keyboard.press("Space");
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(modal.getByTestId("deploy-plan-upgrade-review")).toBeVisible();
     for (const m of MAJORS) await expect(modal.getByTestId(`deploy-plan-upgrade-review-ack-${m.brick}`)).toHaveAttribute("data-acknowledged", "false");
 
-    // closing the deploy plan the review's Continue opened gives focus back to the environment chip (story 7.7)
-    await modal.getByTestId("close-deploy-plan-modal").focus();
+    // closing the deploy plan the chip opened gives focus back to the environment chip (story 7.7)
+    await page.getByTestId("deploy-plan-cancel").focus();
     await page.keyboard.press("Enter");
     await expect(modal).toHaveCount(0);
     await expect(chip).toBeFocused();

@@ -391,6 +391,55 @@ describe("Story 5.3 — Pre-deploy Plan & Diff, Destructive-Migration Guard, and
     const confirmedBody = (await confirmedDeployRes.json()) as { ok: boolean };
     expect(confirmedBody.ok).toBe(true);
   });
+  // Story 11.4: the deploy plan sheet sends the confirm only when the person ticks it, naming every migration it showed.
+  // The server is what enforces it: a flag without the names, a partial list, or names without the flag are each refused,
+  // on deploy and on promote (production gets the same data loss later, from Preview's build).
+  it("story 11.4: refuses a destructive deploy or promote unless confirmDestructive names every destructive migration", async () => {
+    const projectId = "plan-diff-destructive-promote";
+    await seedProjectAndConnectCloudflare(projectId, "core-auth");
+    const call = (path: string, body: Record<string, unknown>) =>
+      callStudio(`/api/projects/${projectId}${path}`, { token: ownerSessionToken, headers: { "x-org-id": orgId }, body });
+
+    expect((await call("/environments/preview/deploy", {})).status).toBe(200);
+    const firstPromote = await call("/environments/production/promote", {});
+    expect(firstPromote.status).toBe(200);
+
+    const mutate = await call("/ops", {
+      summary: "Drop legacy_note on invoices",
+      ops: [
+        {
+          opId: "op_upd_invoices_11_4",
+          type: "update_entity",
+          entity: { name: "invoices", workspaceScoped: true, fields: [{ name: "amount", type: "number", required: true }] },
+        },
+      ],
+    });
+    expect(mutate.status).toBe(200);
+
+    type Refusal = { ok: false; error: { code: string; requiredMigrationNames: string[] } };
+    const refused = async (res: Response) => {
+      expect(res.status).toBe(422);
+      const body = (await res.json()) as Refusal;
+      expect(body.error.code).toBe("DESTRUCTIVE_MIGRATION_CONFIRMATION_REQUIRED");
+      return body.error.requiredMigrationNames;
+    };
+
+    const required = await refused(await call("/environments/preview/deploy", {}));
+    expect(required.length).toBeGreaterThan(0);
+    await refused(await call("/environments/preview/deploy", { confirmDestructive: true }));
+    await refused(await call("/environments/preview/deploy", { confirmDestructive: true, confirmedMigrationNames: ["0000_not_it.sql"] }));
+    await refused(await call("/environments/preview/deploy", { confirmedMigrationNames: required }));
+    expect((await call("/environments/preview/deploy", { confirmDestructive: true, confirmedMigrationNames: required })).status).toBe(200);
+
+    // Promoting that build to production deletes the same data there: refused the same ways, then let through.
+    const promoteRequired = await refused(await call("/environments/production/promote", {}));
+    expect(promoteRequired).toEqual(required);
+    await refused(await call("/environments/production/promote", { confirmDestructive: true }));
+    await refused(await call("/environments/production/promote", { confirmedMigrationNames: promoteRequired }));
+    const promoted = await call("/environments/production/promote", { confirmDestructive: true, confirmedMigrationNames: promoteRequired });
+    expect(promoted.status).toBe(200);
+    expect(((await promoted.json()) as { ok: boolean }).ok).toBe(true);
+  });
   // Story 6.18: plan detection. core-auth's authProfile left unset (a new app): the plan reads the account's subscriptions
   // with the deploy token (the fake control plane plays Cloudflare) and suggests authProfile paid on Workers Paid. Shown
   // only: never switched, never a blocker; without Billing Read (the fake's default 403) it says "plan unknown".

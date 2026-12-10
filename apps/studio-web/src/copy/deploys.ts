@@ -174,15 +174,38 @@ export const PLAN_SHEET_COPY = {
     retry: "Try again",
   },
   upgrades: (n: number) =>
-    n === 1 ? "This deploy upgrades 1 brick. Its review is in the full plan." : `This deploy upgrades ${n} bricks. Their review is in the full plan.`,
-  fullPlan: {
-    majorTitle: "This deploy includes a major brick upgrade.",
-    majorBody: "Read what changes and acknowledge it in the full plan, then deploy from there.",
-    destructiveTitle: "This deploy deletes data.",
-    destructiveBody: "Read what will be lost and confirm it in the full plan, then deploy from there.",
-    action: "Open the full plan",
-    reason: "This deploy needs the full plan",
+    n === 1
+      ? "This deploy upgrades 1 brick. Read what changes under Upgrades below."
+      : `This deploy upgrades ${n} bricks. Read what changes under Upgrades below.`,
+  // Story 11.4: the parts of the old full plan, now in the sheet.
+  upgradesTitle: "Upgrades",
+  upgradesLoading: "Checking for brick upgrades",
+  showReview: (n: number) => (n === 1 ? "Show the upgrade review (1 brick)" : `Show the upgrade review (${n} bricks)`),
+  hideReview: "Hide the upgrade review",
+  acknowledgeReason: "Acknowledge the major upgrade first",
+  acknowledgeAndPlan: "Acknowledge and plan again",
+  acknowledgeAndDeploy: (env: string) => `Acknowledge and deploy to ${env}`,
+  acknowledged: (keys: string) => `Major upgrades acknowledged for this deploy: ${keys}.`,
+  destructive: {
+    title: "This deploy deletes data",
+    intro: (n: number, env: string) =>
+      n === 1
+        ? `1 database change in this deploy permanently deletes data in ${env}. Nothing can bring it back.`
+        : `${n} database changes in this deploy permanently delete data in ${env}. Nothing can bring it back.`,
+    item: (kind: string, migration: string, table: string, column: string | null) =>
+      `${DESTRUCTIVE_KINDS[kind] ?? kind}: ${column ? `the ${column} column of ${table}` : table}, in ${migration}`,
+    label: (env: string) => `I understand this permanently deletes data in ${env}`,
+    reason: "Confirm the data that will be deleted first",
   },
+  hotApply: {
+    title: "Live without redeploy",
+    body: "Only workflows change. Studio updates them in the database without uploading your app again.",
+  },
+  reusedBuild: (build: string) => `Promotes Preview's build ${build}. Nothing is rebuilt.`,
+  openApi: "Download OpenAPI",
+  openApiFailed: "Studio couldn't download the OpenAPI file. Try again.",
+  otherRunning: (env: string) => `A deploy of ${env} with another build is running. This one can start when it finishes.`,
+  otherRunningReason: "Another deploy of this environment is running",
   planAgainReason: "The last deploy didn't finish. Plan again before you deploy",
   noop: (env: string, rev: number) => `${env} already runs revision r${rev}. There's nothing new to deploy.`,
   noopReason: "Nothing new to deploy",
@@ -207,6 +230,8 @@ export const PLAN_SHEET_COPY = {
     runningSentence: (env: string) => `Studio builds your app and sends it to ${env} on your Cloudflare account.`,
     failedTitle: (env: string) => `Deploy to ${env}`,
     done: (env: string, rev: number) => `${env} now runs revision r${rev}.`,
+    promoted: (env: string, rev: number, from: string, build: string) => `${env} now runs revision r${rev}, promoted from ${from}'s build ${build}.`,
+    hotApplied: (env: string, rev: number) => `${env} now runs revision r${rev}. Live without redeploy: only workflows changed.`,
     noChanges: (env: string, rev: number) => `${env} already ran revision r${rev}, so nothing changed.`,
   },
   /** A deploy step's title, by the kind of thing it touched. */
@@ -226,6 +251,48 @@ export const PLAN_SHEET_COPY = {
     noop: "Already up to date",
     verify: "Checked",
   } as Record<string, string>,
+} as const;
+
+const DESTRUCTIVE_KINDS: Record<string, string> = {
+  drop_table: "Deletes the table",
+  drop_column: "Deletes",
+  type_narrowing: "Narrows the type of",
+  truncate: "Empties the table",
+};
+
+/** Story 6.2, restyled in story 11.4: the major upgrade acknowledgement, in the deploy plan and rollback sheets. */
+export const UPGRADE_ACK_COPY = {
+  title: "Acknowledge the major upgrade",
+  body: "A major version can change how a brick behaves, so Studio waits for you. Nothing was deployed. Read each brick's release notes under Upgrades first. Each acknowledgement covers that brick's major version only.",
+  legend: "Bricks to acknowledge",
+  move: (brick: string, from: string, to: string) => `${brick}: ${from} → ${to} (major)`,
+  note: (to: string, key: string) => `Read the ${to} release notes first. Acknowledges ${key}.`,
+  sent: (keys: string) => `Already acknowledged: ${keys}`,
+  pickOne: "Tick a brick to acknowledge first",
+} as const;
+
+/** Story 6.3, restyled in story 11.4: the upgrade review of each brick a deploy moves. */
+export const UPGRADE_REVIEW_COPY = {
+  title: (source: "plan" | "next-revision", n: number) =>
+    `${source === "plan" ? "The build this plan deploys" : "The next new revision"}: ${n === 1 ? "1 brick changes" : `${n} bricks change`}`,
+  source: (source: "plan" | "next-revision") =>
+    source === "plan"
+      ? "What this plan's build changes against what runs here, brick by brick (a cached or promoted build included). Release notes are the changelog's text, shown as written."
+      : "What the next new revision, from this Studio's catalog, changes against what runs here. Release notes are the changelog's text, shown as written.",
+  move: (id: string, from: string, to: string, kind: string) => `${id}: ${from} → ${to} (${kind})`,
+  acknowledged: (key: string) => `Acknowledged (${key})`,
+  needsAck: (key: string) => `Needs acknowledgement (${key})`,
+  notes: "Release notes",
+  noNotes: (version: string) => `No notes for ${version}`,
+  migrations: "Migrations",
+  migrationsUnknown: (to: string) => `Not known: this Studio's catalog doesn't serve ${to}, and no build of it is planned.`,
+  noMigrations: "No new migrations",
+  destructive: (why: string) => `Deletes data: blocked until you confirm it in the deploy plan. ${why}`,
+  settings: "Settings",
+  settingsUnknown: (to: string) => `Not known: this Studio's catalog doesn't serve ${to}.`,
+  noSettings: "No settings change",
+  needsValue: "needs a value",
+  refused: (e: string) => `Refused: ${e}`,
 } as const;
 
 /** Story 11.5: the rollback sheet (EXPERIENCE.md Deploys, rollback sheet). */

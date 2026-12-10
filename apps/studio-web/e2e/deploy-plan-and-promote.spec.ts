@@ -6,23 +6,13 @@ import { MARKUP_NOTES, MINOR, PATCH, stubUpgradeReview } from "./upgrade-review-
 import { closeMenu, openEnvironmentMenu } from "./shell-helpers.ts";
 import { measureTells } from "./tells.ts";
 
-/**
- * Story 11.3: the top bar's Deploy opens the deploy plan sheet; an unacknowledged major upgrade is still acknowledged in
- * the full (legacy) plan, which the sheet's callout opens. `after` is what makes the sheet hand off (its plan refused, or
- * its deploy refused).
- */
-async function openFullPlanFromSheet(page: Page, after: "plan" | "deploy" = "plan") {
+/** Story 11.4: the top bar's Deploy opens the deploy plan sheet, where the upgrades are acknowledged (the full plan is gone). */
+async function openPlanSheet(page: Page) {
   await page.getByTestId("deploy-button").click();
   const sheet = page.getByTestId("deploy-plan-sheet");
   await expect(sheet).toBeVisible({ timeout: 15_000 });
-  if (after === "deploy") {
-    await expect(page.getByTestId("deploy-plan-reason")).toHaveText(/^Deploys revision r\d+ to Preview\.$/);
-    await page.getByTestId("deploy-plan-deploy").click();
-  }
-  const callout = page.getByTestId("deploy-plan-full-plan-callout");
-  await expect(callout).toContainText("This deploy includes a major brick upgrade.");
-  await callout.getByRole("button", { name: "Open the full plan" }).click();
-  await expect(sheet).toHaveCount(0);
+  await expect(sheet).toHaveAttribute("data-env", "preview");
+  return sheet;
 }
 
 test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Guard & Stub-Identity Blocker (Real Backend)", () => {
@@ -173,8 +163,8 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     await page.getByTestId("deploy-plan-cancel").click();
     await expect(sheet).toHaveCount(0);
 
-    // 7. Register a pending destructive migration on preview and verify the Destructive Migration Guard. The sheet hands
-    // a data-deleting deploy to the full plan, where the confirm lives until story 11.4.
+    // 7. Register a pending destructive migration on preview and verify the Destructive Migration Guard: story 11.4, the
+    // sheet's inline confirm (the full plan is gone).
     await page.evaluate(async () => {
       await fetch("/api/projects/acme-saas/environments/preview/plan", {
         method: "POST",
@@ -193,44 +183,51 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
 
     await page.getByTestId("deploys-env-deploy-preview").click();
     await expect(sheet).toHaveAttribute("data-env", "preview", { timeout: 15_000 });
-    const handoff = page.getByTestId("deploy-plan-full-plan-callout");
-    await expect(handoff).toContainText("This deploy deletes data.");
-    // The sheet never deploys a data-deleting plan itself: its Deploy stays off until the full plan's confirm
-    await expect(sheetDeploy).toBeDisabled();
-    await handoff.getByRole("button", { name: "Open the full plan" }).click();
-    await expect(sheet).toHaveCount(0);
+    await expect(sheet).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
+    // Story 11.4: the destructive confirm is an inline step in the sheet (no dialog on a sheet)
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
 
-    const modal = page.getByTestId("deploy-plan-modal");
-    await expect(modal).toBeVisible();
-    // Verify computed styles on the full plan
-    const modalStyles = await modal.evaluate((el) => {
-      const cs = window.getComputedStyle(el);
-      return { display: cs.display, position: cs.position };
-    });
-    expect(modalStyles.display).toBe("flex");
-    expect(modalStyles.position).toBe("fixed");
-    await expect(page.getByTestId("deploy-plan-preflight")).toBeVisible();
-
-    const confirmDeployBtn = page.getByTestId("confirm-and-deploy-button");
     const destructiveGuard = page.getByTestId("destructive-migration-guard");
     await expect(destructiveGuard).toBeVisible();
-    await expect(destructiveGuard).toContainText("drop_table");
-    await expect(destructiveGuard).toContainText("drop_column");
-    await expect(confirmDeployBtn).toBeDisabled();
+    await expect(destructiveGuard.locator('[data-kind="drop_table"]').first()).toBeVisible();
+    await expect(destructiveGuard.locator('[data-kind="drop_column"]').first()).toBeVisible();
+    await expect(destructiveGuard).toContainText("legacy_sessions");
+    await expect(sheetDeploy).toBeDisabled();
+    await expect(page.getByTestId("deploy-plan-reason")).toHaveText("Confirm the data that will be deleted first");
 
-    // Check confirmation checkbox -> Confirm & Deploy button enables
+    // Check the confirmation -> Deploy enables
     const confirmCheckbox = page.getByTestId("destructive-migration-confirm-checkbox");
-    await confirmCheckbox.check();
-    await expect(confirmDeployBtn).toBeEnabled();
-    await confirmDeployBtn.click();
+    await confirmCheckbox.click();
+    await expect(confirmCheckbox).toHaveAttribute("aria-checked", "true");
+    await expect(sheetDeploy).toBeEnabled();
+    expect(await measureTells(page, "[data-slot=sheet]")).toEqual([]);
+    const confirmedDeploy = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/environments/preview/deploy"));
+    await sheetDeploy.click();
+    const confirmedBody = (await confirmedDeploy).postDataJSON() as { confirmDestructive?: boolean; confirmedMigrationNames?: string[] };
+    expect(confirmedBody.confirmDestructive).toBe(true);
+    expect(confirmedBody.confirmedMigrationNames).toContain("9901_drop_legacy_sessions.sql");
+    await expect(sheet).toHaveAttribute("data-state", "deployed", { timeout: 60_000 });
+    await page.getByTestId("deploy-plan-cancel").click();
+    await expect(sheet).toHaveCount(0);
 
-    await expect(page.getByTestId("deploy-execution-success")).toBeVisible();
-
-    // 8. Promote cached preview build to production -> verify reusedCachedBuild badge & identical buildHash
-    await page.getByTestId("deploy-plan-env-tab-production").click();
-    await expect(page.getByTestId("deploy-reused-cached-build-badge")).toContainText("Reuses cached build");
-    await page.getByTestId("promote-to-production-button").click();
-    await expect(page.getByTestId("deploy-execution-success")).toContainText("Promoted revision r");
+    // 8. Promote cached preview build to production -> verify the reused-build note & identical buildHash
+    const promoteToProduction = async () => {
+      await page.getByTestId("deploys-env-deploy-production").click();
+      await expect(sheet).toHaveAttribute("data-env", "production", { timeout: 15_000 });
+      await expect(sheet).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
+      await expect(page.getByTestId("deploy-plan-reused-build")).toContainText("Nothing is rebuilt.");
+      // Production deletes the same data when it hasn't yet: the same inline confirm
+      const guard = page.getByTestId("destructive-migration-guard");
+      if (await guard.isVisible()) await page.getByTestId("destructive-migration-confirm-checkbox").click();
+      const promote = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/environments/production/promote"));
+      await sheetDeploy.click();
+      await promote;
+      await expect(sheet).toHaveAttribute("data-state", "deployed", { timeout: 60_000 });
+      await expect(page.getByTestId("deploy-plan-progress")).toContainText(/Production now runs revision r\d+, promoted from Preview's build/);
+      await page.getByTestId("deploy-plan-cancel").click();
+      await expect(sheet).toHaveCount(0);
+    };
+    await promoteToProduction();
 
     // 9. Commit a workflow-only edit and verify "Live without redeploy" hot-apply path on preview
     await page.evaluate(async () => {
@@ -253,20 +250,19 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
       });
     });
 
-    await page.getByTestId("deploy-plan-env-tab-preview").click();
-    await expect(page.getByTestId("deploy-plan-hot-apply-banner")).toContainText("Live without redeploy");
-    await expect(page.getByTestId("deploy-live-without-redeploy-badge")).toHaveText("Live without redeploy");
-    await expect(page.getByTestId("deploy-plan-action-badge")).toContainText("Action: hot_apply_graphs");
-
-    await confirmDeployBtn.click();
-    await expect(page.getByTestId("deploy-execution-success")).toContainText("Live without redeploy");
+    const hotPlanResponse = page.waitForResponse((res) => res.request().method() === "POST" && res.url().endsWith("/environments/preview/plan"));
+    await page.getByTestId("deploys-env-deploy-preview").click();
+    expect(((await (await hotPlanResponse).json()) as { action: string }).action).toBe("hot_apply_graphs");
+    await expect(sheet).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
+    await expect(page.getByTestId("deploy-plan-hot-apply")).toContainText("Live without redeploy");
+    await sheetDeploy.click();
+    await expect(sheet).toHaveAttribute("data-state", "deployed", { timeout: 60_000 });
+    await expect(page.getByTestId("deploy-plan-progress")).toContainText("Live without redeploy");
+    await page.getByTestId("deploy-plan-cancel").click();
+    await expect(sheet).toHaveCount(0);
 
     // Re-promote updated build to production so both preview & production share the latest buildHash
-    await page.getByTestId("deploy-plan-env-tab-production").click();
-    await page.getByTestId("promote-to-production-button").click();
-    await expect(page.getByTestId("deploy-execution-success")).toContainText("Promoted revision r");
-
-    await page.getByTestId("close-deploy-plan-modal").click();
+    await promoteToProduction();
 
     // 10. Reload page (F5) and verify deployed environment state & identical buildHash persist in D1
     await page.reload();
@@ -311,15 +307,13 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     await expect(page.getByTestId("env-menu-upgrades")).toContainText("Upgrade available (major)", { timeout: 15_000 });
     await closeMenu(page);
 
-    await openFullPlanFromSheet(page);
-    const modal = page.getByTestId("deploy-plan-modal");
-    await expect(modal).toBeVisible();
+    const modal = await openPlanSheet(page);
     const panel = modal.getByTestId("deploy-plan-upgrade-ack");
     await expect(panel).toBeVisible();
     for (const m of MAJORS) await expect(panel).toContainText(`${m.brick}: ${m.from} → ${m.to} (major)`);
-    await expect(modal.getByTestId("deploy-plan-preflight")).toHaveCount(0);
-    await expect(modal.getByTestId("confirm-and-deploy-button")).toBeDisabled();
-
+    await expect(modal.getByTestId("deploy-plan-counts")).toHaveCount(0);
+    await expect(page.getByTestId("deploy-plan-deploy")).toBeDisabled();
+    await expect(page.getByTestId("deploy-plan-reason")).toHaveText("Acknowledge the major upgrade first");
     // one brick acknowledged: the plan is asked again with it, and the other brick is still refused
     await modal.getByTestId(`deploy-plan-upgrade-ack-checkbox-${MAJORS[0].brick}`).check();
     await modal.getByTestId("deploy-plan-upgrade-ack-confirm").click();
@@ -327,50 +321,50 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     await expect(modal.getByTestId(`deploy-plan-upgrade-ack-row-${MAJORS[0].brick}`)).toHaveCount(0);
     await expect(modal.getByTestId(`deploy-plan-upgrade-ack-row-${MAJORS[1].brick}`)).toBeVisible();
     await expect(modal.getByTestId("deploy-plan-upgrade-ack-sent")).toContainText(MAJORS[0].acknowledge);
-
     // both acknowledged: the plan shows, then the deploy carries both acknowledgements
     await modal.getByTestId(`deploy-plan-upgrade-ack-checkbox-${MAJORS[1].brick}`).check();
     await modal.getByTestId("deploy-plan-upgrade-ack-confirm").click();
-    await expect(modal.getByTestId("deploy-plan-preflight")).toBeVisible();
+    await expect(modal.getByTestId("deploy-plan-counts")).toBeVisible();
     await expect(modal.getByTestId("deploy-plan-acknowledged-upgrades")).toContainText(MAJORS.map((m) => m.acknowledge).join(", "));
-    await modal.getByTestId("confirm-and-deploy-button").click();
-    await expect(modal.getByTestId("deploy-execution-success")).toContainText("Deployed revision r9");
+    await page.getByTestId("deploy-plan-deploy").click();
+    await expect(modal).toHaveAttribute("data-state", "deployed");
+    await expect(modal.getByTestId("deploy-plan-progress")).toContainText("Preview now runs revision r9");
     await expect
       .poll(() => sent.filter((r) => r.route === "deploy" && !r.refused).map((r) => r.body.acknowledgeUpgrades))
       .toEqual([MAJORS.map((m) => m.acknowledge)]);
     expect(sent.filter((r) => r.route === "deploy" && r.refused)).toEqual([]);
-
     expect(pageErrors).toEqual([]);
   });
 
   // Story 6.2: a plan answer that arrives after a newer request is dropped, and acknowledgements belong to one project:
-  // switching the dialog's project and back starts again with none.
+  // switching the project closes the sheet, and the next one starts again with none. Story 11.4: the sheet's plan asked
+  // with an acknowledgement is held; the sheet is closed and opened again (no acknowledgements); the held answer, late,
+  // changes nothing there.
   test("Story 6.2: a late plan answer is ignored, and a project switch drops the acknowledgements", async ({ page }) => {
     let release: () => void = () => {};
-    // Story 11.3: the sheet's plan is the first; the full plan's first (preview) plan, the second, is the one held.
     const sent = await stubMajorUpgradeStudio(page, { holdFirstPlan: new Promise<void>((resolve) => (release = resolve)), holdPlanAt: 2 });
     await signIn(page);
-
-    await openFullPlanFromSheet(page);
-    const modal = page.getByTestId("deploy-plan-modal");
-    await expect(modal).toBeVisible();
-    // the full plan's first (preview) plan is held; production's is asked after it and answers first
-    await expect.poll(() => sent.filter((r) => r.route === "plan").length).toBe(2);
-    await modal.getByTestId("deploy-plan-env-tab-production").click();
+    let modal = await openPlanSheet(page);
     await expect(modal.getByTestId(`deploy-plan-upgrade-ack-row-${MAJORS[0].brick}`)).toBeVisible();
     await modal.getByTestId(`deploy-plan-upgrade-ack-checkbox-${MAJORS[0].brick}`).check();
     await modal.getByTestId("deploy-plan-upgrade-ack-confirm").click();
+    // the plan asked with it (the second) is held
+    await expect.poll(() => sent.filter((r) => r.route === "plan").length).toBe(2);
     await expect(modal.getByTestId("deploy-plan-upgrade-ack-sent")).toContainText(MAJORS[0].acknowledge);
     await expect(modal.getByTestId(`deploy-plan-upgrade-ack-row-${MAJORS[0].brick}`)).toHaveCount(0);
-
-    // the held preview answer (a refusal naming both bricks) now arrives, late: nothing changes
+    await page.getByTestId("deploy-plan-cancel").click();
+    await expect(modal).toHaveCount(0);
+    modal = await openPlanSheet(page);
+    for (const m of MAJORS) await expect(modal.getByTestId(`deploy-plan-upgrade-ack-row-${m.brick}`)).toBeVisible();
+    // the held answer (a refusal naming only the other brick) now arrives, late: nothing changes
     release();
     await expect.poll(() => sent.filter((r) => r.route === "plan")[1]?.answered).toBe(true);
-    await expect(modal.getByTestId(`deploy-plan-upgrade-ack-row-${MAJORS[0].brick}`)).toHaveCount(0);
+    for (const m of MAJORS) await expect(modal.getByTestId(`deploy-plan-upgrade-ack-row-${m.brick}`)).toBeVisible();
+    await expect(modal.getByTestId("deploy-plan-upgrade-ack-sent")).toHaveCount(0);
+    // acknowledged again here, then another project: the sheet closes; back on acme-saas, planned again without it
+    await modal.getByTestId(`deploy-plan-upgrade-ack-checkbox-${MAJORS[0].brick}`).check();
+    await modal.getByTestId("deploy-plan-upgrade-ack-confirm").click();
     await expect(modal.getByTestId("deploy-plan-upgrade-ack-sent")).toContainText(MAJORS[0].acknowledge);
-    await expect(modal.getByTestId("deploy-plan-env-tab-production")).toHaveAttribute("aria-selected", "true");
-
-    // another project, then back: the acknowledgement is gone, and acme-saas is planned again without it
     const switchProject = (name: string | null) =>
       page.evaluate((project) => {
         const store = (
@@ -382,49 +376,45 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
         if (!store || !state) throw new Error("no project state");
         store.setState({ projectState: { ...state, project: project ?? "acme-saas" } });
       }, name);
-    const plansBefore = sent.filter((r) => r.route === "plan").length;
     await switchProject("acme-saas-elsewhere");
-    await expect(modal.getByTestId("deploy-plan-upgrade-ack-sent")).toHaveCount(0);
+    await expect(modal).toHaveCount(0);
     await switchProject(null);
+    const plansBefore = sent.filter((r) => r.route === "plan").length;
+    modal = await openPlanSheet(page);
     await expect.poll(() => sent.filter((r) => r.route === "plan").length).toBeGreaterThan(plansBefore);
     await expect.poll(() => sent.filter((r) => r.route === "plan").at(-1)?.body.acknowledgeUpgrades ?? null).toBeNull();
     for (const m of MAJORS) await expect(modal.getByTestId(`deploy-plan-upgrade-ack-row-${m.brick}`)).toBeVisible();
     await expect(modal.getByTestId("deploy-plan-upgrade-ack-sent")).toHaveCount(0);
   });
 
-  // Story 6.2: a refused deploy stays to be acknowledged when the plan is computed again, and only the acknowledgement's
-  // confirm sends it (the plain deploy button stays disabled while a major is refused).
+  // Story 6.2: a refused deploy stays to be acknowledged, and only the acknowledgement's confirm sends it (the plain
+  // Deploy stays disabled while a major is refused). Story 11.4: the sheet has no re-plan button (the unit test plans it
+  // again under a refusal); the refused request is sent again exactly as it was, with the acknowledgements.
   test("Story 6.2: a deploy refusal survives a re-plan and blocks the plain deploy button", async ({ page }) => {
     const sent = await stubMajorUpgradeStudio(page, { planAccepts: true });
     await signIn(page);
-
-    // Story 11.3: the sheet's deploy is refused for the majors, and the sheet hands it to the full plan.
-    await openFullPlanFromSheet(page, "deploy");
-    const modal = page.getByTestId("deploy-plan-modal");
-    await expect(modal.getByTestId("deploy-plan-preflight")).toBeVisible();
-    const deployButton = modal.getByTestId("confirm-and-deploy-button");
+    const modal = await openPlanSheet(page);
+    await expect(modal.getByTestId("deploy-plan-counts")).toBeVisible();
+    const deployButton = page.getByTestId("deploy-plan-deploy");
+    await expect(page.getByTestId("deploy-plan-reason")).toHaveText(/^Deploys revision r9 to Preview\.$/);
     await deployButton.click();
     await expect(modal.getByTestId("deploy-plan-upgrade-ack")).toBeVisible();
     await expect(deployButton).toBeDisabled();
-
-    const plansBefore = sent.filter((r) => r.route === "plan" && r.answered).length;
-    await modal.getByTestId("refresh-deploy-plan-button").click();
-    await expect.poll(() => sent.filter((r) => r.route === "plan" && r.answered).length).toBeGreaterThan(plansBefore);
-    await expect(modal.getByTestId("refresh-deploy-plan-button")).toBeEnabled();
-    await expect(modal.getByTestId("deploy-plan-upgrade-ack")).toBeVisible();
-    await expect(modal.getByTestId("deploy-plan-upgrade-ack-confirm")).toHaveText("Acknowledge and deploy to preview");
-    await expect(deployButton).toBeDisabled();
-
+    await expect(modal.getByTestId("deploy-plan-progress")).toHaveCount(0);
+    await expect(modal.getByTestId("deploy-plan-upgrade-ack-confirm")).toHaveText("Acknowledge and deploy to Preview");
+    await deployButton.click({ force: true });
     for (const m of MAJORS) await modal.getByTestId(`deploy-plan-upgrade-ack-checkbox-${m.brick}`).check();
     await modal.getByTestId("deploy-plan-upgrade-ack-confirm").click();
-    await expect(modal.getByTestId("deploy-execution-success")).toContainText("Deployed revision r9");
+    await expect(modal.getByTestId("deploy-plan-progress")).toContainText("Preview now runs revision r9");
+    const first = sent.find((r) => r.route === "deploy")!.body;
     await expect
       .poll(() => sent.filter((r) => r.route === "deploy").map((r) => [r.body.acknowledgeUpgrades ?? null, r.refused]))
       .toEqual([
         [null, true],
-        [null, true],
         [MAJORS.map((m) => m.acknowledge), false],
       ]);
+    // sent again as it was: the same build and revision
+    expect(sent.filter((r) => r.route === "deploy")[1]!.body).toEqual({ ...first, acknowledgeUpgrades: MAJORS.map((m) => m.acknowledge) });
   });
 
   // Story 6.3: the upgrade review, from the environment chip's menu and in the deploy plan before preview: each brick's version
@@ -437,14 +427,20 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     await stubUpgradeReview(page);
     await signIn(page);
 
-    // ---- from the environment chip's menu (the old top bar's badge): the review dialog
+    // ---- from the environment chip's menu (the old top bar's badge): story 11.4, the deploy plan sheet at its Upgrades
     await openEnvironmentMenu(page);
     const upgrades = page.getByTestId("env-menu-upgrades");
     await expect(upgrades).toContainText("Upgrade available (major)", { timeout: 15_000 });
     await upgrades.click();
-    const dialog = page.getByTestId("upgrade-review-dialog");
+    const modal = page.getByTestId("deploy-plan-sheet");
+    await expect(modal).toBeVisible();
+    await expect(page.getByTestId("upgrade-review-dialog")).toHaveCount(0);
+    await expect(modal).toHaveAttribute("data-env", "preview");
+    const dialog = modal.getByTestId("deploy-plan-upgrade-review");
     await expect(dialog).toBeVisible();
-    const p = "upgrade-review-dialog-upgrade-review";
+    // opened at its Upgrades: the review has focus
+    await expect.poll(() => dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    const p = "deploy-plan-upgrade-review";
     // a patch: version change and its notes, no migrations, no settings changes
     await expect(dialog.getByTestId(`${p}-version-${PATCH.id}`)).toHaveText(`${PATCH.id}: ${PATCH.from} → ${PATCH.to} (patch)`);
     await expect(dialog.getByTestId(`${p}-notes-${PATCH.id}-${PATCH.to}`)).toContainText(PATCH.notes);
@@ -465,37 +461,28 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     }
     await expect(dialog.locator("script, img")).toHaveCount(0);
     expect(await page.evaluate(() => (window as unknown as { __upgradeReviewPwned?: boolean }).__upgradeReviewPwned ?? null)).toBeNull();
-
-    // ---- on to the deploy plan (preview): the review is expanded there, with the 6.2 acknowledgement panel
-    await dialog.getByTestId("upgrade-review-dialog-continue").click();
-    await expect(dialog).toHaveCount(0);
-    const modal = page.getByTestId("deploy-plan-modal");
-    await expect(modal).toBeVisible();
-    await expect(modal.getByTestId("deploy-plan-env-tab-preview")).toHaveAttribute("aria-selected", "true");
+    // ---- in the same sheet: the review is expanded, with the 6.2 acknowledgement panel
     const toggle = modal.getByTestId("deploy-plan-review-upgrade-toggle");
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     const review = modal.getByTestId("deploy-plan-upgrade-review");
     await expect(review.getByTestId(`deploy-plan-upgrade-review-version-${MINOR.id}`)).toHaveText(`${MINOR.id}: ${MINOR.from} → ${MINOR.to} (minor)`);
     await expect(modal.getByTestId("deploy-plan-upgrade-ack")).toBeVisible();
-
     // acknowledged in the panel: the review shows them as given, and the deploy carries both
     for (const m of MAJORS) await modal.getByTestId(`deploy-plan-upgrade-ack-checkbox-${m.brick}`).check();
     await modal.getByTestId("deploy-plan-upgrade-ack-confirm").click();
-    await expect(modal.getByTestId("deploy-plan-preflight")).toBeVisible();
+    await expect(modal.getByTestId("deploy-plan-counts")).toBeVisible();
     for (const m of MAJORS) await expect(review.getByTestId(`deploy-plan-upgrade-review-ack-${m.brick}`)).toHaveAttribute("data-acknowledged", "true");
-    await modal.getByTestId("confirm-and-deploy-button").click();
-    await expect(modal.getByTestId("deploy-execution-success")).toContainText("Deployed revision r9");
+    await page.getByTestId("deploy-plan-deploy").click();
+    await expect(modal.getByTestId("deploy-plan-progress")).toContainText("Preview now runs revision r9");
     await expect
       .poll(() => sent.filter((r) => r.route === "deploy" && !r.refused).map((r) => r.body.acknowledgeUpgrades))
       .toEqual([MAJORS.map((m) => m.acknowledge)]);
-
     // the review can be folded away and back
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(modal.getByTestId("deploy-plan-upgrade-review")).toHaveCount(0);
     await toggle.click();
     await expect(modal.getByTestId("deploy-plan-upgrade-review")).toBeVisible();
-
     expect(pageErrors).toEqual([]);
   });
 });

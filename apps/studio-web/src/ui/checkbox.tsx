@@ -68,6 +68,8 @@ export interface CheckboxProps extends ChoiceTextProps {
   disabledReasonId?: string;
   /** Layout classes only. */
   className?: string;
+  /** A test id on the control itself (the element with the checkbox role). */
+  testId?: string;
 }
 
 export function Checkbox({
@@ -83,6 +85,7 @@ export function Checkbox({
   id,
   disabledReasonId,
   className,
+  testId,
   error,
   showError,
 }: CheckboxProps) {
@@ -109,6 +112,7 @@ export function Checkbox({
         value={value}
         aria-describedby={describedBy}
         aria-invalid={invalid}
+        {...(testId ? { "data-testid": testId } : {})}
         className={cn(
           "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded elev-sunk text-on-platinum",
           "not-data-disabled:hover:ring-1 not-data-disabled:hover:ring-border-3",
