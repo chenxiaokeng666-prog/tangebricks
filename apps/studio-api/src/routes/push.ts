@@ -111,7 +111,9 @@ export function createPushRoutes(): Hono<{ Bindings: StudioApiEnv }> {
     const wait = await pushRateLimited(db, c.env as unknown as Record<string, unknown>, PUSH_RATE_LIMITS.delete, member.userId);
     if (wait !== null) return tooMany(c, wait);
     const parsed = PushUnsubscribeBodySchema.safeParse(await c.req.json().catch(() => null));
-    if (!parsed.success) return c.json({ error: { code: "INVALID_PUSH_SUBSCRIPTION", message: "Send the device's endpoint" } }, 400);
+    if (!parsed.success) {
+      return c.json({ error: { code: "INVALID_PUSH_SUBSCRIPTION", message: parsed.error.issues.map((i) => i.message).join("; ") } }, 400);
+    }
     const deleted = await deletePushSubscription(db, { ...member, endpoint: parsed.data.endpoint });
     return deleted ? c.json({ ok: true }, 200) : c.json({ error: { code: "PUSH_DEVICE_NOT_FOUND", message: "No such device" } }, 404);
   });

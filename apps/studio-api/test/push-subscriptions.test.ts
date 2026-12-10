@@ -101,7 +101,9 @@ async function rowCount(where: string, ...binds: unknown[]): Promise<number> {
 describe("Story 12.2: push subscriptions", () => {
   it("the public key: signed-in people only, 503 PUSH_NOT_CONFIGURED when unset", async () => {
     const w = await world();
-    expect((await call("/api/push/public-key")).status).toBe(401);
+    const anonymous = await call("/api/push/public-key");
+    expect(anonymous.status).toBe(401);
+    expect(anonymous.body.error.code).toBe("UNAUTHORIZED");
     const agent = await call("/api/push/public-key", { token: w.agentToken });
     expect(agent.status).toBe(403);
     expect(agent.body.error.code).toBe("FORBIDDEN_TOKEN_CALLER");
@@ -159,6 +161,7 @@ describe("Story 12.2: push subscriptions", () => {
       const label = `${route.method} ${route.path}`;
       const noSession = await call(route.path, { method: route.method, body: route.body });
       expect(noSession.status, label).toBe(401);
+      expect(noSession.body.error.code, label).toBe("UNAUTHORIZED");
       const agent = await call(route.path, { method: route.method, body: route.body, token: w.agentToken });
       expect(agent.status, label).toBe(403);
       expect(agent.body.error.code, label).toBe("FORBIDDEN_TOKEN_CALLER");
@@ -283,6 +286,74 @@ describe("Story 12.2: push subscriptions", () => {
     const removed = await call(`/api/orgs/${w.orgId}/members/${w.builder.userId}`, { method: "DELETE", token: w.owner.token });
     expect(removed.status, removed.text).toBe(200);
     expect(await rowCount("org_id = ? AND user_id = ?", w.orgId, w.builder.userId)).toBe(0);
-    expect((await call(subs(w.orgId), { token: w.builder.token })).status).toBe(403);
+    const after = await call(subs(w.orgId), { token: w.builder.token });
+    expect(after.status).toBe(403);
+    expect(after.body.error.code).toBe("FORBIDDEN_ORG");
+  });
+
+  it("other spellings of a stored endpoint are refused or land on the same row (409 for another member)", async () => {
+    const w = await world();
+    const token = crypto.randomUUID();
+    const mine = { ...(await device()), endpoint: `https://fcm.googleapis.com/fcm/send/${token}` };
+    expect((await call(subs(w.orgId), { token: w.builder.token, body: mine })).status).toBe(201);
+    const refused = [
+      `https:fcm.googleapis.com/fcm/send/${token}`,
+      `https:/fcm.googleapis.com/fcm/send/${token}`,
+      `https://%66cm.googleapis.com/fcm/send/${token}`,
+      `https://ｆcm.googleapis.com/fcm/send/${token}`,
+      `https://@fcm.googleapis.com/fcm/send/${token}`,
+      `https://:@fcm.googleapis.com/fcm/send/${token}`,
+      `https://fcm.googleapis.com:443/fcm/send/${token}`,
+      `https://fcm.googleapis.com:/fcm/send/${token}`,
+      `https://fcm.googleapis.com\\fcm/send/${token}`,
+      `https://fcm.googleapis.com./fcm/send/${token}`,
+    ];
+    for (const endpoint of refused) {
+      const res = await call(subs(w.orgId), { token: w.other.token, body: { ...mine, endpoint, keys: (await device()).keys } });
+      expect(res.status, endpoint).toBe(400);
+      expect(res.body.error.code, endpoint).toBe("INVALID_PUSH_SUBSCRIPTION");
+      expect((await call(subs(w.orgId), { method: "DELETE", token: w.builder.token, body: { endpoint } })).status, endpoint).toBe(400);
+    }
+    const same = [
+      `https://FCM.GoogleAPIs.com/fcm/send/${token}`,
+      `HTTPS://fcm.googleapis.com/fcm/send/${token}`,
+      `  https://fcm.googleapis.com/fcm/send/${token}\n`,
+    ];
+    for (const endpoint of same) {
+      const res = await call(subs(w.orgId), { token: w.other.token, body: { ...mine, endpoint, keys: (await device()).keys } });
+      expect(res.status, endpoint).toBe(409);
+      expect(res.body.error.code, endpoint).toBe("PUSH_DEVICE_IN_USE");
+    }
+    expect(await rowCount("org_id = ?", w.orgId)).toBe(1);
+    const stored = await db
+      .prepare("SELECT endpoint, p256dh FROM studio_push_subscriptions WHERE org_id = ?")
+      .bind(w.orgId)
+      .first<{ endpoint: string; p256dh: string }>();
+    expect(stored).toEqual({ endpoint: mine.endpoint, p256dh: mine.keys.p256dh });
+    // The owner of the row refreshes it through another spelling and deletes it through a third.
+    const refreshed = await call(subs(w.orgId), { token: w.builder.token, body: { ...mine, endpoint: same[0] } });
+    expect(refreshed.status).toBe(201);
+    expect(await rowCount("org_id = ?", w.orgId)).toBe(1);
+    expect((await call(subs(w.orgId), { method: "DELETE", token: w.builder.token, body: { endpoint: same[2] } })).status).toBe(200);
+    expect(await rowCount("org_id = ?", w.orgId)).toBe(0);
+  });
+
+  it("refuses an expirationTime past the last representable date with 400, not a 500", async () => {
+    const w = await world();
+    for (const expirationTime of [1e20, 8.64e15 + 1]) {
+      const res = await call(subs(w.orgId), { token: w.builder.token, body: { ...(await device()), expirationTime } });
+      expect(res.status, String(expirationTime)).toBe(400);
+      expect(res.body.error.code).toBe("INVALID_PUSH_SUBSCRIPTION");
+    }
+    expect(await rowCount("org_id = ?", w.orgId)).toBe(0);
+  });
+
+  it("a refused removal of the last owner keeps their push devices", async () => {
+    const w = await world();
+    expect((await call(subs(w.orgId), { token: w.owner.token, body: await device() })).status).toBe(201);
+    const refused = await call(`/api/orgs/${w.orgId}/members/${w.owner.userId}`, { method: "DELETE", token: w.owner.token });
+    expect(refused.status, refused.text).not.toBe(200);
+    expect(refused.body.error.code).toBe("ORG_LAST_OWNER");
+    expect(await rowCount("org_id = ? AND user_id = ?", w.orgId, w.owner.userId)).toBe(1);
   });
 });

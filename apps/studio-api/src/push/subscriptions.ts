@@ -1,4 +1,4 @@
-import type { D1Like } from "@tangebricks/sdk";
+import type { D1Like, D1Statement } from "@tangebricks/sdk";
 import { effectiveRateLimit, hitRateLimit, rateLimitStorageKey } from "@tangebricks/sdk";
 import { z } from "zod";
 
@@ -40,18 +40,42 @@ function base64UrlBytes(value: string): Uint8Array | null {
   }
 }
 
-/** Whether `endpoint` is an https URL on a known browser push service (no port, credentials or IP host). */
-function pushEndpointAllowed(endpoint: string): boolean {
+/**
+ * The one spelling an endpoint is checked, stored, hashed and matched in: the parsed URL's href, or null when it is
+ * not an https URL of a known browser push service. The authority as sent must already be the plain lowercase-able
+ * host: any userinfo (even empty), any port (even :443), percent-encoding, non-ASCII or a missing `//` is refused, so
+ * no other spelling of an allowed host can pass the check and then differ from the stored key.
+ */
+function canonicalPushEndpoint(raw: string): string | null {
+  const trimmed = raw.trim();
+  const authority = /^https:\/\/([^/?#]*)/i.exec(trimmed)?.[1]?.toLowerCase();
+  if (authority === undefined || !/^[a-z0-9.-]+$/.test(authority)) return null;
   let url: URL;
   try {
-    url = new URL(endpoint);
+    url = new URL(trimmed);
   } catch {
-    return false;
+    return null;
   }
-  if (url.protocol !== "https:" || url.port !== "" || url.username !== "" || url.password !== "") return false;
-  const host = url.hostname.toLowerCase();
-  return PUSH_HOSTS.has(host) || PUSH_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix) && host.length > suffix.length);
+  if (url.protocol !== "https:" || url.hostname !== authority || url.port !== "" || url.username !== "" || url.password !== "") return null;
+  const allowed = PUSH_HOSTS.has(authority) || PUSH_HOST_SUFFIXES.some((suffix) => authority.endsWith(suffix) && authority.length > suffix.length);
+  return allowed ? url.href : null;
 }
+
+const endpointMessage = "The endpoint must be an https URL of a browser push service";
+const EndpointSchema = z
+  .string()
+  .max(2048)
+  .transform((value, ctx) => {
+    const href = canonicalPushEndpoint(value);
+    if (href === null) {
+      ctx.addIssue({ code: "custom", message: endpointMessage });
+      return z.NEVER;
+    }
+    return href;
+  });
+
+/** The latest instant a Date can hold (ms); a later expirationTime is refused rather than failing on toISOString. */
+const MAX_DATE_MS = 8.64e15;
 
 /** A P-256 public key as browsers send it: base64url of the 65-byte uncompressed point. */
 function isP256PublicKey(value: string): boolean {
@@ -61,20 +85,19 @@ function isP256PublicKey(value: string): boolean {
 
 export const PushSubscribeBodySchema = z
   .object({
-    endpoint: z.string().max(2048),
+    endpoint: EndpointSchema,
     keys: z.object({ p256dh: z.string().max(128), auth: z.string().max(64) }).strict(),
     /** The browser's PushSubscription.expirationTime (epoch milliseconds), or null. */
-    expirationTime: z.number().int().positive().nullable().optional(),
+    expirationTime: z.number().int().positive().max(MAX_DATE_MS).nullable().optional(),
     deviceLabel: z.string().max(80).optional(),
   })
   .strict();
 export type PushSubscribeBody = z.infer<typeof PushSubscribeBodySchema>;
 
-export const PushUnsubscribeBodySchema = z.object({ endpoint: z.string().max(2048) }).strict();
+export const PushUnsubscribeBodySchema = z.object({ endpoint: EndpointSchema }).strict();
 
-/** Why a subscription can't be stored, in words for the AD-10 error; null when it can. */
+/** Why a subscription's keys can't be stored, in words for the AD-10 error; null when they can (the endpoint is checked by the schema). */
 export function pushSubscriptionProblem(body: PushSubscribeBody): string | null {
-  if (!pushEndpointAllowed(body.endpoint)) return "The endpoint must be an https URL of a browser push service";
   if (!isP256PublicKey(body.keys.p256dh)) return "keys.p256dh must be the browser's P-256 public key (base64url)";
   const auth = base64UrlBytes(body.keys.auth);
   if (!auth || auth.length !== 16) return "keys.auth must be the browser's 16-byte auth secret (base64url)";
@@ -139,10 +162,10 @@ function toDevice(row: SubscriptionRow): PushDevice {
  * Deletes the subscriptions nobody may keep in `orgId`: past the browser's expiry, not seen for PUSH_STALE_MS, or of
  * a user who is no longer a member. Run on each subscribe (and by the sender on each send).
  */
-async function prunePushSubscriptions(db: D1Like, orgId: string, nowMs: number): Promise<void> {
+function prunePushSubscriptions(db: D1Like, orgId: string, nowMs: number): D1Statement {
   const nowIso = new Date(nowMs).toISOString();
   const staleIso = new Date(nowMs - PUSH_STALE_MS).toISOString();
-  await db
+  return db
     .prepare(
       `DELETE FROM studio_push_subscriptions
        WHERE org_id = ?1
@@ -150,8 +173,7 @@ async function prunePushSubscriptions(db: D1Like, orgId: string, nowMs: number):
            OR last_seen_at < ?3
            OR NOT EXISTS (SELECT 1 FROM studio_org_members m WHERE m.org_id = ?1 AND m.user_id = studio_push_subscriptions.user_id))`,
     )
-    .bind(orgId, nowIso, staleIso)
-    .run();
+    .bind(orgId, nowIso, staleIso);
 }
 
 /**
@@ -169,10 +191,12 @@ export async function upsertPushSubscription(
   const endpointHash = await sha256Hex(input.body.endpoint);
   const expiresAt = typeof input.body.expirationTime === "number" ? new Date(input.body.expirationTime).toISOString() : null;
   const label = input.body.deviceLabel?.trim() || null;
-  await prunePushSubscriptions(db, input.orgId, input.nowMs);
-  await db
-    .prepare(
-      `INSERT INTO studio_push_subscriptions
+  // Prune, store and cap in one batch (one transaction), so concurrent subscribes can't leave more than the cap.
+  await db.batch([
+    prunePushSubscriptions(db, input.orgId, input.nowMs),
+    db
+      .prepare(
+        `INSERT INTO studio_push_subscriptions
          (id, user_id, org_id, endpoint, endpoint_hash, p256dh, auth, device_label, vapid_key_id, created_at, last_seen_at, failure_count, expires_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
        ON CONFLICT(org_id, endpoint_hash) DO UPDATE SET
@@ -180,33 +204,32 @@ export async function upsertPushSubscription(
          vapid_key_id = excluded.vapid_key_id, last_seen_at = excluded.last_seen_at, failure_count = 0,
          expires_at = excluded.expires_at
        WHERE studio_push_subscriptions.user_id = excluded.user_id`,
-    )
-    .bind(
-      `psub_${crypto.randomUUID()}`,
-      input.userId,
-      input.orgId,
-      input.body.endpoint,
-      endpointHash,
-      input.body.keys.p256dh,
-      input.body.keys.auth,
-      label,
-      input.keyId,
-      nowIso,
-      nowIso,
-      expiresAt,
-    )
-    .run();
-  // The cap: the least recently seen devices beyond PUSH_MAX_DEVICES go (this one was just seen).
-  await db
-    .prepare(
-      `DELETE FROM studio_push_subscriptions
+      )
+      .bind(
+        `psub_${crypto.randomUUID()}`,
+        input.userId,
+        input.orgId,
+        input.body.endpoint,
+        endpointHash,
+        input.body.keys.p256dh,
+        input.body.keys.auth,
+        label,
+        input.keyId,
+        nowIso,
+        nowIso,
+        expiresAt,
+      ),
+    // The cap: the least recently seen devices beyond PUSH_MAX_DEVICES go (this one was just seen).
+    db
+      .prepare(
+        `DELETE FROM studio_push_subscriptions
        WHERE org_id = ?1 AND user_id = ?2 AND id NOT IN (
          SELECT id FROM studio_push_subscriptions WHERE org_id = ?1 AND user_id = ?2
          ORDER BY last_seen_at DESC, created_at DESC LIMIT ?3
        )`,
-    )
-    .bind(input.orgId, input.userId, PUSH_MAX_DEVICES)
-    .run();
+      )
+      .bind(input.orgId, input.userId, PUSH_MAX_DEVICES),
+  ]);
   const row = await db
     .prepare(
       `SELECT id, endpoint, device_label, vapid_key_id, created_at, last_seen_at, last_success_at, expires_at
@@ -229,7 +252,7 @@ export async function listPushSubscriptions(db: D1Like, userId: string, orgId: s
   return (rows.results ?? []).map(toDevice);
 }
 
-/** Deletes one of the caller's own devices, by id or (the device itself) by endpoint. Whether a row went. */
+/** Deletes one of the caller's own devices, by id or (the device itself) by its canonical endpoint. Whether a row went. */
 export async function deletePushSubscription(db: D1Like, input: { userId: string; orgId: string } & ({ id: string } | { endpoint: string })): Promise<boolean> {
   const byId = "id" in input;
   const res = await db
