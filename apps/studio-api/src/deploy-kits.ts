@@ -37,13 +37,17 @@ type StudioApiKitsBinding = { fetch(request: Request): Promise<Response> };
 
 // The assets of one Studio deployment never change, so its own pin is read once per isolate (per binding).
 const ownPins = new WeakMap<StudioApiKitsBinding, Promise<KitPin | null>>();
+// Only a pin that was read is cached: a missing file or a failed read is asked again on the next deploy.
 function ownPinOf(assets: StudioApiKitsBinding): Promise<KitPin | null> {
-  let pin = ownPins.get(assets);
-  if (!pin) {
-    pin = readCurrentKitPin(assets).catch(() => null);
-    ownPins.set(assets, pin);
-  }
-  return pin;
+  const cached = ownPins.get(assets);
+  if (cached) return cached;
+  return readCurrentKitPin(assets).then(
+    (pin) => {
+      if (pin) ownPins.set(assets, Promise.resolve(pin));
+      return pin;
+    },
+    () => null,
+  );
 }
 
 /**
@@ -68,9 +72,17 @@ interface KitDeployRefusal {
   details?: Record<string, unknown>;
 }
 
-/** The pins and the preferred kit, with Studio's own kit added. */
+/**
+ * The pins and the preferred kit, with Studio's own kit added. The own pin's catalog and bricks are the kit's verified
+ * manifest's, never current.json's word: a wrong current.json cannot pass a build off onto a kit with other bricks.
+ */
 async function resolvePins(config: StudioKitConfig): Promise<{ pins: KitPin[]; current?: string }> {
-  const own = config.ownPin ? await config.ownPin() : null;
+  const listed = config.ownPin ? await config.ownPin() : null;
+  let own: KitPin | null = null;
+  if (listed) {
+    const kit = await loadKitOncePerIsolate(config.source, listed);
+    own = { ...listed, catalogVersion: kit.manifest.catalogVersion, bricks: kit.manifest.bricks };
+  }
   const pins = own && !config.pins.some((p) => p.kitHash === own.kitHash) ? [...config.pins, own] : config.pins;
   const current = own?.kitHash ?? config.current;
   return { pins, ...(current ? { current } : {}) };
@@ -101,7 +113,14 @@ export async function composeBuildForDeploy(params: {
   kitHash?: string;
 }): Promise<ComposeResult> {
   const { config, files } = params;
-  const { pins, current } = await resolvePins(config);
+  let resolved: Awaited<ReturnType<typeof resolvePins>>;
+  try {
+    resolved = await resolvePins(config);
+  } catch (error) {
+    if (error instanceof ComposeRefusal) throw kitRefusal({ code: error.code, message: error.message, details: error.details });
+    throw error;
+  }
+  const { pins, current } = resolved;
   const locked = lockedBricks(files);
   let pin: KitPin | null;
   if (params.kitHash) {

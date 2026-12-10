@@ -40,10 +40,15 @@ export function createAssetsKitSource(assets: { fetch(request: Request): Promise
   };
 }
 
-/** Studio's own kit pin from its assets (/__kits/current.json), or null when the assets hold none (a fresh clone). */
+/**
+ * Studio's own kit pin from its assets (/__kits/current.json), or null when the assets hold none (a fresh clone). Throws
+ * when the read fails. Its `bricks` are a hint only: the composer takes them from the kit's verified manifest.
+ */
 export async function readCurrentKitPin(assets: { fetch(request: Request): Promise<Response> }): Promise<KitPin | null> {
   const response = await assets.fetch(new Request(`https://kits.invalid${KITS_ASSET_PREFIX}/${CURRENT_KIT_FILE}`));
-  if (!response.ok) return null;
+  if (response.status === 404) return null;
+  // Anything else that is not a file is a failed read (an asset outage), not "no kit": the caller may try again.
+  if (!response.ok) throw new Error(`${CURRENT_KIT_FILE} answered ${response.status}`);
   try {
     const pin = KitPinSchema.parse(await response.json());
     return KIT_HASH.test(pin.kitHash) ? pin : null;

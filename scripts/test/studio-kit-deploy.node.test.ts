@@ -75,12 +75,16 @@ async function world() {
       studio.env,
     );
   /** A hosted Studio: no kits injected, its KITS assets binding serves this folder (as Studio's static assets do). */
-  const hosted = (assetsDir: string) =>
+  /** `intercept` may answer an asset request first (an outage); null passes it on to the folder. */
+  const hosted = (assetsDir: string, intercept?: (path: string) => Response | null) =>
     createStudioCall(createStudioApiApp({ catalog: shipped, deploy: { fetch: cloudflare, workerFetch, sleep: async () => {} } }), {
       ...studio.env,
       KITS: {
         fetch: async (request: Request) => {
-          const file = join(assetsDir, ...new URL(request.url).pathname.split("/").filter(Boolean));
+          const path = new URL(request.url).pathname;
+          const intercepted = intercept?.(path);
+          if (intercepted) return intercepted;
+          const file = join(assetsDir, ...path.split("/").filter(Boolean));
           return existsSync(file) ? new Response(readFileSync(file)) : new Response("not found", { status: 404 });
         },
       },
@@ -257,5 +261,51 @@ describe("Studio deploys from a kit (story 11.2)", () => {
     const refused = await w.hosted(empty)("POST", `${P}/preview/deploy`, {}, w.session, w.orgId);
     expect(errorCode(refused.body), JSON.stringify(refused.body).slice(0, 600)).toBe("KITS_NOT_CONFIGURED");
     expect(w.uploads).toEqual([]);
+  });
+
+  /** Studio assets holding K1 (the kit built for these tests), with this current.json. */
+  const ownAssets = (name: string, current: Record<string, unknown>, extra: Array<[string, string]> = []) => {
+    const root = join(KITS_DIR, "hosted", name, "__kits");
+    rmSync(root, { recursive: true, force: true });
+    const k1Folder = join(KITS_DIR, pin.kitHash);
+    for (const [hash, manifestText] of [[pin.kitHash, readFileSync(join(k1Folder, KIT_MANIFEST_FILE), "utf8")] as [string, string], ...extra]) {
+      mkdirSync(join(root, hash), { recursive: true });
+      writeFileSync(join(root, hash, KIT_MANIFEST_FILE), manifestText);
+      copyFileSync(join(k1Folder, KIT_PACK_FILE), join(root, hash, KIT_PACK_FILE));
+    }
+    writeFileSync(join(root, CURRENT_KIT_FILE), JSON.stringify(current));
+    return join(KITS_DIR, "hosted", name);
+  };
+
+  test(
+    "hosted: current.json's bricks are not trusted; the kit's own manifest decides (BUILD_SOURCE_MISMATCH, nothing uploaded)",
+    { timeout: 180_000 },
+    async () => {
+      const w = await world();
+      // a kit whose verified manifest has another credit-wallet version, named by a current.json that claims the build's bricks
+      const k1Manifest = JSON.parse(readFileSync(join(KITS_DIR, pin.kitHash, KIT_MANIFEST_FILE), "utf8")) as KitManifest;
+      const other = { ...k1Manifest, bricks: { ...k1Manifest.bricks, "credit-wallet": "999.0.0" } };
+      const otherHash = await kitHashOf(other);
+      const dir = ownAssets("lying-current", { ...pin, kitHash: otherHash, release: "this-studio" }, [[otherHash, canonicalJson(other)]]);
+      const refused = await w.hosted(dir)("POST", `${P}/preview/deploy`, {}, w.session, w.orgId);
+      expect(errorCode(refused.body), JSON.stringify(refused.body).slice(0, 600)).toBe("BUILD_SOURCE_MISMATCH");
+      expect(w.uploads).toEqual([]);
+    },
+  );
+
+  test("hosted: a failed current.json read is not cached; the next deploy reads it again and deploys", { timeout: 180_000 }, async () => {
+    const w = await world();
+    const dir = ownAssets("flaky-current", { ...pin, release: "this-studio" });
+    let currentReads = 0;
+    const flaky = w.hosted(dir, (path) =>
+      path.endsWith(`/${CURRENT_KIT_FILE}`) && ++currentReads === 1 ? new Response("unavailable", { status: 503 }) : null,
+    );
+    const first = await flaky("POST", `${P}/preview/deploy`, {}, w.session, w.orgId);
+    expect(errorCode(first.body), JSON.stringify(first.body).slice(0, 600)).toBe("KITS_NOT_CONFIGURED");
+    expect(w.uploads).toEqual([]);
+    const second = await flaky("POST", `${P}/preview/deploy`, {}, w.session, w.orgId);
+    expect(second.status, JSON.stringify(second.body).slice(0, 600)).toBe(200);
+    expect(currentReads).toBe(2);
+    expect((await w.deployments("preview"))[0]!.state.kitHash).toBe(pin.kitHash);
   });
 });
