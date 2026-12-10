@@ -2,7 +2,8 @@ import type { DurableObject as CfDurableObject } from "cloudflare:workers";
 import { STUDIO_PREVIEW_WORKSPACE } from "./preview-workspace.ts";
 import { approvalInboxTitle, deliverInboxFrame, emitInboxEvent, inboxFrameOf } from "./inbox-events.ts";
 import { agentConnectedFrameOf, deliverAgentFrame } from "./agent-events.ts";
-import type { InboxSocketTarget } from "./inbox-events.ts";
+import type { InboxFrame, InboxSocketTarget } from "./inbox-events.ts";
+import { InboxPusher } from "./push/send.ts";
 import { catalog } from "@tangebricks/assembler/catalog";
 
 const DurableObjectBase = (await import("cloudflare:workers")
@@ -1152,6 +1153,11 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
       "CREATE TABLE IF NOT EXISTS studio_push_subscriptions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, org_id TEXT NOT NULL, endpoint TEXT NOT NULL, endpoint_hash TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, device_label TEXT, vapid_key_id TEXT NOT NULL, created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, last_success_at TEXT, failure_count INTEGER NOT NULL DEFAULT 0, expires_at TEXT, UNIQUE (org_id, endpoint_hash))",
     ),
     db.prepare("CREATE INDEX IF NOT EXISTS studio_push_subscriptions_member_idx ON studio_push_subscriptions(org_id, user_id, last_seen_at)"),
+    // Story 12.7: each device's last push per project, for the one-push-per-minute coalescing (migration 0018 is a no-op).
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS studio_push_sends (subscription_id TEXT NOT NULL, project_id TEXT NOT NULL, sent_at TEXT NOT NULL, PRIMARY KEY (subscription_id, project_id))",
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS studio_push_sends_project_idx ON studio_push_sends(project_id, sent_at)"),
   ]);
   // Story 0.21: the shared rate limiter's counters for the custom login and signup (hashed keys only, no workspace).
   // A failure is logged, not thrown: the limiter then fails closed with 503 RATE_LIMIT_UNAVAILABLE on auth routes.
@@ -1260,9 +1266,34 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> implements Inbo
   /** Story 8.2: whether the proposals table has plain_summary_json and risk_json (false until an ALTER confirms it). */
   private proposalColumnsReady = false;
 
+  /** Story 12.7: web push for new Inbox items, run in the background (push/send.ts). */
+  public readonly inboxPusher: InboxPusher;
+
   constructor(ctx: DurableObjectState, env: StudioApiEnv) {
     super(ctx, env);
     this.ensureTables();
+    this.inboxPusher = new InboxPusher(
+      () => ({ db: this.env.STUDIO_DB, env: this.env, fetch: (url, init) => fetch(url, init), proposalAgent: (id) => this.proposalAgentName(id) }),
+      // A DO keeps running a started promise after it answers; waitUntil (where the runtime has it) says so explicitly.
+      (promise) => (this.ctx as unknown as { waitUntil?: (p: Promise<unknown>) => void }).waitUntil?.(promise),
+    );
+  }
+
+  /** Story 12.7 (AD-8): each delivered inbox frame; a created item's push starts here and never holds the caller. */
+  public inboxFrameSent(frame: InboxFrame): void {
+    this.inboxPusher.frameSent(frame);
+  }
+
+  /** Story 12.7: the agent's name (its MCP client name) on a proposal an agent made, or null. */
+  private proposalAgentName(proposalId: string): string | null {
+    const row = this.ctx.storage.sql.exec("SELECT actor_json FROM proposals WHERE proposal_id = ? LIMIT 1", proposalId).toArray()[0] as
+      { actor_json?: unknown } | undefined;
+    try {
+      const actor = JSON.parse(String(row?.actor_json ?? "null")) as { type?: unknown; client?: unknown } | null;
+      return actor?.type === "agent" && typeof actor.client === "string" ? actor.client : null;
+    } catch {
+      return null;
+    }
   }
 
   public ensureTables(): void {
@@ -3523,6 +3554,7 @@ export class BlueprintDO extends DurableObjectBase<StudioApiEnv> implements Inbo
         return Response.json({ error: { code: "INVALID_INBOX_EVENT", message: "Expected kind, id and event" } }, { status: 400 });
       }
       const broadcastedCount = deliverInboxFrame(this.inboxSockets(project), frame);
+      this.inboxFrameSent(frame);
       if (frame.kind === "approval") {
         // Review fix 2: answered first; the alarm is armed after (a slow STUDIO_DB never holds the caller).
         void this.armApprovalExpiry(project).catch((error: unknown) => {

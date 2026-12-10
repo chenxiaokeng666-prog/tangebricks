@@ -27,8 +27,8 @@ export const PUSH_RATE_LIMITS = {
  * The browser push services an endpoint may point at: Chrome and Chromium-based browsers (FCM), Firefox (Mozilla
  * autopush), Safari (Apple) and Edge on Windows (WNS, whose hosts vary by region under notify.windows.com).
  */
-const PUSH_HOSTS = new Set(["fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"]);
-const PUSH_HOST_SUFFIXES = [".notify.windows.com"];
+export const PUSH_HOSTS = new Set(["fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"]);
+export const PUSH_HOST_SUFFIXES = [".notify.windows.com"];
 
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
@@ -48,7 +48,7 @@ function base64UrlBytes(value: string): Uint8Array | null {
  * host: any userinfo (even empty), any port (even :443), percent-encoding, non-ASCII or a missing `//` is refused, so
  * no other spelling of an allowed host can pass the check and then differ from the stored key.
  */
-function canonicalPushEndpoint(raw: string): string | null {
+export function canonicalPushEndpoint(raw: string): string | null {
   const trimmed = raw.trim();
   const authority = /^https:\/\/([^/?#]*)/i.exec(trimmed)?.[1]?.toLowerCase();
   if (authority === undefined || !/^[a-z0-9.-]+$/.test(authority)) return null;
@@ -167,7 +167,7 @@ function toDevice(row: SubscriptionRow): PushDevice {
  * Deletes the subscriptions nobody may keep in `orgId`: past the browser's expiry, not seen for PUSH_STALE_MS, or of
  * a user who is no longer a member. Run on each subscribe (and by the sender on each send).
  */
-function prunePushSubscriptions(db: D1Like, orgId: string, nowMs: number): D1Statement {
+export function prunePushSubscriptions(db: D1Like, orgId: string, nowMs: number): D1Statement {
   const nowIso = new Date(nowMs).toISOString();
   const staleIso = new Date(nowMs - PUSH_STALE_MS).toISOString();
   return db

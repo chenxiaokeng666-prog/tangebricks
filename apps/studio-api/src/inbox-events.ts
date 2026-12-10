@@ -7,7 +7,8 @@
 //   { type: "inbox", project, kind, id, event, title?, risk?, at }
 //
 // The frame carries ids, the event, the item's plain title (a proposal's plain summary, an approval's one-line action)
-// and its risk level only: never diff contents, ops, SQL or secrets (AD-8's payload rule; push in phase 2 reuses it).
+// and its risk level only: never diff contents, ops, SQL or secrets (AD-8's payload rule). Story 12.7: the DO also
+// starts a web push for a created item (push/send.ts), whose payload is narrower still (push/payload.ts).
 // Delivery is best effort: a failure is logged and never fails the write that emitted it.
 
 type InboxEventKind = "proposal" | "approval";
@@ -47,6 +48,8 @@ export interface InboxDoTarget {
 /** A DO-side target: the Blueprint DO itself, which hands the frame to its own sockets for the project. */
 export interface InboxSocketTarget {
   inboxSockets(project: string): Iterable<WebSocket>;
+  /** Story 12.7: told of each frame after it is delivered (the DO starts a push for a created item). Never awaited. */
+  inboxFrameSent?(frame: InboxFrame): void;
 }
 
 export type InboxTarget = InboxDoTarget | InboxSocketTarget;
@@ -112,6 +115,7 @@ export async function emitInboxEvent(target: InboxTarget | null | undefined, pro
     }
     if (isSocketTarget(target)) {
       deliverInboxFrame(target.inboxSockets(project), frame);
+      target.inboxFrameSent?.(frame);
       return;
     }
     const delivery = postToDo(target, project, frame);
