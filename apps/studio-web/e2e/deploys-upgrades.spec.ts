@@ -97,6 +97,46 @@ test.describe("Upgrades on Deploys (story 11.23)", () => {
     expect(pageErrors).toEqual([]);
   });
 
+  // Review fix 1: the deploy applies every upgrade, so the list loads again without them and its Review goes; closing the
+  // sheet puts focus on Preview's Upgrades, not on the page's body.
+  test("after a deploy that applies every upgrade, closing the sheet puts focus on that environment's Upgrades", async ({ page }) => {
+    const sent = await stubMajorUpgradeStudio(page);
+    const deployed = () => sent.some((r) => r.route === "deploy" && !r.refused);
+    await page.route(/\/api\/projects\/acme-saas\/environments\/(preview|production)\/upgrades(\?.*)?$/, (route) =>
+      route.fulfill({
+        json: {
+          project: "acme-saas",
+          envName: /\/environments\/(preview|production)\//.exec(route.request().url())![1],
+          catalogVersion: "f".repeat(64),
+          deployed: { buildHash: "a".repeat(64), revision: deployed() ? 9 : 8 },
+          upgradeAvailable: !deployed(),
+          highest: deployed() ? null : "major",
+          bricks: deployed() ? [] : MAJORS.map((m) => ({ id: m.brick, from: m.from, to: m.to, kind: "major" })),
+          requiresAcknowledgement: deployed() ? [] : MAJORS.map((m) => m.acknowledge),
+        },
+      }),
+    );
+    await signIn(page, "alice@example.com", "password12345");
+    await pickProject(page, "acme-saas");
+    await page.goto("/p/acme-saas/deploys?section=upgrades");
+    const review = page.getByTestId("deploys-upgrades-review-preview");
+    await expect(review).toBeVisible({ timeout: 15_000 });
+    await review.click();
+    const sheet = page.getByTestId("deploy-plan-sheet");
+    await expect(sheet).toBeVisible();
+    for (const m of MAJORS) await sheet.getByTestId(`deploy-plan-upgrade-ack-checkbox-${m.brick}`).check();
+    await sheet.getByTestId("deploy-plan-upgrade-ack-confirm").click();
+    await expect(sheet.getByTestId("deploy-plan-counts")).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId("deploy-plan-deploy").click();
+    await expect(sheet).toHaveAttribute("data-state", "deployed", { timeout: 15_000 });
+    // behind the sheet, the list has loaded again: nothing left to upgrade, and no Review
+    await expect(page.getByTestId("deploys-upgrades-preview")).toContainText("Every brick in Preview is on its latest version.", { timeout: 15_000 });
+    await expect(review).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await expect(page.locator("#deploys-upgrades-preview-heading")).toBeFocused();
+  });
+
   test("a viewer reads the list from the chip, with the reason and no Review", async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const viewer = await context.newPage();

@@ -244,8 +244,14 @@ export function StudioShell({ children }: StudioShellProps = {}) {
   const [topBarUpgrades, setTopBarUpgrades] = useState<EnvironmentUpgradesPayload | null>(null);
   // Story 11.3: the deploy plan sheet. `id` gives each opening a fresh sheet (its plan loads again, its deploy state starts
   // empty); closing keeps the environment, so the sheet closes in place. Story 11.4: `section` opens it at its Upgrades
-  // (the environment chip's Upgrades line, which gets focus back when the sheet closes).
-  const [deploySheet, setDeploySheet] = useState<{ open: boolean; env: SheetEnvironment; id: number; section?: "upgrades" }>({
+  // (story 11.23: from Deploys' Review, which says where focus goes back when the sheet closes).
+  const [deploySheet, setDeploySheet] = useState<{
+    open: boolean;
+    env: SheetEnvironment;
+    id: number;
+    section?: "upgrades";
+    returnFocus?: () => HTMLElement | null;
+  }>({
     open: false,
     env: "preview",
     id: 0,
@@ -492,9 +498,9 @@ export function StudioShell({ children }: StudioShellProps = {}) {
 
   // Story 11.3 (AD-13): every open site of the deploy plan sheet (the top bar, Overview's next action, the Deploys cards)
   // comes here, and the role is asked again before it opens. The sandbox needs no Cloudflare account of the user's.
-  const openDeploySheet = (env: SheetEnvironment, section?: "upgrades") => {
+  const openDeploySheet = (env: SheetEnvironment, section?: "upgrades", returnFocus?: () => HTMLElement | null) => {
     if (!can("deploy", activeRoleOf(useStudioStore.getState())).allowed) return;
-    setDeploySheet((prev) => ({ open: true, env, id: prev.id + 1, ...(section ? { section } : {}) }));
+    setDeploySheet((prev) => ({ open: true, env, id: prev.id + 1, ...(section ? { section } : {}), ...(returnFocus ? { returnFocus } : {}) }));
   };
   const closeDeploySheet = () => {
     setDeploySheet((prev) => ({ ...prev, open: false }));
@@ -502,7 +508,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
     window.dispatchEvent(new CustomEvent(ENVIRONMENTS_UPDATED_EVENT));
   };
 
-  const openDeployPlan = (envName: SheetEnvironment = "preview", section?: "upgrades") => {
+  const openDeployPlan = (envName: SheetEnvironment = "preview", section?: "upgrades", returnFocus?: () => HTMLElement | null) => {
     if (!deployGate.allowed) return;
     if (envName === "sandbox") {
       openDeploySheet("sandbox");
@@ -512,7 +518,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
       try {
         const envData = await fetchEnvironments(queryClient, displayProjectName, activeOrg?.id);
         if (envData.activeToken) {
-          openDeploySheet(envName, section);
+          openDeploySheet(envName, section, returnFocus);
           return;
         }
       } catch {
@@ -531,7 +537,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
 
   // Story 8.8: Overview's next action ("Try your app", "Deploy n changes") opens this same deploy entry point, on the
   // environment it names, for this project only.
-  useOpenDeployListener(displayProjectName, (detail) => openDeployPlan(detail.envName, detail.section));
+  useOpenDeployListener(displayProjectName, (detail) => openDeployPlan(detail.envName, detail.section, detail.returnFocus));
 
   return (
     <div data-testid="studio-shell" className="min-h-screen bg-surface-base text-text-primary flex flex-col">
@@ -903,6 +909,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
           orgId={activeOrg?.id ?? null}
           envName={deploySheet.env}
           {...(deploySheet.section ? { section: deploySheet.section } : {})}
+          {...(deploySheet.returnFocus ? { returnFocus: deploySheet.returnFocus } : {})}
           onClose={closeDeploySheet}
           onFix={(target) => {
             closeDeploySheet();

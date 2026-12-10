@@ -242,9 +242,14 @@ describe("the brick inspector's About, Upgrades and footer (story 10.5)", () => 
       expect.arrayContaining([expect.stringContaining("/environments/preview/upgrades"), expect.stringContaining("/environments/production/upgrades")]),
     );
     expect(calls.every((c) => c.signal instanceof AbortSignal)).toBe(true);
-    fireEvent.click(screen.getByTestId("brick-upgrade-open-deploy-preview"));
     // Story 11.23: the Deploys page at its Upgrades (every environment's list, its Review into the deploy plan).
+    // Review fix 4: at its Upgrades, not just the page (the section is set before the page changes).
+    const pages: Array<[string, string]> = [];
+    const stop = useStudioStore.subscribe((st) => pages.push([st.activeNav, st.view.deploysSection]));
+    fireEvent.click(screen.getByTestId("brick-upgrade-open-deploy-preview"));
+    stop();
     await waitFor(() => expect(useStudioStore.getState().activeNav).toBe("deploys"));
+    expect(pages).toContainEqual(["deploys", "upgrades"]);
     expect(await screen.findByTestId("view-deploys")).toBeTruthy();
     expect(opened).not.toHaveBeenCalled();
     window.removeEventListener(OPEN_DEPLOY_EVENT, opened);

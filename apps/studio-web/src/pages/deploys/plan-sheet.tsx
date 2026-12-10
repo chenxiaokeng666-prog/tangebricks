@@ -67,6 +67,11 @@ export interface DeployPlanSheetProps {
   envName: SheetEnvironment;
   /** Story 11.4: the section to open at, scrolled to and focused once loaded. */
   section?: "upgrades";
+  /**
+   * Story 11.23: where focus goes when the sheet closes, asked at close time (the opener if it is still there, else its
+   * section); what opened it when omitted or when it answers null.
+   */
+  returnFocus?: () => HTMLElement | null;
   onClose: () => void;
   /** Goes to where a readiness need is fixed; the sheet closes first. */
   onFix: (target: SidebarTarget) => void;
@@ -160,7 +165,7 @@ export function DeployPlanSheet(props: DeployPlanSheetProps) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Preview and production: the plan, its checks and the deploy.
 
-function PlanSheet({ open, project, orgId, envName, section, onClose, onFix }: DeployPlanSheetProps & { envName: PlanEnvironment }) {
+function PlanSheet({ open, project, orgId, envName, section, returnFocus, onClose, onFix }: DeployPlanSheetProps & { envName: PlanEnvironment }) {
   const env = environmentName(envName);
   const now = useNow();
   const reasonId = useId();
@@ -551,6 +556,7 @@ function PlanSheet({ open, project, orgId, envName, section, onClose, onFix }: D
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
+      {...(returnFocus ? { finalFocus: () => returnFocus() ?? true } : {})}
       title={PLAN_SHEET_COPY.title(env)}
       description={PLAN_SHEET_COPY.description(env)}
       width="wide"

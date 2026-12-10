@@ -14,6 +14,11 @@ export interface OpenDeployDetail {
   envName?: "preview" | "production" | "sandbox";
   /** Story 11.4: the section the deploy plan sheet opens at (its Upgrades, scrolled to and focused once loaded). */
   section?: "upgrades";
+  /**
+   * Story 11.23: where focus goes when the sheet closes, asked then: Deploys' Review, or its environment's Upgrades once a
+   * deploy has applied every upgrade and the Review is gone.
+   */
+  returnFocus?: () => HTMLElement | null;
 }
 
 export function openDeploy(detail: OpenDeployDetail): void {

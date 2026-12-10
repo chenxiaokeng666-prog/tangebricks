@@ -116,8 +116,9 @@ function signIn(role: "owner" | "viewer", view: Partial<StudioView> = {}) {
   });
 }
 
+let client: QueryClient;
 function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <DeploysPage />
@@ -184,7 +185,31 @@ describe("the Deploys page's Upgrades (story 11.23)", () => {
     window.addEventListener(OPEN_DEPLOY_EVENT, listener);
     fireEvent.click(within(preview).getByTestId("deploys-upgrades-review-preview"));
     window.removeEventListener(OPEN_DEPLOY_EVENT, listener);
-    expect(opened).toEqual([{ project: "acme-saas", envName: "preview", section: "upgrades" }]);
+    expect(opened).toEqual([{ project: "acme-saas", envName: "preview", section: "upgrades", returnFocus: expect.any(Function) }]);
+    // Where the sheet sends focus when it closes: the Review that opened it, while it is there.
+    expect(opened[0]!.returnFocus!()).toBe(screen.getByTestId("deploys-upgrades-review-preview"));
+  });
+
+  it("review fix 1: once a deploy applies every upgrade and Review goes, focus goes to that environment's Upgrades", async () => {
+    signIn("owner");
+    renderPage();
+    await ready();
+    const review = await screen.findByTestId("deploys-upgrades-review-preview");
+    const opened: OpenDeployDetail[] = [];
+    const listener = (e: Event) => opened.push((e as CustomEvent<OpenDeployDetail>).detail);
+    window.addEventListener(OPEN_DEPLOY_EVENT, listener);
+    review.focus();
+    fireEvent.click(review);
+    window.removeEventListener(OPEN_DEPLOY_EVENT, listener);
+    // The deploy applied every upgrade: the list loads again without them.
+    answer("/api/projects/acme-saas/environments/preview/upgrades", { ...PRODUCTION_UPGRADES, envName: "preview" });
+    await client.invalidateQueries({ queryKey: ["p", "acme-saas", "upgrades"] });
+    await waitFor(() => expect(screen.queryByTestId("deploys-upgrades-review-preview")).toBeNull());
+    const heading = document.getElementById("deploys-upgrades-preview-heading");
+    // Review had focus (the sheet gave it back) and went: focus is on Preview's Upgrades, not the body.
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    // A sheet still open then sends focus there when it closes.
+    expect(opened[0]!.returnFocus!()).toBe(heading);
   });
 
   it("shows a viewer the list with no Review, and the reason", async () => {
@@ -264,5 +289,43 @@ describe("the Deploys section param and its opener (story 11.23)", () => {
     openDeploysUpgrades();
     expect(useStudioStore.getState().activeNav).toBe("deploys");
     expect(navigations).toEqual([{ href: "/p/acme-saas/deploys?section=upgrades", replace: false }]);
+  });
+
+  it("review fix 3: already on Deploys, it replaces the entry instead of pushing one", () => {
+    signIn("owner");
+    openDeploysUpgrades();
+    expect(useStudioStore.getState().view.deploysSection).toBe("upgrades");
+    expect(navigations).toEqual([{ href: "/p/acme-saas/deploys?section=upgrades", replace: true }]);
+  });
+
+  it("review fix 2: a leave the guard holds sets nothing; a cancelled one leaves no section for a later visit", () => {
+    signIn("owner");
+    useStudioStore.setState({ activeNav: "bricks" });
+    let proceed: (() => void) | null = null;
+    let allow = false;
+    useStudioStore.getState().setLeaveGuard((next) => {
+      if (allow) return false;
+      proceed = next;
+      return true;
+    });
+    openDeploysUpgrades();
+    expect(useStudioStore.getState().activeNav).toBe("bricks");
+    expect(useStudioStore.getState().view.deploysSection).toBe("");
+    expect(navigations).toEqual([]);
+    // Cancelled: a plain visit to Deploys later opens at the top.
+    allow = true;
+    useStudioStore.getState().setActiveNav("deploys");
+    expect(useStudioStore.getState().view.deploysSection).toBe("");
+    expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/deploys", replace: false });
+    // Confirmed instead (from the page with edits): the guard goes on, and Deploys opens at its Upgrades.
+    useStudioStore.setState({ activeNav: "bricks" });
+    allow = false;
+    openDeploysUpgrades();
+    allow = true;
+    proceed!();
+    expect(useStudioStore.getState().activeNav).toBe("deploys");
+    expect(useStudioStore.getState().view.deploysSection).toBe("upgrades");
+    expect(navigations.at(-1)).toEqual({ href: "/p/acme-saas/deploys?section=upgrades", replace: false });
+    useStudioStore.getState().setLeaveGuard(null);
   });
 });

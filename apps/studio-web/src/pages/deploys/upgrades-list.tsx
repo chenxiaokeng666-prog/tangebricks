@@ -1,5 +1,5 @@
 import { ArrowClockwiseIcon, ArrowSquareOutIcon, LockSimpleIcon } from "@phosphor-icons/react";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { DEPLOYS_UPGRADES_COPY as COPY, environmentName } from "../../copy/deploys.ts";
 import { errorText } from "../../copy/errors.ts";
@@ -108,6 +108,20 @@ function EnvironmentUpgrades({
     );
   }
   const headingId = `deploys-upgrades-${envName}-heading`;
+  const showReview = rows.length > 0 && deployGate.allowed;
+  // Review gets focus back when the deploy plan closes. A deploy that applies every upgrade takes the Review away (the
+  // list loads again): then focus goes to this environment's Upgrades, never to the page's body. The sheet asks where at
+  // close time (Review still opened it, or is already gone); a Review that goes while it has focus moves it here too.
+  const reviewRef = useRef<HTMLButtonElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const reviewHadFocus = useRef(false);
+  const returnFocus = useCallback(() => reviewRef.current ?? headingRef.current, []);
+  useEffect(() => {
+    if (showReview || !reviewHadFocus.current) return;
+    reviewHadFocus.current = false;
+    const active = document.activeElement;
+    if (!active || active === document.body) headingRef.current?.focus();
+  }, [showReview]);
   return (
     <section
       aria-labelledby={headingId}
@@ -117,17 +131,19 @@ function EnvironmentUpgrades({
     >
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <h3 id={headingId} className="type-label text-text-primary">
+          <h3 id={headingId} ref={headingRef} tabIndex={-1} className="type-label text-text-primary outline-hidden">
             {env}
           </h3>
           {rows.length > 0 ? <Tag status={rows.some((r) => r.kind === "major") ? "warn" : "info"}>{COPY.count(rows.length)}</Tag> : null}
         </div>
-        {rows.length > 0 && deployGate.allowed ? (
+        {showReview ? (
           <Button
+            ref={reviewRef}
             size="dense"
             icon={ArrowSquareOutIcon}
             data-testid={`deploys-upgrades-review-${envName}`}
-            onClick={() => openDeploy({ project, envName, section: "upgrades" })}
+            onFocus={() => (reviewHadFocus.current = true)}
+            onClick={() => openDeploy({ project, envName, section: "upgrades", returnFocus })}
           >
             {COPY.review(env)}
           </Button>

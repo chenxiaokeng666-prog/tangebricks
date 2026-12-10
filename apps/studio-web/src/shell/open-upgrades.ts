@@ -5,8 +5,16 @@ import { useStudioStore } from "../store.ts";
 // needs no role; its Review (the deploy plan sheet at its Upgrades) asks for `deploy` there.
 
 export function openDeploysUpgrades(): void {
-  // The section first (no navigation of its own), then the page: one history entry. Already on Deploys, the page change
-  // is a no-op and the navigation writes the section.
+  const store = useStudioStore.getState();
+  // Already on Deploys: no new history entry (the page focuses the section and drops the param with a replace too).
+  if (store.activeNav === "deploys") {
+    store.setView({ deploysSection: "upgrades" }, { replace: true });
+    return;
+  }
+  // A page with unsaved edits asks first. The section is set only once leaving goes ahead (the guard calls this again),
+  // so a cancelled leave leaves nothing behind for a later visit to Deploys.
+  if (store.leaveGuard?.(openDeploysUpgrades)) return;
+  // The section first (no navigation of its own), then the page: one history entry.
   useStudioStore.setState((state) => ({ view: { ...state.view, deploysSection: "upgrades" } }));
-  useStudioStore.getState().setActiveNav("deploys");
+  store.setActiveNav("deploys");
 }
