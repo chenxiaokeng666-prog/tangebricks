@@ -24,6 +24,8 @@ function environment(overrides: Partial<PushEnvironment> = {}, permission: Notif
     pushSupported: true,
     storage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
     userAgent: "test",
+    userId: "user_a",
+    now: () => 0,
     ...overrides,
   };
 }

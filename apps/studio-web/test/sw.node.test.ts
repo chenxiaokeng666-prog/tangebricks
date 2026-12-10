@@ -123,12 +123,18 @@ describe("Story 12.6: the service worker", () => {
     expect(sw.shown).toEqual([]);
   });
 
-  test("a click opens the deep link: an open Studio tab is moved there, else a new window", async () => {
-    const withTab = loadWorker([{ url: "https://other.example/" }, { url: `${ORIGIN}/p/acme-saas/overview` }]);
+  test("a click opens the deep link: a Studio tab on an Inbox page is moved there, else a new window", async () => {
+    const withTab = loadWorker([{ url: "https://other.example/" }, { url: `${ORIGIN}/p/acme-saas/overview` }, { url: `${ORIGIN}/p/beta/inbox` }]);
     await withTab.click(`${ORIGIN}/p/acme-saas/inbox/prop_1`);
     expect(withTab.navigated).toEqual([`${ORIGIN}/p/acme-saas/inbox/prop_1`]);
     expect(withTab.focused).toEqual([`${ORIGIN}/p/acme-saas/inbox/prop_1`]);
     expect(withTab.opened).toEqual([]);
+
+    // A tab elsewhere in Studio may hold unsaved edits: it is left alone and a new window opens.
+    const editing = loadWorker([{ url: `${ORIGIN}/p/acme-saas/overview` }, { url: `${ORIGIN}/p/acme-saas/workflows/w1` }]);
+    await editing.click(`${ORIGIN}/p/acme-saas/inbox/prop_1`);
+    expect(editing.navigated).toEqual([]);
+    expect(editing.opened).toEqual([`${ORIGIN}/p/acme-saas/inbox/prop_1`]);
 
     const already = loadWorker([{ url: `${ORIGIN}/p/acme-saas/inbox/prop_1` }]);
     await already.click(`${ORIGIN}/p/acme-saas/inbox/prop_1`);
@@ -182,7 +188,7 @@ describe("Story 12.6: a deployed Studio serves /sw.js and the manifest as files,
       expect(sw.status).toBe(200);
       expect(sw.headers.get("content-type")).toMatch(/javascript/);
       expect(sw.headers.get("cache-control")).toBe("no-cache");
-      expect(sw.headers.get("service-worker-allowed")).toBe("/");
+      expect(sw.headers.get("service-worker-allowed")).toBeNull();
       expect(await sw.text()).toBe(SW_SOURCE);
 
       const manifest = await get("/manifest.webmanifest");

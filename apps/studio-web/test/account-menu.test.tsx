@@ -170,9 +170,17 @@ describe("signing out", () => {
       return true;
     });
 
+    // Story 12.6: push turned on here for this user.
+    localStorage.setItem(
+      "studio.push.v1",
+      JSON.stringify({ userId: "usr_1", keyId: "k1", endpoint: "https://fcm.googleapis.com/fcm/send/x", orgs: { org_a: { deviceId: "psub_1", sentAt: 1 } } }),
+    );
+
     const result = await signOutEverywhere({ queryClient, toSignIn, request });
 
     expect(result).toEqual({ ok: true });
+    // Push is turned off on this device: the next person here gets none of this user's notifications.
+    expect(localStorage.getItem("studio.push.v1")).toBeNull();
     expect(order).toEqual(["request (user usr_1)", "sign-in (user none, signing out true)"]);
     const state = useStudioStore.getState();
     expect(state.user).toBeNull();

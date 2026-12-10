@@ -1,4 +1,5 @@
 import { StudioApiError, studioFetch } from "../api.ts";
+import { useStudioStore } from "../store.ts";
 
 // Story 12.6 (architecture AD-8; EXPERIENCE.md Notifications phase 2): web push for this device, the browser side of
 // story 12.2's API.
@@ -6,18 +7,28 @@ import { StudioApiError, studioFetch } from "../api.ts";
 //   turnOnPush       asks the browser for permission (only ever from the control's button), registers /sw.js, reads
 //                    the public key (GET /api/push/public-key), subscribes and sends the subscription to the org
 //                    (POST /api/orgs/:orgId/push/subscriptions). A subscription made with another key is renewed.
-//   refreshPush      on load, never prompting: re-sends this device's subscription (keeps it from going stale), renews
-//                    it when the key id changed or the browser rotated it, and picks up a new sw.js.
+//   refreshPush      on load, never prompting: re-sends this device's subscription at most once a day per org (12.2 drops
+//                    a device unseen for 60 days; subscribe is rate limited), and at once, to every org, when the key id
+//                    changed or the browser rotated the subscription. It also picks up a new sw.js.
 //   turnOffPush      removes this device from the org (DELETE by endpoint). When no org is left on this device, the
 //                    browser subscription is dropped and the service worker unregistered.
 //   readPushState    the honest state for the control: unsupported, push not set up on this Studio, blocked, on or off.
+//   releasePushOnSignOut  signing out turns push off on this device: the server rows go (while the session is still
+//                    valid; best effort, bounded), then the browser subscription, the worker and the record. On a shared
+//                    browser the next person never gets the last one's notifications.
 //
-// What this browser has turned on is remembered in localStorage (the key id and, per org, the device id the server
-// gave), so the control can mark "This device" and a key change is noticed. Nothing is registered or asked on load.
+// What this browser has turned on is remembered in localStorage for the signed-in user only (their id, the key id, the
+// endpoint and, per org, the device id the server gave and when it was last sent), so the control can mark "This
+// device" and a key or subscription change is noticed. A record of another user is never refreshed or reused. Nothing is
+// registered or asked on load.
 
 const STORAGE_KEY = "studio.push.v1";
 const SW_URL = "/sw.js";
 const SW_SCOPE = "/";
+/** How often a refresh re-sends an unchanged subscription per org (12.2's subscribe limit is 20 an hour). */
+const REFRESH_EVERY_MS = 24 * 60 * 60 * 1000;
+/** How long sign-out waits for the server to drop this device's rows before it goes on anyway. */
+const SIGN_OUT_RELEASE_MS = 3000;
 
 /** What a browser offers for push; tests pass a stub. */
 export interface PushEnvironment {
@@ -27,6 +38,9 @@ export interface PushEnvironment {
   pushSupported: boolean;
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
   userAgent: string;
+  /** The signed-in user's id, or null. */
+  userId: string | null;
+  now: () => number;
 }
 
 function browserPushEnvironment(): PushEnvironment {
@@ -51,6 +65,8 @@ function browserPushEnvironment(): PushEnvironment {
     pushSupported: typeof PushManager !== "undefined",
     storage,
     userAgent: nav?.userAgent ?? "",
+    userId: useStudioStore.getState().user?.id ?? null,
+    now: () => Date.now(),
   };
 }
 
@@ -79,23 +95,37 @@ export interface PushDevice {
 export type PushState = { kind: "unsupported" } | { kind: "not-configured" } | { kind: "blocked" } | { kind: "off" } | { kind: "on"; deviceId: string };
 
 interface PushRecord {
+  /** The user who turned push on here; the record means nothing to anyone else. */
+  userId: string;
   keyId: string;
-  /** orgId to the id of this device's row there. */
-  orgs: Record<string, string>;
+  /** The browser subscription's endpoint when it was last sent (the browser may rotate it). */
+  endpoint: string;
+  /** orgId to this device's row there and when it was last sent. */
+  orgs: Record<string, { deviceId: string; sentAt: number }>;
 }
 
-function readRecord(env: PushEnvironment): PushRecord | null {
+/** The stored record, whoever it belongs to. */
+function readAnyRecord(env: PushEnvironment): PushRecord | null {
   try {
     const raw = env.storage?.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<PushRecord>;
-    if (typeof parsed.keyId !== "string" || !parsed.orgs || typeof parsed.orgs !== "object") return null;
-    const orgs: Record<string, string> = {};
-    for (const [org, id] of Object.entries(parsed.orgs)) if (typeof id === "string") orgs[org] = id;
-    return { keyId: parsed.keyId, orgs };
+    if (typeof parsed.userId !== "string" || typeof parsed.keyId !== "string" || typeof parsed.endpoint !== "string") return null;
+    if (!parsed.orgs || typeof parsed.orgs !== "object") return null;
+    const orgs: PushRecord["orgs"] = {};
+    for (const [org, entry] of Object.entries(parsed.orgs)) {
+      if (entry && typeof entry.deviceId === "string" && typeof entry.sentAt === "number") orgs[org] = { deviceId: entry.deviceId, sentAt: entry.sentAt };
+    }
+    return { userId: parsed.userId, keyId: parsed.keyId, endpoint: parsed.endpoint, orgs };
   } catch {
     return null;
   }
+}
+
+/** The signed-in user's record, or null (none, or another user's). */
+function readRecord(env: PushEnvironment): PushRecord | null {
+  const record = readAnyRecord(env);
+  return record && env.userId && record.userId === env.userId ? record : null;
 }
 
 function writeRecord(env: PushEnvironment, record: PushRecord | null): void {
@@ -128,7 +158,7 @@ export function writePushOfferDeclined(env: PushEnvironment = browserPushEnviron
 
 /** This device's id in `orgId`, if push was turned on here for it. */
 export function thisDeviceId(orgId: string, env: PushEnvironment = browserPushEnvironment()): string | null {
-  return readRecord(env)?.orgs[orgId] ?? null;
+  return readRecord(env)?.orgs[orgId]?.deviceId ?? null;
 }
 
 /** Whether this browser can get web push at all (service worker, notifications and the Push API). */
@@ -271,7 +301,7 @@ export async function readPushState(orgId: string, env: PushEnvironment = browse
   if (!isSupported(env)) return { kind: "unsupported" };
   if (!(await fetchPushPublicKey())) return { kind: "not-configured" };
   if (env.notifications?.permission === "denied") return { kind: "blocked" };
-  const deviceId = readRecord(env)?.orgs[orgId];
+  const deviceId = readRecord(env)?.orgs[orgId]?.deviceId;
   if (!deviceId || env.notifications?.permission !== "granted") return { kind: "off" };
   const reg = await registration(env, false);
   const subscription = reg ? await reg.pushManager.getSubscription() : null;
@@ -281,6 +311,8 @@ export async function readPushState(orgId: string, env: PushEnvironment = browse
 /** Turns push on for `orgId` on this device. Call it only from a button: it may ask the browser for permission. */
 export async function turnOnPush(orgId: string, env: PushEnvironment = browserPushEnvironment()): Promise<PushDevice> {
   if (!isSupported(env) || !env.notifications) throw new PushError("PUSH_UNSUPPORTED", "This browser can't get push notifications");
+  const userId = env.userId;
+  if (!userId) throw new PushError("UNAUTHORIZED", "Sign in to turn on push");
   // Asked first, inside the click (browsers ignore a request made later without one).
   let permission = env.notifications.permission;
   if (permission === "default") permission = await env.notifications.requestPermission();
@@ -289,24 +321,32 @@ export async function turnOnPush(orgId: string, env: PushEnvironment = browserPu
   if (!key) throw new PushError("PUSH_NOT_CONFIGURED", "Push is not set up on this Studio");
   const reg = await registration(env, true);
   if (!reg) throw new PushError("PUSH_UNSUPPORTED", "This browser can't get push notifications");
+  // Another user's record (and so their subscription) is never reused: subscriptionFor drops it and subscribes anew.
   const record = readRecord(env);
   const { subscription, renewed } = await subscriptionFor(reg, key, record);
   const label = deviceLabelFor(env.userAgent);
   const device = await sendSubscription(orgId, subscription, label);
-  const orgs: Record<string, string> = { ...record?.orgs, [orgId]: device.id };
-  // A renewed subscription replaces this device's rows in the other orgs it was on.
-  if (renewed) {
-    for (const other of Object.keys(orgs)) {
-      if (other === orgId) continue;
-      try {
-        orgs[other] = (await sendSubscription(other, subscription, label)).id;
-      } catch {
-        delete orgs[other];
-      }
+  const now = env.now();
+  const orgs: PushRecord["orgs"] = { ...record?.orgs, [orgId]: { deviceId: device.id, sentAt: now } };
+  // A new subscription replaces this device's rows in the other orgs it was on.
+  if (renewed || (record && record.endpoint !== subscription.endpoint)) await resend(orgs, [orgId], subscription, label, now, true);
+  writeRecord(env, { userId, keyId: key.keyId, endpoint: subscription.endpoint, orgs });
+  return device;
+}
+
+/**
+ * Sends `subscription` to every org in `orgs` but `skip`, updating each entry. An org that refuses it is dropped when
+ * `dropFailed` (turning on), otherwise kept for the next refresh.
+ */
+async function resend(orgs: PushRecord["orgs"], skip: string[], subscription: PushSubscription, label: string, now: number, dropFailed: boolean) {
+  for (const org of Object.keys(orgs)) {
+    if (skip.includes(org)) continue;
+    try {
+      orgs[org] = { deviceId: (await sendSubscription(org, subscription, label)).id, sentAt: now };
+    } catch {
+      if (dropFailed) delete orgs[org];
     }
   }
-  writeRecord(env, { keyId: key.keyId, orgs });
-  return device;
 }
 
 /** Forgets `orgId` on this device; with no org left, drops the browser subscription and the service worker. */
@@ -325,7 +365,7 @@ async function forgetOrg(env: PushEnvironment, orgId: string, reg: ServiceWorker
 export async function turnOffPush(orgId: string, env: PushEnvironment = browserPushEnvironment()): Promise<void> {
   const reg = await registration(env, false);
   const subscription = reg ? await reg.pushManager.getSubscription() : null;
-  const deviceId = readRecord(env)?.orgs[orgId];
+  const deviceId = readRecord(env)?.orgs[orgId]?.deviceId;
   if (subscription) await deleteDevice(orgId, { endpoint: subscription.endpoint });
   else if (deviceId) await deleteDevice(orgId, { id: deviceId });
   await forgetOrg(env, orgId, reg, subscription);
@@ -334,15 +374,16 @@ export async function turnOffPush(orgId: string, env: PushEnvironment = browserP
 /** Removes one of the person's devices in `orgId`; removing this device turns push off here. */
 export async function removePushDevice(orgId: string, deviceId: string, env: PushEnvironment = browserPushEnvironment()): Promise<void> {
   await deleteDevice(orgId, { id: deviceId });
-  if (readRecord(env)?.orgs[orgId] !== deviceId) return;
+  if (readRecord(env)?.orgs[orgId]?.deviceId !== deviceId) return;
   const reg = await registration(env, false);
   await forgetOrg(env, orgId, reg, reg ? await reg.pushManager.getSubscription() : null);
 }
 
 /**
- * On load, for an org this device turned push on for: re-sends the subscription (so it never goes stale), renews it
- * when the key id changed or the browser rotated it, and checks for a new sw.js. Never asks for permission or
- * registers a worker that is not there; any failure is left for the next load.
+ * On load, for an org the signed-in user turned push on for here: re-sends the subscription at most once a day per org
+ * (so it never goes stale, within 12.2's subscribe limit), and at once to every org when the key id changed or the
+ * browser rotated the subscription (pushsubscriptionchange in sw.js). Checks for a new sw.js. Never asks for permission,
+ * registers a worker, or touches another user's record; any failure is left for the next load.
  */
 export async function refreshPush(orgId: string, env: PushEnvironment = browserPushEnvironment()): Promise<void> {
   if (!isSupported(env) || env.notifications?.permission !== "granted") return;
@@ -356,7 +397,44 @@ export async function refreshPush(orgId: string, env: PushEnvironment = browserP
   await reg.update().catch(() => undefined);
   const key = await fetchPushPublicKey();
   if (!key) return;
+  const now = env.now();
+  const current = await reg.pushManager.getSubscription();
+  const changed = !current || current.endpoint !== record.endpoint || key.keyId !== record.keyId;
+  if (!changed && now - record.orgs[orgId].sentAt < REFRESH_EVERY_MS) return;
   const { subscription } = await subscriptionFor(reg, key, record);
-  const device = await sendSubscription(orgId, subscription, deviceLabelFor(env.userAgent));
-  writeRecord(env, { keyId: key.keyId, orgs: { ...record.orgs, [orgId]: device.id } });
+  const label = deviceLabelFor(env.userAgent);
+  const orgs = { ...record.orgs };
+  orgs[orgId] = { deviceId: (await sendSubscription(orgId, subscription, label)).id, sentAt: now };
+  if (changed) await resend(orgs, [orgId], subscription, label, now, false);
+  writeRecord(env, { userId: record.userId, keyId: key.keyId, endpoint: subscription.endpoint, orgs });
+}
+
+/**
+ * Sign-out (shell/sign-out.ts, before the session ends): turns push off on this device for every org it was on. The
+ * server rows are deleted while the session is still valid, best effort and for at most SIGN_OUT_RELEASE_MS; then the
+ * browser subscription is dropped (its endpoint stops working, so a row the server kept is pruned on its first send),
+ * the worker unregistered and the record cleared. Never rejects. Null, at once, when push was never turned on here, so
+ * a sign-out without push goes straight to the server.
+ */
+export function releasePushOnSignOut(env: PushEnvironment = browserPushEnvironment()): Promise<void> | null {
+  if (!readAnyRecord(env)) return null;
+  return releasePush(env);
+}
+
+async function releasePush(env: PushEnvironment): Promise<void> {
+  try {
+    const record = readAnyRecord(env);
+    const reg = isSupported(env) ? await registration(env, false) : null;
+    const subscription = reg ? await reg.pushManager.getSubscription() : null;
+    if (record && subscription && record.userId === env.userId) {
+      const deletes = Promise.all(Object.keys(record.orgs).map((org) => deleteDevice(org, { endpoint: subscription.endpoint }).catch(() => undefined)));
+      await Promise.race([deletes, new Promise((resolve) => setTimeout(resolve, SIGN_OUT_RELEASE_MS))]);
+    }
+    if (subscription) await subscription.unsubscribe().catch(() => false);
+    if (reg) await reg.unregister().catch(() => false);
+  } catch {
+    // Nothing here may hold up signing out.
+  } finally {
+    writeRecord(env, null);
+  }
 }

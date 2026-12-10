@@ -6,7 +6,8 @@
 //   shows the title only (no body: the payload never carries the item's words) and keeps the link in its data. One tag
 //   per project, so a newer push for the same project replaces the older notification instead of stacking.
 // - notificationclick: opens only a same-origin Studio deep link (/p/<project>/inbox or /p/<project>/inbox/<item>). An
-//   open Studio tab is focused and moved there; otherwise a new window opens it. A link to any other origin or path is
+//   open tab already on that link is focused; a Studio tab already on an Inbox page is moved there (an Inbox page holds
+//   no unsaved edits); otherwise a new window opens it, so a tab with work in it is never navigated away. A link to any other origin or path is
 //   never opened. The page fetches the item itself, after sign-in.
 // - pushsubscriptionchange: the browser rotated the subscription; it is renewed with the same key, and the page sends
 //   the new one to Studio the next time it loads (push-subscribe.ts refresh).
@@ -71,6 +72,15 @@ self.addEventListener("push", (event) => {
   );
 });
 
+/** The tab shows an Inbox page (/p/<project>/inbox...), which holds no edits a navigation could lose. */
+function onInboxPage(client) {
+  try {
+    return DEEP_LINK.test(new URL(client.url).pathname);
+  } catch {
+    return false;
+  }
+}
+
 async function openDeepLink(href) {
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   const studio = windows.filter((client) => {
@@ -82,7 +92,7 @@ async function openDeepLink(href) {
   });
   const exact = studio.find((client) => client.url === href);
   if (exact) return exact.focus();
-  for (const client of studio) {
+  for (const client of studio.filter(onInboxPage)) {
     if (typeof client.navigate !== "function") continue;
     try {
       const moved = await client.navigate(href);

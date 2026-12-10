@@ -3,6 +3,5 @@
 # content types come from the file extensions (JavaScript, application/manifest+json).
 /sw.js
   Cache-Control: no-cache
-  Service-Worker-Allowed: /
 /manifest.webmanifest
   Cache-Control: no-cache

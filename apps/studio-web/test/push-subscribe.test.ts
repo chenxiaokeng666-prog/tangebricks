@@ -4,7 +4,15 @@
 // left, drops the subscription and the worker; an unsupported browser does nothing and says so. No key is committed:
 // the fixture public key is made per run.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readPushState, refreshPush, removePushDevice, thisDeviceId, turnOffPush, turnOnPush } from "../src/notifications/push-subscribe.ts";
+import {
+  readPushState,
+  refreshPush,
+  releasePushOnSignOut,
+  removePushDevice,
+  thisDeviceId,
+  turnOffPush,
+  turnOnPush,
+} from "../src/notifications/push-subscribe.ts";
 import type { PushEnvironment } from "../src/notifications/push-subscribe.ts";
 
 const b64url = (bytes: Uint8Array) =>
@@ -45,6 +53,8 @@ class FakeBrowser {
   registration: { unregistered: boolean; subscription: FakeSubscription | null; subscribes: number; updates: number } | null = null;
   store = new Map<string, string>();
   serial = 0;
+  userId: string | null = "user_a";
+  clock = 1_000_000_000;
 
   env(overrides: Partial<PushEnvironment> = {}): PushEnvironment {
     const readPermission = () => this.permission;
@@ -101,6 +111,8 @@ class FakeBrowser {
         setItem: (k: string, v: string) => void this.store.set(k, v),
         removeItem: (k: string) => void this.store.delete(k),
       },
+      userId: this.userId,
+      now: () => this.clock,
       userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
       ...overrides,
     };
@@ -180,7 +192,31 @@ describe("Story 12.6: push-subscribe", () => {
     expect(await readPushState("org_a", refused.env())).toEqual({ kind: "blocked" });
   });
 
-  it("refresh re-sends the same subscription, and renews it (in every org) when the key id changed", async () => {
+  it("refresh re-sends an unchanged subscription at most once a day per org", async () => {
+    const browser = new FakeBrowser();
+    const env = browser.env();
+    await turnOnPush("org_a", env);
+    const first = browser.registration!.subscription!;
+
+    calls = [];
+    await refreshPush("org_a", env);
+    browser.clock += 23 * 3_600_000;
+    await refreshPush("org_a", env);
+    expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+    expect(browser.registration!.updates).toBe(2);
+
+    browser.clock += 2 * 3_600_000;
+    await refreshPush("org_a", env);
+    expect(calls.filter((c) => c.method === "POST").map((c) => [c.path, (c.body as { endpoint: string }).endpoint])).toEqual([
+      ["/api/orgs/org_a/push/subscriptions", first.endpoint],
+    ]);
+    expect(browser.registration!.subscribes).toBe(1);
+    calls = [];
+    await refreshPush("org_a", env);
+    expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+  });
+
+  it("a key change or a browser-rotated subscription is sent at once, to every org", async () => {
     const browser = new FakeBrowser();
     const env = browser.env();
     await turnOnPush("org_a", env);
@@ -188,27 +224,99 @@ describe("Story 12.6: push-subscribe", () => {
     expect(browser.registration!.subscribes).toBe(1);
     const first = browser.registration!.subscription!;
 
-    calls = [];
-    await refreshPush("org_a", env);
-    expect(browser.registration!.subscribes).toBe(1);
-    expect(browser.registration!.updates).toBe(1);
-    expect(calls.filter((c) => c.method === "POST").map((c) => (c.body as { endpoint: string }).endpoint)).toEqual([first.endpoint]);
-
-    // The server's key changed: the old subscription is dropped and a new one made with the new key.
+    // The server's key changed (another tab or device saw it first): renewed with the new key, without asking.
     publicKey = { publicKey: await fixturePublicKey(), keyId: "key-two-0000000b" };
     calls = [];
-    await turnOnPush("org_a", env);
+    await refreshPush("org_b", env);
     expect(first.unsubscribed).toBe(true);
     expect(browser.registration!.subscribes).toBe(2);
     expect(b64url(browser.registration!.subscription!.key)).toBe(publicKey.publicKey);
-    const posted = calls.filter((c) => c.method === "POST").map((c) => c.path);
-    expect(posted.sort()).toEqual(["/api/orgs/org_a/push/subscriptions", "/api/orgs/org_b/push/subscriptions"]);
-
-    // A refresh after a key change it did not see (another tab turned it on) renews too, without asking.
-    publicKey = { publicKey: await fixturePublicKey(), keyId: "key-three-000000c" };
-    await refreshPush("org_b", env);
-    expect(browser.registration!.subscribes).toBe(3);
     expect(browser.permissionAsks).toBe(1);
+    const renewed = browser.registration!.subscription!.endpoint;
+    expect(
+      calls
+        .filter((c) => c.method === "POST")
+        .map((c) => [c.path, (c.body as { endpoint: string }).endpoint])
+        .sort(),
+    ).toEqual([
+      ["/api/orgs/org_a/push/subscriptions", renewed],
+      ["/api/orgs/org_b/push/subscriptions", renewed],
+    ]);
+
+    // The browser rotated the subscription (sw.js renewed it on pushsubscriptionchange): sent at once, to every org.
+    browser.registration!.subscription = new FakeSubscription("https://fcm.googleapis.com/fcm/send/rotated", new Uint8Array());
+    calls = [];
+    await refreshPush("org_a", env);
+    expect(browser.registration!.subscribes).toBe(2);
+    expect(
+      calls
+        .filter((c) => c.method === "POST")
+        .map((c) => [c.path, (c.body as { endpoint: string }).endpoint])
+        .sort(),
+    ).toEqual([
+      ["/api/orgs/org_a/push/subscriptions", "https://fcm.googleapis.com/fcm/send/rotated"],
+      ["/api/orgs/org_b/push/subscriptions", "https://fcm.googleapis.com/fcm/send/rotated"],
+    ]);
+
+    // Turning on in a third org with the same key reuses the subscription.
+    calls = [];
+    await turnOnPush("org_c", env);
+    expect(browser.registration!.subscribes).toBe(2);
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual(["/api/orgs/org_c/push/subscriptions"]);
+  });
+
+  it("another user on this browser never refreshes or reuses the last user's push", async () => {
+    const browser = new FakeBrowser();
+    await turnOnPush("org_a", browser.env());
+    const first = browser.registration!.subscription!;
+
+    browser.userId = "user_b";
+    const asB = browser.env();
+    publicKey = { publicKey: await fixturePublicKey(), keyId: "key-two-0000000b" };
+    calls = [];
+    browser.clock += 30 * 86_400_000;
+    await refreshPush("org_a", asB);
+    expect(calls).toEqual([]);
+    expect(browser.registration!.subscribes).toBe(1);
+    expect(thisDeviceId("org_a", asB)).toBeNull();
+    expect(await readPushState("org_a", asB)).toEqual({ kind: "off" });
+
+    // B turning push on (from the button) makes a new subscription of B's own; A's is dropped.
+    await turnOnPush("org_a", asB);
+    expect(first.unsubscribed).toBe(true);
+    expect(browser.registration!.subscribes).toBe(2);
+    expect(JSON.parse(browser.store.get("studio.push.v1")!).userId).toBe("user_b");
+  });
+
+  it("sign-out deletes this device's rows, drops the subscription and the worker and clears the record", async () => {
+    const browser = new FakeBrowser();
+    const env = browser.env();
+    await turnOnPush("org_a", env);
+    await turnOnPush("org_b", env);
+    const subscription = browser.registration!.subscription!;
+    calls = [];
+    await releasePushOnSignOut(env);
+    expect(calls.map((c) => [c.method, c.path, c.body]).sort()).toEqual([
+      ["DELETE", "/api/orgs/org_a/push/subscriptions", { endpoint: subscription.endpoint }],
+      ["DELETE", "/api/orgs/org_b/push/subscriptions", { endpoint: subscription.endpoint }],
+    ]);
+    expect(subscription.unsubscribed).toBe(true);
+    expect(browser.registration).toBeNull();
+    expect(browser.store.size).toBe(0);
+  });
+
+  it("sign-out still clears everything here when the server can't be reached", async () => {
+    const browser = new FakeBrowser();
+    const env = browser.env();
+    await turnOnPush("org_a", env);
+    const subscription = browser.registration!.subscription!;
+    vi.stubGlobal("fetch", async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    await expect(releasePushOnSignOut(env)!).resolves.toBeUndefined();
+    expect(subscription.unsubscribed).toBe(true);
+    expect(browser.registration).toBeNull();
+    expect(browser.store.size).toBe(0);
   });
 
   it("refresh never asks, registers or sends anything for an org push was not turned on for", async () => {
