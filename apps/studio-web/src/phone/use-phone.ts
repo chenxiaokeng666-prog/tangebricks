@@ -1,4 +1,4 @@
-import { useLocation } from "@tanstack/react-router";
+import { useLocation, useRouter } from "@tanstack/react-router";
 import { useState, useSyncExternalStore } from "react";
 import { breakpointPx } from "../ui/lib/utils.ts";
 
@@ -7,8 +7,8 @@ import { breakpointPx } from "../ui/lib/utils.ts";
 //
 // Review of #230 (H1): the frame is chosen at load and on each navigation, never while a page is mounted, so narrowing
 // a desktop window keeps the page (and any unsaved edit) until the next navigation, where the leave guard asks first.
-// A person can choose the desktop view on a narrow window ("Use desktop view"), kept for the session, and go back with
-// "Phone view".
+// A person can choose the desktop view on a narrow window ("Use desktop view"), kept for the session in sessionStorage,
+// and go back with "Phone view" (in the desktop sidebar's footer).
 
 const PHONE_QUERY = `(max-width: ${breakpointPx("phone") - 0.02}px)`;
 const DESKTOP_CHOICE_KEY = "studio.desktopView";
@@ -47,9 +47,6 @@ function chooseDesktop(chosen: boolean): void {
   }
 }
 
-/** The navigation state a "Phone view" link carries: the next page opens in the phone frame. */
-export const PHONE_VIEW_STATE = { studioView: "phone" };
-
 const phoneWanted = (): boolean => isNarrow() && !desktopChosen();
 
 export interface FrameMode {
@@ -57,27 +54,39 @@ export interface FrameMode {
   phone: boolean;
   /** "Use desktop view": the desktop shell now, and for the rest of the session. */
   chooseDesktopView: () => void;
+  /**
+   * "Phone view": forgets the desktop choice. With `target` (a page's path, the project's Overview) it navigates there,
+   * a guarded page change, and the phone frame opens on arrival; without one (an org page, no editors) it switches now.
+   */
+  choosePhoneView: (target?: string) => void;
 }
 
 /**
- * Which frame to render: the phone frame below 1024px unless the person chose the desktop view this session. Decided at
- * mount and again on each navigation (a new history entry), never on a resize alone.
+ * Which frame to render: the phone frame below 1024px unless the person chose the desktop view this session (the
+ * session's choice always wins). Decided at mount and again when the pathname changes, the one kind of navigation the
+ * pages' leave guard asks about. A search-only change (a filter, a tab, a drawer) or a back or forward within the same
+ * path keeps the frame, so a narrowed window never swaps out a page with unsaved edits (review of #230, H1).
  */
 export function useFrameMode(): FrameMode {
-  const navigation = useLocation({ select: (l) => ({ key: l.state.__TSR_key ?? l.href, view: (l.state as { studioView?: unknown }).studioView }) });
-  const [decided, setDecided] = useState(() => ({ key: navigation.key, phone: phoneWanted() }));
+  const pathname = useLocation({ select: (l) => l.pathname });
+  const router = useRouter();
+  const [decided, setDecided] = useState(() => ({ pathname, phone: phoneWanted() }));
   let phone = decided.phone;
-  if (decided.key !== navigation.key) {
-    // A navigation: a "Phone view" link clears the desktop choice, then the window decides (derived state, no flash).
-    if (navigation.view === "phone") chooseDesktop(false);
+  if (decided.pathname !== pathname) {
+    // A page change: the window and the session's choice decide again (derived state, so there is no flash).
     phone = phoneWanted();
-    setDecided({ key: navigation.key, phone });
+    setDecided({ pathname, phone });
   }
   return {
     phone,
     chooseDesktopView: () => {
       chooseDesktop(true);
-      setDecided({ key: navigation.key, phone: false });
+      setDecided({ pathname, phone: false });
+    },
+    choosePhoneView: (target) => {
+      chooseDesktop(false);
+      if (target && target !== pathname) void router.navigate({ href: target });
+      else setDecided({ pathname, phone: phoneWanted() });
     },
   };
 }

@@ -17,7 +17,7 @@ import { OpenOnDesktop } from "./open-on-desktop.tsx";
 import { openOnDesktopCopy, phonePageFor, phoneTabOf } from "./routes.ts";
 import type { StudioRouteId } from "./routes.ts";
 import { PhoneTabBar } from "./tab-bar.tsx";
-import { UseDesktopLink } from "./view-switch.tsx";
+import { UseDesktopButton } from "./view-switch.tsx";
 
 // Story 12.1 (AD-12; EXPERIENCE.md Responsive & Platform): below 1024px a project URL renders this frame instead of the
 // desktop shell, over the same routes. A header with the project's name, "Use desktop view" and the account menu's
@@ -89,7 +89,7 @@ export function PhoneFrame({ project = null, org, notice, onChooseDesktop }: Pho
         <p data-testid="phone-header-title" className="flex h-topbar-height min-w-0 flex-1 items-center type-label text-text-primary">
           <span className="truncate">{title}</span>
         </p>
-        <UseDesktopLink onChoose={onChooseDesktop} />
+        <UseDesktopButton onChoose={onChooseDesktop} />
         {user ? (
           <Menu
             align="end"

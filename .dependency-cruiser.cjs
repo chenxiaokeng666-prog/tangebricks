@@ -264,17 +264,24 @@ const RULES = [
     },
   },
   {
-    // Review of #230 (M3): nothing src/phone imports may lead, through any chain of imports, to an editing surface.
+    // Review of #230 (M3, re-check L4): nothing src/phone imports may lead, through any chain of imports, to an editing
+    // surface: the desktop shell, the canvas, an inspector, a sheet or a dialog.
     name: "studio-web-phone-no-editing-surface",
     comment:
-      "apps/studio-web/src/phone/ never reaches (transitively) the desktop shell (StudioShell), the workflow canvas " +
-      "(WorkflowCanvasView) or an inspector (any inspector module under src/components or src/pages).",
+      "apps/studio-web/src/phone/ never reaches (transitively) StudioShell, the workflow canvas (WorkflowCanvasView, " +
+      "src/ui/canvas/, @xyflow), an inspector (src/ui/inspector.tsx or any *inspector* module of a page), a sheet " +
+      "(src/ui/sheet.tsx or any *-sheet module: deploy plan, rollback, connect, turn on and off, ...) or a dialog " +
+      "(src/ui/dialog.tsx).",
     from: { path: "^apps/studio-web/src/phone/" },
     to: {
       path: [
         "^apps/studio-web/src/components/StudioShell\\.tsx$",
         "^apps/studio-web/src/components/WorkflowCanvasView\\.tsx$",
+        "^apps/studio-web/src/ui/canvas/",
+        "(^|/)node_modules/@xyflow/",
+        "^apps/studio-web/src/ui/(inspector|sheet|dialog)\\.tsx$",
         "^apps/studio-web/src/(components|pages/[^/]+)/[^/]*[Ii]nspector[^/]*\\.tsx?$",
+        "^apps/studio-web/src/pages/[^/]+/[^/]*-sheet\\.tsx$",
       ],
       reachable: true,
     },

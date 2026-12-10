@@ -6,7 +6,7 @@ import { StudioPageView, StudioShell } from "../../components/StudioShell.tsx";
 import { canonicalPath, sameSearch } from "../../navigation.ts";
 import { PhoneFrame } from "../../phone/frame.tsx";
 import { useFrameMode } from "../../phone/use-phone.ts";
-import { PhoneViewLink } from "../../phone/view-switch.tsx";
+import { PhoneViewProvider } from "../../phone/view-switch.tsx";
 import { isSigningOut } from "../../shell/sign-out.ts";
 import type { StudioRoute, StudioSearch } from "../../navigation.ts";
 import { useStudioStore } from "../../store.ts";
@@ -104,12 +104,11 @@ export function ProjectFrame({ project }: { project: string }) {
   // frame is chosen at load and on navigation only, never mid-page (review of #230, H1).
   if (mode.phone) return <PhoneFrame project={project} onChooseDesktop={mode.chooseDesktopView} />;
   return (
-    <>
+    <PhoneViewProvider onChoose={() => mode.choosePhoneView(`/p/${encodeURIComponent(project)}/overview`)}>
       <StudioShell>
         <Outlet />
       </StudioShell>
-      <PhoneViewLink href={`/p/${encodeURIComponent(project)}/overview`} />
-    </>
+    </PhoneViewProvider>
   );
 }
 
@@ -129,12 +128,11 @@ export function OrgFrame({ org }: { org: string }) {
   // Story 12.1: on the phone the org's pages say "Open on desktop", under the org's name (no project, no tab bar).
   if (mode.phone) return <PhoneFrame org={{ id: org, name: orgName ?? org }} onChooseDesktop={mode.chooseDesktopView} />;
   return (
-    <>
+    <PhoneViewProvider onChoose={() => mode.choosePhoneView()}>
       <StudioShell>
         <Outlet />
       </StudioShell>
-      <PhoneViewLink />
-    </>
+    </PhoneViewProvider>
   );
 }
 

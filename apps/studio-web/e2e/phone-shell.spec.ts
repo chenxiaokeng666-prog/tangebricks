@@ -135,6 +135,31 @@ test.describe("phone shell", () => {
     await expect(page.getByTestId("phone-frame")).toHaveCount(0);
     await expect(inspector.locator("footer [role=status]")).toHaveText("1 unsaved field");
 
+    // A search-only URL change (typing a filter writes `?q=`) is not a page change: the frame and the edit stay.
+    await page.getByTestId("bricks-search-input").fill("conn");
+    await expect(page).toHaveURL(/[?&]q=conn/);
+    await expect(page.getByTestId("studio-shell")).toBeVisible();
+    await expect(page.getByTestId("phone-frame")).toHaveCount(0);
+    await expect(inspector.locator("footer [role=status]")).toHaveText("1 unsaved field");
+    // A tab switch adds a history entry (`?tab=catalog`, same path); back and forward over it keep the frame and the edit.
+    // (From the keyboard: at this width the open inspector sits over the page's tabs.)
+    await page
+      .getByTestId("view-bricks")
+      .getByRole("tab", { name: /^Catalog/ })
+      .focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/[?&]tab=catalog/);
+    await expect(page.getByTestId("phone-frame")).toHaveCount(0);
+    await page.goBack();
+    await expect(page).not.toHaveURL(/[?&]tab=catalog/);
+    await expect(page.getByTestId("studio-shell")).toBeVisible();
+    await expect(page.getByTestId("phone-frame")).toHaveCount(0);
+    await page.goForward();
+    await expect(page).toHaveURL(/[?&]tab=catalog/);
+    await expect(page.getByTestId("studio-shell")).toBeVisible();
+    await expect(page.getByTestId("phone-frame")).toHaveCount(0);
+    await expect(inspector.locator("footer [role=status]")).toHaveText("1 unsaved field");
+
     // "Phone view" is a navigation: the leave guard asks first. Keep editing keeps the edit and the desktop shell.
     await page.getByTestId("desktop-phone-view").click();
     const dialog = page.getByRole("dialog", { name: "Discard changes?" });
@@ -182,6 +207,18 @@ test.describe("phone shell", () => {
     await expect(page.getByTestId("phone-tab-overview")).toHaveAttribute("aria-current", "page");
     await page.reload();
     await expect(page.getByTestId("phone-frame")).toBeVisible({ timeout: 15_000 });
+
+    // A later "Use desktop view" wins over history: back and forward across pages stay on the desktop shell.
+    await page.getByTestId("phone-use-desktop").click();
+    await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`/p/${project}/history$`));
+    await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("phone-frame")).toHaveCount(0);
+    await page.goForward();
+    await expect(page).toHaveURL(new RegExp(`/p/${project}/overview$`));
+    await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("phone-frame")).toHaveCount(0);
   });
 
   test("an org page shows the org's name and no project tab bar", async ({ page }) => {
