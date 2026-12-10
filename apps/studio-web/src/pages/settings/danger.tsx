@@ -108,6 +108,9 @@ export function DangerSection() {
             </ul>
           </>
         )}
+        <p data-testid="settings-danger-kept-secrets" className="type-body text-text-secondary">
+          {SETTINGS_COPY.danger.keptSecrets}
+        </p>
         <p className="type-caption text-text-secondary">{SETTINGS_COPY.danger.auditNote}</p>
       </div>
 

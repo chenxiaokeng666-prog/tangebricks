@@ -97,6 +97,7 @@ describe("Story 11.18: the Danger zone", () => {
     expect(screen.getByTestId("settings-danger-deleted").textContent).toContain("Secrets and connections");
     expect((await screen.findByTestId("settings-danger-env-production")).textContent).toBe("Production on My account, revision 7");
     expect(screen.queryByTestId("settings-danger-env-preview")).toBeNull();
+    expect(screen.getByTestId("settings-danger-kept-secrets").textContent).toContain("keeps its own secrets and data");
 
     const button = screen.getByTestId("settings-danger-delete") as HTMLButtonElement;
     expect(button.getAttribute("aria-disabled") === "true" || button.disabled).toBe(true);

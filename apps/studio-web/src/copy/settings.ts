@@ -54,7 +54,10 @@ export const SETTINGS_COPY = {
       "The project's name and data retention settings",
     ],
     keptTitle: "What keeps running",
-    keptNone: "Nothing of this project is deployed to your Cloudflare account, so nothing else is left behind.",
+    keptNone:
+      "Studio has no finished deploy of this project to your Cloudflare account. Studio doesn't touch your account: if a deploy started there, anything it made stays until you remove it in Cloudflare.",
+    keptSecrets:
+      "A deployed app keeps its own secrets and data on Cloudflare. Sign-ins to other services (OAuth connections) aren't revoked at the provider: revoke them there if you no longer want them.",
     keptSome: "Studio doesn't touch your Cloudflare account. These environments keep running there until you remove them in Cloudflare:",
     keptEnvironment: (env: string, account: string, revision: number | null) =>
       `${env === "production" ? "Production" : "Preview"} on ${account}${revision !== null ? `, revision ${revision}` : ""}`,

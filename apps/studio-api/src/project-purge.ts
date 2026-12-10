@@ -6,8 +6,8 @@ import type { SandboxDoNamespace, SandboxDoRpc } from "./sandbox-do.ts";
 // A project slug is global (`projects.project_id` is the primary key), and everything Studio keeps per project is keyed
 // by it: the Blueprint DO (named by the slug), each sandbox DO (`<slug>/<sandboxId>`), the test store (`<slug>/test`,
 // story 11.25) and the per-project STUDIO_DB rows.
-// When a project goes (with its org, or on its own from Settings' Danger zone, story 11.18), all of that goes with it, so
-// a later project with the same slug, in any org, starts empty.
+// When a project goes (with its org, or on its own from Settings' Danger zone, story 11.18), all of that goes with it,
+// so a later project with the same slug, in any org, starts empty.
 //
 // Design (fix/reused-project-slug-state):
 //  1. Org delete writes a purge marker (studio_project_purges) for each of its projects in the same batch that removes
@@ -28,9 +28,9 @@ import type { SandboxDoNamespace, SandboxDoRpc } from "./sandbox-do.ts";
 // Purges are idempotent: a retry deletes what is left and is a no-op once nothing is.
 //
 // Kept on purpose: the audit logs (studio_audit_log, studio_audit_logs) and the onboarding analytics are org-scoped
-// records of what an org did; every read of them is scoped to the reader's org, so they are not project state. Also kept:
-// the org's own things a project only uses (its Cloudflare deploy tokens, pending or not, its connected apps, its
-// invites and members), and everything on the user's Cloudflare account: Studio never deletes a deployed app.
+// records of what an org did; every read of them is scoped to the reader's org, so they are not project state. Also
+// kept: the org's own things a project only uses (its Cloudflare deploy tokens, pending or not, its connected apps,
+// its invites and members), and everything on the user's Cloudflare account: Studio never deletes a deployed app.
 
 /**
  * STUDIO_DB tables that hold state of one project, keyed by its slug (`column`). A table that does not exist yet (made
@@ -247,43 +247,62 @@ export async function retryPendingProjectPurges(
 }
 
 /**
+ * Tables whose rows for a slug with no projects row can only be a deleted project's state (or a late write of a deploy
+ * that was running when it was deleted). Any org's rows count, the claiming org's own included (story 11.18 review M2):
+ * a slug claimed by a write must start as empty as one made through project create.
+ */
+const LEFTOVER_STATE_TABLES: readonly string[] = [
+  "studio_secret_vault",
+  "studio_sandboxes",
+  "sandbox_deploys",
+  "project_environments",
+  "studio_connections_metadata",
+  "studio_approval_requests",
+  "deployments",
+  "deployment_steps",
+  "deploy_restore_points",
+];
+
+/**
  * Whether a slug with no projects row still carries state of a deleted project that `orgId` must not inherit: a pending
- * purge marker, audit history of another org, or per-project rows (another org's where the table records the org). A
- * write must not claim such a slug; project create purges it first.
+ * purge marker, audit history of another org, or per-project rows of any org (the caller's own too: late writes of a
+ * deploy that outlived its project's delete). A write must not claim such a slug; project create purges it first. A
+ * table that does not exist yet holds nothing.
  */
 export async function hasLeftoverProjectState(db: D1Like, project: string, orgId: string): Promise<boolean> {
-  try {
-    const row = await db
-      .prepare(
-        // One row of EXISTS terms (D1 caps compound SELECTs at a few terms); each term reads an index on the slug.
-        `SELECT (EXISTS (SELECT 1 FROM studio_project_purges WHERE project_id = ?1)
-            OR EXISTS (SELECT 1 FROM studio_audit_log WHERE project_id = ?1 AND org_id IS NOT ?2)
-            OR EXISTS (SELECT 1 FROM studio_secret_vault WHERE project_id = ?1 AND org_id IS NOT ?2)
-            OR EXISTS (SELECT 1 FROM studio_sandboxes WHERE project_id = ?1 AND org_id IS NOT ?2)
-            OR EXISTS (SELECT 1 FROM project_environments WHERE project_id = ?1 AND org_id IS NOT ?2)
-            OR EXISTS (SELECT 1 FROM studio_connections_metadata WHERE project_id = ?1 AND org_id IS NOT ?2)) AS hit`,
-      )
-      .bind(project, orgId)
-      .first<{ hit: number }>();
-    return Number(row?.hit ?? 0) === 1;
-  } catch (error) {
-    if (isMissingTableOrColumn(error)) return false;
-    throw error;
+  const checks: Array<{ sql: string; binds: unknown[] }> = [
+    { sql: "SELECT 1 AS hit FROM studio_project_purges WHERE project_id = ? LIMIT 1", binds: [project] },
+    { sql: "SELECT 1 AS hit FROM studio_audit_log WHERE project_id = ? AND org_id IS NOT ? LIMIT 1", binds: [project, orgId] },
+    ...LEFTOVER_STATE_TABLES.map((table) => ({ sql: `SELECT 1 AS hit FROM ${table} WHERE project_id = ? LIMIT 1`, binds: [project] })),
+  ];
+  for (const check of checks) {
+    try {
+      const row = await db
+        .prepare(check.sql)
+        .bind(...check.binds)
+        .first<{ hit: number }>();
+      if (row) return true;
+    } catch (error) {
+      if (!isMissingTableOrColumn(error)) throw error;
+    }
   }
+  return false;
 }
 
 /**
  * Story 11.18: how recent a deploy's last sign of life must be for it to count as running. A sandbox deploy is recorded
  * as running (story 8.11's 120 s rule); an environment deploy writes a deployment_steps row as each step finishes and
  * its deployments row only at the end, so one with steps and no deployments row whose newest step is this recent is
- * still running (or stopped a moment ago).
+ * still running (or stopped a moment ago). An environment deploy that failed part-way looks the same, so it holds off a
+ * delete for up to ENV_DEPLOY_RUNNING_MS (accepted: a failed deploy writes no record that it ended).
  */
 const SANDBOX_DEPLOY_RUNNING_MS = 120_000;
 const ENV_DEPLOY_RUNNING_MS = 5 * 60_000;
 
 /**
  * The SQL condition "no deploy of ?1 is running" (?2: sandbox deploys started after; ?3: environment deploy steps
- * written after). A table that does not exist yet has nothing running.
+ * written after). Both tables are made by ensureStudioD1Schema, which the delete route runs first; if one were missing,
+ * the batch would fail with "no such table" and nothing would be deleted (the check is never skipped).
  */
 const NO_DEPLOY_RUNNING = `NOT EXISTS (SELECT 1 FROM sandbox_deploys WHERE project_id = ?1 AND status = 'running' AND started_at > ?2)
   AND NOT EXISTS (
@@ -306,10 +325,10 @@ export async function deleteProject(
   env: StudioApiEnv,
   project: string,
   orgId: string,
-  options: Omit<PurgeProjectStateOptions, "claimedByOrgId"> & { now?: number } = {},
+  options: Omit<PurgeProjectStateOptions, "claimedByOrgId"> = {},
 ): Promise<DeleteProjectResult> {
   const db = env.STUDIO_DB;
-  const now = options.now ?? Date.now();
+  const now = Date.now();
   const deletedAt = new Date(now).toISOString();
   const sandboxSince = new Date(now - SANDBOX_DEPLOY_RUNNING_MS).toISOString();
   const envSince = new Date(now - ENV_DEPLOY_RUNNING_MS).toISOString();
@@ -329,5 +348,9 @@ export async function deleteProject(
   const left = await db.prepare("SELECT org_id FROM projects WHERE project_id = ? LIMIT 1").bind(project).first<{ org_id: string }>();
   if (left) return { deleted: false, reason: left.org_id === orgId ? "DEPLOY_RUNNING" : "PROJECT_NOT_FOUND" };
   const pending = await purgeDeletedProjects(env, [project], orgId, options);
+  // As org delete does: studio-api has no scheduled handler, so a few earlier purges that failed are retried here.
+  await retryPendingProjectPurges(env, options, 3).catch((error: unknown) => {
+    console.error("retry of pending project purges failed:", error instanceof Error ? error.message : error);
+  });
   return { deleted: true, pendingPurge: pending.length > 0 };
 }

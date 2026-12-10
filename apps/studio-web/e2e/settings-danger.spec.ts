@@ -1,9 +1,9 @@
 // Story 11.18: deleting a project from Settings' Danger zone, against the e2e backend. The owner opens a fresh project's
-// Danger zone: it says what Studio deletes and that nothing deployed to Cloudflare is left behind (the project was never
-// deployed); Delete project stays off until the slug is typed exactly; once it is, the project is deleted and Studio
-// lands on the org's project list, where the project is no longer listed and its page is gone. Axe and the tells check
-// pass on the Danger zone and on the project list. (The API refusals, the purge and the running-deploy check are
-// studio-api's project-delete.test.ts.)
+// Danger zone: it says what Studio deletes, that it has no finished deploy on Cloudflare (the project was never deployed)
+// and that a deployed app keeps its own secrets and sign-ins; Delete project stays off until the slug is typed exactly;
+// once it is, the project is deleted and Studio lands on the org's project list, where the project is no longer listed
+// and its page is gone. Axe and the tells check pass on the Danger zone and on the project list. (The API refusals, the
+// purge and the running-deploy check are studio-api's project-delete.test.ts.)
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -45,7 +45,8 @@ test.describe("Settings, Danger zone (story 11.18)", () => {
     await expect(section).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
     await expect(page.getByTestId("settings-danger-kept")).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
     await expect(section).toContainText("Secrets and connections saved for this project");
-    await expect(section).toContainText("Nothing of this project is deployed to your Cloudflare account");
+    await expect(section).toContainText("Studio has no finished deploy of this project to your Cloudflare account");
+    await expect(section).toContainText("aren't revoked at the provider");
     await checkPage(page, "[data-testid=view-settings]");
 
     // Off until the slug is typed exactly.

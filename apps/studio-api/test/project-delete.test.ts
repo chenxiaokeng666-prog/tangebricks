@@ -216,8 +216,12 @@ describe("Story 11.18: deleting a project", () => {
     const byBuilder = await del(w.builder.req, w.project);
     expect(byBuilder.status).toBe(403);
     expect(((await byBuilder.json()) as { error: { code: string } }).error.code).toBe("FORBIDDEN_ROLE");
-    expect((await del(w.viewer.req, w.project)).status).toBe(403);
-    expect([403, 404]).toContain((await del(w.outsider.req, w.project)).status);
+    const byViewer = await del(w.viewer.req, w.project);
+    expect(byViewer.status).toBe(403);
+    expect(((await byViewer.json()) as { error: { code: string } }).error.code).toBe("FORBIDDEN_ROLE");
+    const byOutsider = await del(w.outsider.req, w.project);
+    expect(byOutsider.status).toBe(403);
+    expect(((await byOutsider.json()) as { error: { code: string } }).error.code).toBe("FORBIDDEN_ORG");
     const signedOut = await studioApp.request(
       `/api/projects/${w.project}`,
       { method: "DELETE", body: JSON.stringify({ confirmProject: w.project }) },
@@ -282,6 +286,100 @@ describe("Story 11.18: deleting a project", () => {
     const res = await del(w.owner.req, w.project);
     expect(res.status, await res.clone().text()).toBe(200);
     expect(await countRows("projects", w.project)).toBe(0);
+    expect(await countRows("deployment_steps", w.project)).toBe(0);
+  });
+
+  test("a delete during a sandbox deploy is refused; a project deleted before the upload gets no Worker; an unstarted claim is given back", async () => {
+    const w = await world();
+    const platform = getStudioSandboxPlatform() as unknown as { ensureDatabase: (...args: unknown[]) => Promise<unknown> };
+    const original = platform.ensureDatabase;
+    const sandboxId = `sbx-${w.project}`;
+
+    // While the deploy runs (its sandbox database is being made), the API refuses a delete: the deploy is recorded as
+    // running from before it read any secret.
+    let midDelete: Response | null = null;
+    platform.ensureDatabase = async function (this: unknown, ...args: unknown[]) {
+      midDelete ??= await del(w.owner.req, w.project);
+      return original.apply(this, args);
+    };
+    try {
+      const deploy = await w.owner.req(`/api/projects/${w.project}/sandbox/deploy`, { method: "POST", body: JSON.stringify({ orgId: w.orgId }) });
+      expect(deploy.status, await deploy.clone().text()).toBe(200);
+    } finally {
+      platform.ensureDatabase = original;
+    }
+    expect(midDelete).not.toBeNull();
+    expect(midDelete!.status).toBe(409);
+    expect(((await midDelete!.json()) as { error: { code: string } }).error.code).toBe("DEPLOY_RUNNING");
+    expect(await countRows("projects", w.project)).toBe(1);
+    expect(getStudioSandboxPlatform().getWorker("px-sandboxes", sandboxId)).not.toBeNull();
+
+    // A redeploy that outlives the running window meets a delete (simulated: the projects row goes while the database
+    // step runs). Nothing is uploaded: the sandbox is destroyed and the deploy is refused.
+    const w2 = await world();
+    const sandbox2 = `sbx-${w2.project}`;
+    platform.ensureDatabase = async function (this: unknown, ...args: unknown[]) {
+      await db.prepare("DELETE FROM projects WHERE project_id = ?").bind(w2.project).run();
+      return original.apply(this, args);
+    };
+    let late: Response;
+    try {
+      late = await w2.owner.req(`/api/projects/${w2.project}/sandbox/deploy`, { method: "POST", body: JSON.stringify({ orgId: w2.orgId }) });
+    } finally {
+      platform.ensureDatabase = original;
+    }
+    expect(late.status, await late.clone().text()).toBe(404);
+    expect(((await late.json()) as { error: { code: string } }).error.code).toBe("PROJECT_NOT_FOUND");
+    expect(getStudioSandboxPlatform().getWorker("px-sandboxes", sandbox2)).toBeNull();
+    expect(getStudioSandboxPlatform().getDatabase(sandbox2)).toBeNull();
+    expect(await countRows("studio_sandboxes", w2.project)).toBe(0);
+
+    // A deploy refused before it starts (a live payment key) gives its running claim back: a delete goes ahead at once.
+    const w3 = await world();
+    const refused = await w3.owner.req(`/api/projects/${w3.project}/sandbox/deploy`, {
+      method: "POST",
+      body: JSON.stringify({ orgId: w3.orgId, secrets: { STRIPE_SECRET_KEY: ["sk", "live", "canary_delete_claim"].join("_") } }),
+    });
+    expect(refused.status, await refused.clone().text()).toBe(403);
+    expect(await countRows("sandbox_deploys", w3.project)).toBe(0);
+    expect((await del(w3.owner.req, w3.project)).status).toBe(200);
+  });
+
+  test("late writes of a deploy after the delete: the same org can't claim the slug by a write; create starts it empty", async () => {
+    const w = await world();
+    expect((await del(w.owner.req, w.project)).status).toBe(200);
+    const marker = `late${crypto.randomUUID().slice(0, 6)}`;
+    const now = new Date().toISOString();
+    // A deploy that was running when the project went writes its rows afterwards.
+    await db
+      .prepare(
+        `INSERT INTO studio_secret_vault (id, org_id, project_id, ref, kind, label, app_or_brick, ciphertext_b64, iv_b64, key_hint, created_by, updated_at)
+         VALUES (?, ?, ?, ?, 'api_key', ?, 'app', 'x', 'y', 'abcd', 'usr', ?)`,
+      )
+      .bind(`sec_${marker}`, w.orgId, w.project, `${marker}_key`, `${marker} key`, now)
+      .run();
+    await db
+      .prepare(
+        `INSERT INTO deployment_steps (step_id, deploy_id, project_id, env_name, step_order, step_name, resource_kind, resource_name, action, status, summary, created_at)
+         VALUES (?, ?, ?, 'production', 1, 'database', 'd1', 'db', 'create', 'succeeded', ?, ?)`,
+      )
+      .bind(`dstep_${marker}`, `dep_${marker}`, w.project, `${marker} step`, now)
+      .run();
+
+    // A write from the same org would claim the slug onto those rows: refused.
+    const write = await w.owner.req(`/api/projects/${w.project}/secrets`, {
+      method: "POST",
+      body: JSON.stringify({ ref: "fresh_key", label: "fresh key", value: "sk_test_fresh" }),
+    });
+    expect(write.status, await write.clone().text()).toBe(409);
+    expect(((await write.json()) as { error: { code: string } }).error.code).toBe("PROJECT_NOT_CREATED");
+    expect(await countRows("projects", w.project)).toBe(0);
+
+    // Creating it purges first: it starts empty, with none of the late secrets or steps.
+    const created = await w.owner.req(`/api/orgs/${w.orgId}/projects`, { method: "POST", body: JSON.stringify({ project: w.project }) });
+    expect(created.status, await created.clone().text()).toBe(201);
+    expect(await (await w.owner.req(`/api/projects/${w.project}/secrets`)).text()).not.toContain(marker);
+    expect(await countRows("studio_secret_vault", w.project)).toBe(0);
     expect(await countRows("deployment_steps", w.project)).toBe(0);
   });
 });
