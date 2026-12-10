@@ -130,6 +130,7 @@ function httpControlPlane(deps: StudioDeployOptions | undefined): HttpCloudflare
     ...(deps?.sleep ? { sleep: deps.sleep } : {}),
     ...(deps?.now ? { now: deps.now } : {}),
     ...(deps?.budgetFor ? { budgetFor: deps.budgetFor } : {}),
+    keepReads: true, // story 11.26: one client per request (a deploy, a rollback, a drift check)
   });
 }
 

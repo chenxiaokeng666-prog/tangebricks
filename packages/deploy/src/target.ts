@@ -13,6 +13,7 @@ import { synthesizeDeterministicTokenEntry } from "./fake-token-classifier.ts";
 import { CloudflareApiError, CloudflareNetworkError } from "./provisioner/cloudflare.ts";
 import type { AssetFile } from "./provisioner/assets.ts";
 import { composedParts } from "./kit/upload-parts.ts";
+import { applyPendingMigrations, carriedUploadSecrets, scheduleRowsOf, writeDeployRecords } from "./deploy-writes.ts";
 import type { ComposedWorkerParts } from "./kit/upload-parts.ts";
 import {
   DEFAULT_SANDBOX_DISPATCH_NAMESPACE,
@@ -339,7 +340,7 @@ export interface CloudflareApiClient {
       deployBindings?: Array<Record<string, unknown>>;
       /**
        * Story 4.8: secrets the Worker does not hold yet, carried by this upload (secret_text) so its first version already
-       * has them. Only names the Worker lacks; a held secret's new value goes through putScriptSecret.
+       * has them; story 11.26: also a held secret whose value changed. Secrets not carried keep their values.
        */
       secrets?: Record<string, string>;
       /** Story 3.1: static assets to upload (direct upload) and attach to this upload. */
@@ -682,10 +683,13 @@ export interface ProvisionerApplyInput extends ProvisionerPlanInput {
    * Story 4.8: secrets an upload carries in its metadata when the Worker does not hold them yet (a first deploy above
    * all). Every secret put makes and deploys a new version, so a first upload without them would be deployed with no
    * access key, and Cloudflare can still route a request to it after the deploy reports success (the gate's keyless 503).
-   * Carried on the upload, every version of the Worker holds them. A secret the Worker holds is never carried: its value
-   * changes go through putScriptSecret. The names carried are returned in `uploadedSecrets`.
+   * Carried on the upload, every version of the Worker holds them. A secret the Worker holds is carried only when named in
+   * `changedUploadSecrets` (story 11.26); otherwise its value changes go through putScriptSecret. The names carried are
+   * returned in `uploadedSecrets`.
    */
   uploadSecrets?: Record<string, string>;
+  /** Story 11.26: names of `uploadSecrets` the Worker holds whose value changed; an upload carries them too (deploy-writes.ts). */
+  changedUploadSecrets?: string[];
   onStep?: (step: ProvisionerDeploymentStep) => void | Promise<void>;
   /** Story 8.10: called when a step begins its work (only the hosted sandbox target emits it). */
   onStepStart?: ProvisionerStepStartListener;
@@ -2082,34 +2086,25 @@ export function createByocProvisioner(options: { apiClient: CloudflareApiClient;
       if (resolvedPlan.action === "hot_apply_graphs" && existingScript && accountCodeMatches) {
         const dbState = existingDbState ?? (await apiClient.ensureDatabase(target.accountId, token, databaseName));
 
-        const graphEntries = Object.entries(input.graphs ?? {});
-        if (graphEntries.length > 0) {
-          for (const [graphId, graphJson] of graphEntries) {
-            await apiClient.putStoredGraph(target.accountId, token, dbState.uuid, APP_WORKSPACE, graphId, graphJson);
-            appliedActions.push({
-              kind: "graph",
-              name: graphId,
-              action: "update",
-              summary: `Hot-applied workflow graph ${graphId} to D1 ${databaseName} (Live without redeploy)`,
-            });
-          }
-        } else {
-          await apiClient.putStoredGraph(target.accountId, token, dbState.uuid, APP_WORKSPACE, "__workflows__", JSON.stringify({ graphHash: nextGraphHash }));
-          appliedActions.push({
-            kind: "graph",
-            name: databaseName,
-            action: "update",
-            summary: `Hot-applied workflow graphs (${nextGraphHash.slice(0, 8)}) to D1 ${databaseName} (Live without redeploy)`,
-          });
-        }
-
-        if (input.schedules && input.schedules.length > 0 && apiClient.putScheduleRows) {
-          const scheduleObjs = input.schedules.map((s, idx) => (typeof s === "string" ? { id: `sched_${idx + 1}`, cron_expression: s, active: 1 } : s));
-          await apiClient.putScheduleRows(target.accountId, token, dbState.uuid, scheduleObjs);
-        }
-
+        // Story 11.26: the Cron Triggers first, then the graphs, schedule rows and deploy-state record in one write, state last.
         if (resolvedPlan.cronTriggers.changed && input.cronTriggers) {
           await apiClient.putCronTriggers(target.accountId, token, scriptName, input.cronTriggers);
+        }
+        const graphEntries = Object.entries(input.graphs ?? {});
+        const marker: Array<[string, string]> = [["__workflows__", JSON.stringify({ graphHash: nextGraphHash })]];
+        const where = { accountId: target.accountId, token, databaseId: dbState.uuid, scriptName, databaseName };
+        await writeDeployRecords(apiClient, where, {
+          graphs: (graphEntries.length > 0 ? graphEntries : marker).map(([graphId, graphJson]) => ({ workspaceId: APP_WORKSPACE, graphId, graphJson })),
+          ...(input.schedules && input.schedules.length > 0 ? { schedules: scheduleRowsOf(input.schedules) } : {}),
+          state: { buildHash: input.buildHash, codeHash: nextCodeHash, graphHash: nextGraphHash },
+        });
+        for (const [graphId] of graphEntries) {
+          const summary = `Hot-applied workflow graph ${graphId} to D1 ${databaseName} (Live without redeploy)`;
+          appliedActions.push({ kind: "graph", name: graphId, action: "update", summary });
+        }
+        if (graphEntries.length === 0) {
+          const summary = `Hot-applied workflow graphs (${nextGraphHash.slice(0, 8)}) to D1 ${databaseName} (Live without redeploy)`;
+          appliedActions.push({ kind: "graph", name: databaseName, action: "update", summary });
         }
 
         await emitStep(
@@ -2120,14 +2115,6 @@ export function createByocProvisioner(options: { apiClient: CloudflareApiClient;
           "succeeded",
           `Live without redeploy — updated workflow graphs (${nextGraphHash.slice(0, 8)}) in ${databaseName}`,
         );
-
-        if (apiClient.recordDeployState) {
-          await apiClient.recordDeployState(target.accountId, token, scriptName, databaseName, {
-            buildHash: input.buildHash,
-            codeHash: nextCodeHash,
-            graphHash: nextGraphHash,
-          });
-        }
 
         const newCalls = apiClient.calls.slice(callsBefore);
         const mutatingCallCount = newCalls.filter(isMutatingApiCall).length;
@@ -2177,21 +2164,16 @@ export function createByocProvisioner(options: { apiClient: CloudflareApiClient;
         preMigrationBookmark = await apiClient.getD1Bookmark(target.accountId, token, dbState.uuid);
         await input.onPreMigrationBookmark?.({ databaseId: dbState.uuid, bookmark: preMigrationBookmark });
       }
-      for (const mig of input.migrations ?? []) {
-        if (!appliedMigrationNames.has(mig.name)) {
-          await apiClient.applyDatabaseMigration(target.accountId, token, dbState.uuid, {
-            name: mig.name,
-            sql: mig.sql,
-            sha256: mig.sha256 ?? `sha256_${mig.name}`,
-          });
-          appliedActions.push({
-            kind: "d1_migration",
-            name: mig.name,
-            action: "create",
-            summary: `Applied D1 migration ${mig.name}`,
-          });
-          await emitStep("d1_migrations", "d1_migration", mig.name, "create", "succeeded", `Applied D1 migration ${mig.name}`);
-        }
+      const pending = (input.migrations ?? []).filter((m) => !appliedMigrationNames.has(m.name));
+      const where = { accountId: target.accountId, token, databaseId: dbState.uuid };
+      await applyPendingMigrations(
+        apiClient,
+        where,
+        pending.map((m) => ({ name: m.name, sql: m.sql, sha256: m.sha256 ?? `sha256_${m.name}` })),
+      );
+      for (const mig of pending) {
+        appliedActions.push({ kind: "d1_migration", name: mig.name, action: "create", summary: `Applied D1 migration ${mig.name}` });
+        await emitStep("d1_migrations", "d1_migration", mig.name, "create", "succeeded", `Applied D1 migration ${mig.name}`);
       }
 
       const existingQueueSet = new Set(existingQueuesFromApi ?? []);
@@ -2213,7 +2195,7 @@ export function createByocProvisioner(options: { apiClient: CloudflareApiClient;
       const scriptChanged = !existingScript || (existingScript.codeHash ?? existingScript.sha256) !== nextCodeHash || missingSecrets.length > 0;
 
       // Story 4.8: the secrets the Worker does not hold yet ride on the upload (see ProvisionerApplyInput.uploadSecrets).
-      const carriedSecrets = scriptChanged ? missingSecrets : [];
+      const carriedSecrets = scriptChanged ? carriedUploadSecrets(input.uploadSecrets, heldSecrets, input.changedUploadSecrets) : [];
       if (scriptChanged) {
         const uploaded = await apiClient.putScript(target.accountId, token, scriptName, {
           code: input.bundle.code,
@@ -2263,17 +2245,32 @@ export function createByocProvisioner(options: { apiClient: CloudflareApiClient;
         }
       }
 
+      const existingSecrets = new Set(existingScript?.secrets ?? []);
+      for (const [secName, secVal] of Object.entries(input.secrets ?? {})) {
+        if (!existingSecrets.has(secName)) {
+          await apiClient.putScriptSecret(target.accountId, token, scriptName, secName, secVal);
+          appliedActions.push({ kind: "secret", name: secName, action: "update", summary: `Bound secret ${secName} on ${scriptName}` });
+        }
+      }
+
+      // Story 11.26: the graphs, schedule rows and deploy-state record go in one write (deploy-writes.ts), state last.
       const graphChanged = (existingDbState?.graphHash ?? existingScript?.graphHash ?? null) !== nextGraphHash;
       const graphEntries = Object.entries(input.graphs ?? {});
-      if (graphEntries.length > 0 && (graphChanged || !existingDbState)) {
-        for (const [graphId, graphJson] of graphEntries) {
-          await apiClient.putStoredGraph(target.accountId, token, dbState.uuid, APP_WORKSPACE, graphId, graphJson);
-          appliedActions.push({
-            kind: "graph",
-            name: graphId,
-            action: existingDbState ? "update" : "create",
-            summary: `Stored workflow graph ${graphId} in D1 ${databaseName}`,
-          });
+      const writeGraphs = graphEntries.length > 0 && (graphChanged || !existingDbState);
+      const writeSchedules = Boolean(input.schedules && input.schedules.length > 0 && (graphChanged || !existingDbState));
+      await writeDeployRecords(
+        apiClient,
+        { ...where, scriptName, databaseName },
+        {
+          ...(writeGraphs ? { graphs: graphEntries.map(([graphId, graphJson]) => ({ workspaceId: APP_WORKSPACE, graphId, graphJson })) } : {}),
+          ...(writeSchedules ? { schedules: scheduleRowsOf(input.schedules!) } : {}),
+          state: { buildHash: input.buildHash, codeHash: nextCodeHash, graphHash: nextGraphHash },
+        },
+      );
+      if (writeGraphs) {
+        for (const [graphId] of graphEntries) {
+          const action = existingDbState ? "update" : "create";
+          appliedActions.push({ kind: "graph", name: graphId, action, summary: `Stored workflow graph ${graphId} in D1 ${databaseName}` });
         }
         await emitStep(
           "workflow_graphs",
@@ -2283,32 +2280,6 @@ export function createByocProvisioner(options: { apiClient: CloudflareApiClient;
           "succeeded",
           `Stored ${graphEntries.length} workflow graph(s) in D1 ${databaseName}`,
         );
-      }
-
-      if (input.schedules && input.schedules.length > 0 && apiClient.putScheduleRows && (graphChanged || !existingDbState)) {
-        const scheduleObjs = input.schedules.map((s, idx) => (typeof s === "string" ? { id: `sched_${idx + 1}`, cron_expression: s, active: 1 } : s));
-        await apiClient.putScheduleRows(target.accountId, token, dbState.uuid, scheduleObjs);
-      }
-
-      const existingSecrets = new Set(existingScript?.secrets ?? []);
-      for (const [secName, secVal] of Object.entries(input.secrets ?? {})) {
-        if (!existingSecrets.has(secName)) {
-          await apiClient.putScriptSecret(target.accountId, token, scriptName, secName, secVal);
-          appliedActions.push({
-            kind: "secret",
-            name: secName,
-            action: "update",
-            summary: `Bound secret ${secName} on ${scriptName}`,
-          });
-        }
-      }
-
-      if (apiClient.recordDeployState) {
-        await apiClient.recordDeployState(target.accountId, token, scriptName, databaseName, {
-          buildHash: input.buildHash,
-          codeHash: nextCodeHash,
-          graphHash: nextGraphHash,
-        });
       }
 
       const newCalls = apiClient.calls.slice(callsBefore);
