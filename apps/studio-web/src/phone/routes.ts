@@ -3,6 +3,8 @@ import type { Icon } from "@phosphor-icons/react";
 import type { RegisteredRouter, RouteIds } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 import { PHONE_COPY } from "../copy/phone.ts";
+import { PhoneInboxItem } from "./inbox/item.tsx";
+import { PhoneInboxList } from "./inbox/list.tsx";
 import { PhoneWorkflow } from "./workflows/workflow.tsx";
 import { PhoneWorkflowsList } from "./workflows/list.tsx";
 
@@ -45,6 +47,8 @@ export type PhonePage = ComponentType<{ project: string }>;
 
 /** The phone pages, by route. Every other route shows "Open on desktop" until its phone story lands. */
 const PHONE_PAGES: Partial<Record<StudioRouteId, PhonePage>> = {
+  "/p/$project/inbox": PhoneInboxList,
+  "/p/$project/inbox/$itemId": PhoneInboxItem,
   "/p/$project/workflows": PhoneWorkflowsList,
   "/p/$project/workflows/$workflowId": PhoneWorkflow,
 };
