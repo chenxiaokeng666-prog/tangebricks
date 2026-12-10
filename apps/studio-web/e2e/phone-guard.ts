@@ -64,7 +64,10 @@ const EDITING_SURFACES = [
   '[data-testid="studio-shell"]',
 ].join(", ");
 
-/** A control inside the phone page area that is not Inbox's accept or reject. */
+/**
+ * A control inside the phone page area that is not Inbox's accept or reject, or a Retry after a failed read (story 12.8:
+ * `data-phone-action="retry"` refetches; it changes nothing).
+ */
 const ACTION_CONTROLS = [
   "button",
   "input",
@@ -77,7 +80,9 @@ const ACTION_CONTROLS = [
   '[role="checkbox"]',
   '[role="menuitem"]',
 ]
-  .map((control) => `[data-testid="phone-page"] ${control}:not([data-phone-action="accept"]):not([data-phone-action="reject"])`)
+  .map(
+    (control) => `[data-testid="phone-page"] ${control}:not([data-phone-action="accept"]):not([data-phone-action="reject"]):not([data-phone-action="retry"])`,
+  )
   .join(", ");
 
 /** Fails when an editing surface or an action control other than Inbox accept and reject is mounted. */
