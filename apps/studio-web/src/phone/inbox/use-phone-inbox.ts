@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { useApprovalClock, useApprovals } from "../../data/approvals.ts";
+import { useApprovalClock, useApprovals, useDecidedApprovals } from "../../data/approvals.ts";
 import { useProposals } from "../../data/proposals.ts";
 import { findEntry, inboxEntries } from "../../pages/inbox/items.ts";
 import type { InboxEntry, InboxShow } from "../../pages/inbox/items.ts";
@@ -17,6 +17,8 @@ export type PhoneApproval = Extract<InboxEntry, { kind: "approval" }>["approval"
 export interface PhoneInbox {
   proposals: readonly ProposalRecord[];
   approvals: readonly PhoneApproval[];
+  /** Story 12.5: the requests this tab decided (the server's answers), so one just decided stays on its screen. */
+  decided: readonly PhoneApproval[];
   now: number;
   /** Both listings answered (or failed). */
   loaded: boolean;
@@ -36,11 +38,13 @@ export function usePhoneInbox(project: string, show: InboxShow, itemId: string |
   const proposals = useMemo(() => query.data ?? [], [query.data]);
   const pendingQuery = useApprovals(project, "pending");
   const pending = useMemo(() => pendingQuery.data ?? [], [pendingQuery.data]);
+  const decided = useDecidedApprovals(project);
   const unresolved =
     itemId !== null &&
     query.isSuccess &&
     pendingQuery.data !== undefined &&
     !pending.some((a) => a.approvalId === itemId) &&
+    !decided.some((a) => a.approvalId === itemId) &&
     !proposals.some((p) => p.proposalId === itemId);
   const needFull = show === "done" || unresolved;
   const fullQuery = useApprovals(project, "all", needFull);
@@ -50,6 +54,7 @@ export function usePhoneInbox(project: string, show: InboxShow, itemId: string |
   return {
     proposals,
     approvals,
+    decided,
     now,
     loaded: query.isSuccess && approvalsQuery.ready && pendingQuery.ready,
     loading: (query.isPending && query.fetchStatus !== "idle") || approvalsQuery.loading,
@@ -72,5 +77,6 @@ export function phoneEntries(inbox: PhoneInbox, show: InboxShow): InboxEntry[] {
 
 /** The item an address names, among every item of either kind (any status). */
 export function phoneEntry(inbox: PhoneInbox, itemId: string): InboxEntry | null {
-  return findEntry(inbox.proposals, inbox.approvals, itemId);
+  const decided = inbox.decided.filter((a) => a.approvalId === itemId);
+  return findEntry(inbox.proposals, decided.length > 0 ? decided : inbox.approvals, itemId);
 }

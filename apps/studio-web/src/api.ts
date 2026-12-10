@@ -2742,10 +2742,14 @@ export async function listProjectProposals(project: string): Promise<ProposalRec
   return Array.isArray(data.proposals) ? data.proposals : [];
 }
 
+/** Story 12.5: the header the phone sets on its accepts and approves, so studio-api refuses a risky one (RISKY_NEEDS_DESKTOP). */
+const FROM_PHONE: Record<string, string> = { "x-studio-client": "phone" };
+
 export async function acceptProjectProposal(
   project: string,
   proposalId: string,
   opIds?: string[],
+  fromPhone = false,
 ): Promise<
   | {
       ok: true;
@@ -2767,7 +2771,7 @@ export async function acceptProjectProposal(
 > {
   const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/proposals/${encodeURIComponent(proposalId)}/accept`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(fromPhone ? FROM_PHONE : {}) },
     credentials: "include",
     body: JSON.stringify(opIds !== undefined ? { opIds } : {}),
   });
@@ -3078,10 +3082,11 @@ export async function decideProjectApproval(
   project: string,
   approvalId: string,
   decision: "approve" | "reject",
+  fromPhone = false,
 ): Promise<{ ok: true; approval: ApprovalRequestRecord } | { ok: false; status: number; code: string; message: string }> {
   const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}/approvals/${encodeURIComponent(approvalId)}/${decision}`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(fromPhone ? FROM_PHONE : {}) },
     credentials: "include",
     body: "{}",
   });
