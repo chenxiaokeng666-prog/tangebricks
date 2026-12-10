@@ -10,7 +10,6 @@ import {
 } from "@phosphor-icons/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
-import type { RefObject } from "react";
 import { DeployPlanError, downloadProjectOpenApiSpec, getProjectOpenApiUrl } from "../../api.ts";
 import type { DeployExecutionResponse } from "../../api.ts";
 import { UpgradeAcknowledgement, majorUpgradesOf, mergeAcknowledgements } from "../../components/UpgradeAcknowledgement.tsx";
@@ -68,8 +67,6 @@ export interface DeployPlanSheetProps {
   envName: SheetEnvironment;
   /** Story 11.4: the section to open at, scrolled to and focused once loaded. */
   section?: "upgrades";
-  /** Where focus goes when the sheet closes (what opened it when omitted). */
-  finalFocus?: RefObject<HTMLElement | null>;
   onClose: () => void;
   /** Goes to where a readiness need is fixed; the sheet closes first. */
   onFix: (target: SidebarTarget) => void;
@@ -163,7 +160,7 @@ export function DeployPlanSheet(props: DeployPlanSheetProps) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Preview and production: the plan, its checks and the deploy.
 
-function PlanSheet({ open, project, orgId, envName, section, finalFocus, onClose, onFix }: DeployPlanSheetProps & { envName: PlanEnvironment }) {
+function PlanSheet({ open, project, orgId, envName, section, onClose, onFix }: DeployPlanSheetProps & { envName: PlanEnvironment }) {
   const env = environmentName(envName);
   const now = useNow();
   const reasonId = useId();
@@ -557,7 +554,6 @@ function PlanSheet({ open, project, orgId, envName, section, finalFocus, onClose
       title={PLAN_SHEET_COPY.title(env)}
       description={PLAN_SHEET_COPY.description(env)}
       width="wide"
-      {...(finalFocus ? { finalFocus } : {})}
       footer={
         <div data-testid="deploy-plan-sheet-footer" className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
           <p id={reasonId} data-testid="deploy-plan-reason" className="mr-auto min-w-0 type-caption text-text-secondary">

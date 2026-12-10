@@ -221,7 +221,7 @@ describe("the brick inspector's About, Upgrades and footer (story 10.5)", () => 
     expect(screen.queryByTestId("inspector-brick-settings")).toBeNull();
   });
 
-  it("Upgrades shows a major move with its notes as text in each environment, and a way to the deploy plan, never an apply action", async () => {
+  it("Upgrades shows a major move with its notes as text in each environment, and a link to Deploys' Upgrades, never an apply action", async () => {
     const { calls } = stubUpgrades({ preview: json(upgrades("preview")), production: json(NOT_DEPLOYED) });
     signIn("owner", "credit-wallet", "upgrades");
     const opened = vi.fn();
@@ -243,7 +243,10 @@ describe("the brick inspector's About, Upgrades and footer (story 10.5)", () => 
     );
     expect(calls.every((c) => c.signal instanceof AbortSignal)).toBe(true);
     fireEvent.click(screen.getByTestId("brick-upgrade-open-deploy-preview"));
-    expect((opened.mock.calls[0]![0] as CustomEvent).detail).toEqual({ project: "acme-saas", envName: "preview" });
+    // Story 11.23: the Deploys page at its Upgrades (every environment's list, its Review into the deploy plan).
+    await waitFor(() => expect(useStudioStore.getState().activeNav).toBe("deploys"));
+    expect(await screen.findByTestId("view-deploys")).toBeTruthy();
+    expect(opened).not.toHaveBeenCalled();
     window.removeEventListener(OPEN_DEPLOY_EVENT, opened);
   });
 

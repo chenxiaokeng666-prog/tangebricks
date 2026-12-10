@@ -155,6 +155,8 @@ export interface StudioView {
   monitorLogs: MonitorLogsFilters;
   /** Settings page (story 11.16): the section shown (`section`, Members when omitted). */
   settingsSection: SettingsSection;
+  /** Deploys page (story 11.23): the section it opens at (`section=upgrades`), "" for the top. */
+  deploysSection: "" | "upgrades";
 }
 
 export const DEFAULT_VIEW: StudioView = {
@@ -194,6 +196,7 @@ export const DEFAULT_VIEW: StudioView = {
   monitorRunsSince: "",
   monitorLogs: DEFAULT_LOGS_FILTERS,
   settingsSection: "members",
+  deploysSection: "",
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -225,10 +228,10 @@ const commonSearch = {
 export const pageSearchSchema = z.object(commonSearch);
 
 /**
- * Story 11.1 (AD-2): the Deploys page's view is the environment it shows (the common `env`: Preview when omitted); it has
- * no params of its own.
+ * Story 11.1 (AD-2): the Deploys page's view is the environment it shows (the common `env`: Preview when omitted). Story
+ * 11.23: and the section it opens at (`section=upgrades`; the top when omitted).
  */
-export const deploysSearchSchema = z.object(commonSearch);
+export const deploysSearchSchema = z.object({ ...commonSearch, section: choice(["upgrades"]) });
 
 /**
  * Story 11.6 (AD-2): the Monitor page's view: the environment (the common `env`), the health cards' window (`window`,
@@ -685,6 +688,8 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
     view.connectedWindow = search.window === "24h" || search.window === "30d" ? search.window : "7d";
   } else if (nav === "settings") {
     view.settingsSection = "members";
+  } else if (nav === "deploys") {
+    view.deploysSection = search.section === "upgrades" ? "upgrades" : "";
   } else if (nav === "monitor") {
     view.monitorWindow = search.window === "7d" ? "7d" : "24h";
     view.monitorTab = search.tab === "logs" || search.tab === "failing" ? search.tab : "runs";
@@ -814,6 +819,8 @@ export function hrefForState(state: StudioNavigationState): string | null {
       put("since", state.view.historySince);
       put("compare", selection?.kind === "revision" ? state.view.historyCompare : null);
       put("deploy", selection?.kind === "revision" ? null : state.view.historyDeploy);
+    } else if (nav === "deploys") {
+      put("section", state.view.deploysSection);
     } else if (nav === "agents") {
       put("show", state.view.agentsShow === "revoked" ? "revoked" : null);
       put("connect", state.view.agentsConnect ? "1" : null);

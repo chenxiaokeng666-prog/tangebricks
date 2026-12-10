@@ -445,11 +445,13 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     await stubUpgradeReview(page);
     await signIn(page);
 
-    // ---- from the environment chip's menu (the old top bar's badge): story 11.4, the deploy plan sheet at its Upgrades
+    // ---- from the environment chip's menu (the old top bar's badge): story 11.23, Deploys' Upgrades, whose Review opens
+    // the deploy plan sheet at its Upgrades (story 11.4)
     await openEnvironmentMenu(page);
     const upgrades = page.getByTestId("env-menu-upgrades");
     await expect(upgrades).toContainText("Upgrade available (major)", { timeout: 15_000 });
     await upgrades.click();
+    await page.getByTestId("deploys-upgrades-review-preview").click();
     const modal = page.getByTestId("deploy-plan-sheet");
     await expect(modal).toBeVisible();
     await expect(page.getByTestId("upgrade-review-dialog")).toHaveCount(0);

@@ -3,10 +3,9 @@ import type { ReactNode } from "react";
 import { BRICK_ABOUT_COPY, BRICK_CARD_COPY, BRICK_UPGRADES_COPY } from "../../copy/bricks.ts";
 import { errorText } from "../../copy/errors.ts";
 import { plainMaturityReason } from "../../components/tier-blockers.ts";
-import { useCan } from "../../data/permissions.ts";
 import { brickUpgrade, useEnvironmentUpgrades } from "../../data/upgrades.ts";
 import type { UpgradeEnvironment } from "../../data/upgrades.ts";
-import { openDeploy } from "../../shell/open-deploy.ts";
+import { openDeploysUpgrades } from "../../shell/open-upgrades.ts";
 import type { CatalogBrickManifest } from "../../types.ts";
 import { Button } from "../../ui/button.tsx";
 import { Callout } from "../../ui/callout.tsx";
@@ -19,7 +18,8 @@ import { cardMaturity } from "./brick-face.ts";
 // Story 10.5 (EXPERIENCE.md Bricks; the epic's R3): the brick inspector's About and Upgrades tabs. About says what the
 // brick is for, its maturity with the reason, its version, and what it provides, requires and migrates. Upgrades shows,
 // for Preview and Production, the move the next deploy makes to this brick (patch, minor or major, and its release
-// notes) from the environment upgrades API; applying it stays in the deploy plan, which "Review in the deploy plan" opens.
+// notes) from the environment upgrades API; applying it stays in the deploy plan. Story 11.23: "See upgrades on Deploys"
+// opens the Deploys page's Upgrades section (every environment's upgrades, and Review into the deploy plan).
 
 /** A hairline-labelled inspector section (component-specs 11). */
 export function InspectorSection({ title, children, testId, id }: { title: string; children: ReactNode; testId?: string; id?: string }) {
@@ -85,7 +85,6 @@ const UPGRADE_STATUS: Record<"patch" | "minor" | "major", Status> = { patch: "ne
 
 function EnvironmentUpgrade({ project, orgId, envName, brickId }: { project: string; orgId: string | null; envName: UpgradeEnvironment; brickId: string }) {
   const query = useEnvironmentUpgrades(project, envName, { orgId });
-  const deploy = useCan("deploy");
   const env = BRICK_UPGRADES_COPY.environments[envName];
   let body: ReactNode;
   if (query.isPending) {
@@ -132,14 +131,7 @@ function EnvironmentUpgrade({ project, orgId, envName, brickId }: { project: str
             ))}
           </ul>
           <div>
-            <Button
-              size="dense"
-              icon={ArrowSquareOutIcon}
-              data-testid={`brick-upgrade-open-deploy-${envName}`}
-              disabled={!deploy.allowed}
-              disabledReason={deploy.reason ?? ""}
-              onClick={deploy.allowed ? () => openDeploy({ project, envName }) : undefined}
-            >
+            <Button size="dense" icon={ArrowSquareOutIcon} data-testid={`brick-upgrade-open-deploy-${envName}`} onClick={openDeploysUpgrades}>
               {BRICK_UPGRADES_COPY.openDeploy}
             </Button>
           </div>

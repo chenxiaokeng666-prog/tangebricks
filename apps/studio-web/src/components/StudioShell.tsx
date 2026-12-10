@@ -38,6 +38,7 @@ import { CommandPalette } from "../ui/command-palette.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { Toaster, toast } from "../ui/toast.tsx";
 import { useProjectLoad } from "../useProjectLoad.ts";
+import { openDeploysUpgrades } from "../shell/open-upgrades.ts";
 import { useOpenDeployListener } from "../shell/open-deploy.ts";
 import { ENVIRONMENTS_UPDATED_EVENT, fetchEnvironments } from "../data/environments.ts";
 import { DeployPlanSheet } from "../pages/deploys/plan-sheet.tsx";
@@ -552,8 +553,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
             issuesOpen={issuesDrawerOpen}
             needs={chipNeeds}
             promoteDisabledReason={byocGate.reason ?? undefined}
-            {...(deployGate.reason ? { upgradesDisabledReason: deployGate.reason } : {})}
-            onOpenUpgrades={() => openDeployPlan(topBarUpgrades?.envName === "production" ? "production" : "preview", "upgrades")}
+            onOpenUpgrades={openDeploysUpgrades}
             onOpenDrift={() => setActiveNav("connections")}
             onOpenHistory={() => setActiveNav("history")}
             onToggleIssues={toggleIssuesDrawer}
@@ -894,7 +894,7 @@ export function StudioShell({ children }: StudioShellProps = {}) {
           project={displayProjectName}
           orgId={activeOrg?.id ?? null}
           envName={deploySheet.env}
-          {...(deploySheet.section ? { section: deploySheet.section, finalFocus: envChipRef } : {})}
+          {...(deploySheet.section ? { section: deploySheet.section } : {})}
           onClose={closeDeploySheet}
           onFix={(target) => {
             closeDeploySheet();
