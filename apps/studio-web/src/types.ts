@@ -278,6 +278,13 @@ export interface StudioProjectSummary {
   revision: number;
   semanticHash: string;
   updatedAt: string;
+  /** Story 11.17: the name people read (plain text; null or absent: none, the slug is shown). */
+  displayName?: string | null;
+}
+
+/** Story 11.17: what a project is called on screen: its display name, else its slug. */
+export function projectLabel(project: Pick<StudioProjectSummary, "project" | "displayName">): string {
+  return project.displayName?.trim() ? project.displayName : project.project;
 }
 
 export type StudioNavTab =

@@ -3570,6 +3570,20 @@ export async function cancelOrgInvite(orgId: string, inviteId: string): Promise<
   await readJsonOrThrow<unknown>(res, "Failed to cancel the invite");
 }
 
+/**
+ * Story 11.17: `PATCH /api/projects/:project`: the project's display name (a person only, builder or higher). An empty
+ * name clears it (the slug is shown). The slug never changes.
+ */
+export async function renameProject(project: string, displayName: string): Promise<{ project: string; orgId: string; displayName: string | null }> {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}`, {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ displayName }),
+  });
+  return readJsonOrThrow<{ project: string; orgId: string; displayName: string | null }>(res, "Failed to rename the project");
+}
+
 export interface MyInvite {
   id: string;
   orgId: string;

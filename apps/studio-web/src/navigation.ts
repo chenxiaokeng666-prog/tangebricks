@@ -67,11 +67,12 @@ export type AgentsShow = (typeof AGENTS_SHOWS)[number];
 export const CONNECTED_WINDOWS = ["24h", "7d", "30d"] as const;
 export type ConnectedWindow = (typeof CONNECTED_WINDOWS)[number];
 /**
- * Story 11.16: the Settings page's sections (`section`). Members is the first one built (and the default); Project,
- * Retention and Danger zone arrive with stories 11.17 and 11.18, and until then their links open Members.
+ * Story 11.16: the Settings page's sections (`section`). Members is the default. Story 11.17 builds Project and
+ * Retention (the retention form moved from History); Danger zone arrives with story 11.18, and until then its links
+ * open Members.
  */
 const SETTINGS_SECTIONS = ["project", "members", "retention", "danger"] as const;
-const BUILT_SETTINGS_SECTIONS = ["members"] as const;
+export const BUILT_SETTINGS_SECTIONS = ["project", "members", "retention"] as const;
 type SettingsSection = (typeof BUILT_SETTINGS_SECTIONS)[number];
 
 /** How the current page is viewed: the search params of the routes, mirrored in the store. */
@@ -109,11 +110,11 @@ export interface StudioView {
   /** Inbox page (story 8.5): which kind of item shows (`kind=suggestions|approvals`; all when omitted). */
   inboxKind: "all" | "suggestions" | "approvals";
   /**
-   * History page (story 8.7): the tab (`tab=audit|retention`), the timeline's filters (`author`, `type`, `since`), the
+   * History page (story 8.7): the tab (`tab=audit`; story 11.17 moved Data retention to Settings), the timeline's filters (`author`, `type`, `since`), the
    * revision compared with the selected one (`compare`) and the selected deploy (`deploy`). Kept here so a navigation the
    * store asks for on History (the environment chip, the palette) keeps them.
    */
-  historyTab: "timeline" | "audit" | "retention";
+  historyTab: "timeline" | "audit";
   historyAuthor: string;
   historyType: "" | "changes" | "deploys";
   historySince: "" | "24h" | "7d" | "30d";
@@ -339,6 +340,8 @@ const revisionNumber = z
  */
 export const historySearchSchema = z.object({
   ...commonSearch,
+  // Story 11.17: "retention" is only an old link's value; the route sends it to Settings (correctHistorySearch), which
+  // needs it kept here because a route's beforeLoad sees the validated search.
   tab: choice(["timeline", "audit", "retention"], "timeline"),
   author: text,
   type: choice(["changes", "deploys"]),
@@ -467,6 +470,23 @@ export function correctSearch(schema: z.ZodType<Record<string, unknown>>) {
     const pathname = canonicalPath(location.pathname);
     throw redirect({ href: text ? `${pathname}?${text}` : pathname, replace: true });
   };
+}
+
+/**
+ * The History route's `beforeLoad` (story 11.17): Data retention moved to Settings, so an old `?tab=retention` link
+ * (on History or on a revision of it) opens Settings' Retention section, keeping the environment; then the search is
+ * corrected as every route's is, with a replace.
+ */
+export function correctHistorySearch({ location }: { location: { pathname: string; search: unknown } }): void {
+  const raw = (location.search ?? {}) as Record<string, unknown>;
+  if (raw.tab === "retention") {
+    const pathname = canonicalPath(location.pathname);
+    const base = pathname.replace(/\/history(?:\/.*)?$/, "");
+    const query = new URLSearchParams({ section: "retention" });
+    if (raw.env === "production" || raw.env === "sandbox") query.set("env", raw.env);
+    throw redirect({ href: `${base}/settings?${query.toString()}`, replace: true });
+  }
+  correctSearch(historySearchSchema)({ location });
 }
 
 /** Story 10.7: the Data page's wallet ledger, under "System ledgers". A hyphen, so it is never a table's name. */
@@ -684,7 +704,7 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
     view.connectedApp = search.app ?? "";
     view.connectedWindow = search.window === "24h" || search.window === "30d" ? search.window : "7d";
   } else if (nav === "settings") {
-    view.settingsSection = "members";
+    view.settingsSection = search.section === "project" || search.section === "retention" ? search.section : "members";
   } else if (nav === "monitor") {
     view.monitorWindow = search.window === "7d" ? "7d" : "24h";
     view.monitorTab = search.tab === "logs" || search.tab === "failing" ? search.tab : "runs";
@@ -716,7 +736,7 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
     view.inboxFilter = search.filter === "risky" ? "risky" : "all";
     view.inboxKind = search.kind === "suggestions" || search.kind === "approvals" ? search.kind : "all";
   } else if (nav === "history") {
-    view.historyTab = search.tab === "audit" || search.tab === "retention" ? search.tab : "timeline";
+    view.historyTab = search.tab === "audit" ? "audit" : "timeline";
     view.historyAuthor = search.author ?? "";
     view.historyType = search.type === "changes" || search.type === "deploys" ? search.type : "";
     view.historySince = search.since === "24h" || search.since === "7d" || search.since === "30d" ? search.since : "";
@@ -817,6 +837,8 @@ export function hrefForState(state: StudioNavigationState): string | null {
     } else if (nav === "agents") {
       put("show", state.view.agentsShow === "revoked" ? "revoked" : null);
       put("connect", state.view.agentsConnect ? "1" : null);
+    } else if (nav === "settings") {
+      put("section", state.view.settingsSection !== "members" ? state.view.settingsSection : null);
     } else if (nav === "monitor") {
       put("window", state.view.monitorWindow !== "24h" ? state.view.monitorWindow : null);
       put("tab", state.view.monitorTab !== "runs" ? state.view.monitorTab : null);

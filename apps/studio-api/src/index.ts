@@ -84,6 +84,7 @@ import {
 } from "./approvals.ts";
 import type { ApprovalBinding, ApprovalStatus } from "./approvals.ts";
 import { inboxTargetOf } from "./inbox-events.ts";
+import { createProjectRoutes } from "./routes/projects.ts";
 import type { InboxDoTarget } from "./inbox-events.ts";
 import type { BlueprintAuthor, BlueprintClient, StudioRequestFn } from "@tangebricks/mcp-server";
 import {
@@ -1653,6 +1654,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
 
   // Mount Better Auth (/api/auth/*) and Organizations / Members / MCP Tokens (/api/orgs/*)
   app.route("/", createStudioAuthAndOrgRoutes({ sandboxPlatformFor: studioSandboxPlatformFor }));
+  // Story 11.17: project routes added since index.ts stopped growing (routes/projects.ts: the rename).
+  app.route("/", createProjectRoutes());
 
   // Studio MCP endpoint (/mcp and /api/mcp) enforcing scoped MCP tokens, org isolation, RBAC, and audit log
   const handleStudioMcp = async (c: { req: { raw: Request }; env: StudioApiEnv }) => {
@@ -2088,6 +2091,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       current_revision: number;
       semantic_hash: string;
       updated_at: string;
+      display_name: string | null;
     };
     const toPayload = (rows: ProjectListRow[]) =>
       rows.map((row) => ({
@@ -2096,12 +2100,16 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         revision: Number(row.current_revision),
         semanticHash: row.semantic_hash,
         updatedAt: row.updated_at,
+        // Story 11.17: the name people read (null: none, the slug is shown).
+        displayName: row.display_name ?? null,
       }));
 
     // Story 16: an MCP token sees only the one project it is bound to; a client-sent org is ignored.
     if (resolved.caller.kind === "mcp_token") {
       const row = await db
-        .prepare("SELECT project_id, org_id, current_revision, semantic_hash, updated_at FROM projects WHERE project_id = ? AND org_id = ? LIMIT 1")
+        .prepare(
+          "SELECT project_id, org_id, current_revision, semantic_hash, updated_at, display_name FROM projects WHERE project_id = ? AND org_id = ? LIMIT 1",
+        )
         .bind(resolved.caller.projectId, resolved.caller.orgId)
         .first<ProjectListRow>();
       return c.json({ projects: toPayload(row ? [row] : []) }, 200);
@@ -2120,7 +2128,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       }
 
       const result = await db
-        .prepare("SELECT project_id, org_id, current_revision, semantic_hash, updated_at FROM projects WHERE org_id = ? ORDER BY project_id ASC")
+        .prepare("SELECT project_id, org_id, current_revision, semantic_hash, updated_at, display_name FROM projects WHERE org_id = ? ORDER BY project_id ASC")
         .bind(requestedOrgId)
         .all<ProjectListRow>();
       return c.json({ projects: toPayload(result.results ?? []) }, 200);
@@ -2128,7 +2136,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
 
     const result = await db
       .prepare(
-        `SELECT p.project_id, p.org_id, p.current_revision, p.semantic_hash, p.updated_at
+        `SELECT p.project_id, p.org_id, p.current_revision, p.semantic_hash, p.updated_at, p.display_name
          FROM projects p
          JOIN studio_org_members m ON m.org_id = p.org_id
          WHERE m.user_id = ?

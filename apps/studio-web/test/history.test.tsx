@@ -3,7 +3,7 @@ import type { BlueprintState } from "@tangebricks/blueprint";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { revertProject } from "../src/api.ts";
 import type { ActivityFeedEventPayload } from "../src/api.ts";
 import { auditKey } from "../src/data/audit.ts";
@@ -40,7 +40,6 @@ import {
   selectedRowId,
   timelineRow,
 } from "../src/pages/history/items.ts";
-import { RetentionTab, clampDays, parseRedactKeys } from "../src/pages/history/retention.tsx";
 import { useStudioStore } from "../src/store.ts";
 import { PageHeader } from "../src/ui/page-header.tsx";
 import type { RevisionSummary, StudioOrgRole } from "../src/types.ts";
@@ -50,7 +49,7 @@ import { useLiveProjectSync } from "../src/useLiveProjectSync.ts";
 // first, the filters, a failure keeping its code), the WebSocket frames that invalidate it, the page logic (titles, rows,
 // Undo only on the latest, what a revert names), the URL (filters, tab and compare in the search, unknown values
 // dropped), the revision detail (viewer gating, the conflict card, the confirm naming what changes, compare), the audit
-// log's words and the retention settings moved in unchanged.
+// log's words. (Story 11.17 moved the retention settings' tests to settings-project.test.tsx with the form.)
 
 afterEach(() => {
   cleanup();
@@ -665,50 +664,6 @@ describe("the revert request", () => {
       await result.current.mutateAsync({ targetRevision: 2, baseRevision: 3 });
     });
     expect(client.getQueryState(timelineKey("acme"))?.isInvalidated).toBe(true);
-  });
-});
-
-describe("the retention settings, moved in unchanged", () => {
-  beforeEach(() => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-      json({
-        settings: {
-          projectId: "acme",
-          orgId: "org_1",
-          runRetentionDays: 21,
-          telemetryRetentionDays: 5,
-          captureStepIoInProd: false,
-          additionalRedactKeys: ["ssn"],
-          updatedAt: "",
-          updatedBy: null,
-        },
-      }),
-    );
-  });
-
-  it("clamps the days as the legacy view did and splits the keys on commas", () => {
-    expect(clampDays("120", 1, 90, 14)).toBe(90);
-    expect(clampDays("0", 1, 90, 14)).toBe(14);
-    expect(clampDays("abc", 1, 30, 7)).toBe(7);
-    expect(clampDays("12.4", 1, 30, 7)).toBe(12);
-    expect(parseRedactKeys(" ssn, ,pin ,")).toEqual(["ssn", "pin"]);
-  });
-
-  it("loads the saved settings into the form", async () => {
-    signInAs("builder");
-    render(<RetentionTab project="acme" />, { wrapper: withClient(newClient()) });
-    await waitFor(() => expect((screen.getByTestId("retention-run-days-input") as HTMLInputElement).value).toBe("21"));
-    expect((screen.getByTestId("retention-telemetry-days-input") as HTMLInputElement).value).toBe("5");
-    expect((screen.getByTestId("retention-redact-keys-input") as HTMLInputElement).value).toBe("ssn");
-  });
-
-  it("a viewer sees the fields and Save disabled, with the reason (can('manage_retention'))", async () => {
-    signInAs("viewer");
-    render(<RetentionTab project="acme" />, { wrapper: withClient(newClient()) });
-    await waitFor(() => expect((screen.getByTestId("retention-run-days-input") as HTMLInputElement).value).toBe("21"));
-    expect((screen.getByTestId("retention-run-days-input") as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByTestId("retention-settings-save-button").getAttribute("aria-disabled")).toBe("true");
-    expect(screen.getAllByText("Viewers can't change data retention. Ask an owner, admin or builder.").length).toBeGreaterThan(0);
   });
 });
 

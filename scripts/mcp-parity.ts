@@ -683,6 +683,13 @@ export const STUDIO_ROUTE_PARITY_RULES: ReadonlyArray<UIRouteParityRule> = [
     category: "human_only_custody_or_transport",
     rationale: "Project retention and privacy redaction settings patch endpoint",
   },
+  {
+    method: "PATCH",
+    path: "/api/projects/:project",
+    category: "human_only_custody_or_transport",
+    rationale:
+      "Story 11.17: a project's display name is renamed by a person in Settings (builder or higher); MCP tokens are refused with 403 and the refusal is audited, so there is deliberately no MCP tool",
+  },
 ];
 
 /**
