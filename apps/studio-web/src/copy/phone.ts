@@ -17,3 +17,30 @@ export const PHONE_COPY = {
   useDesktop: "Use desktop view",
   phoneView: "Phone view",
 } as const;
+
+/** Story 12.4: the phone Inbox (a list, then each item as its own screen; read-only until 12.5 adds the decisions). */
+export const PHONE_INBOX_COPY = {
+  title: "Inbox",
+  showLabel: "Show",
+  pending: "To review",
+  done: "Done",
+  pendingList: "Items to review",
+  doneList: "Done items",
+  loading: "Loading the Inbox",
+  loadingItem: "Loading the item",
+  back: "Back to Inbox",
+  suggestion: "Suggested change",
+  approval: "Approval request",
+  riskTitle: "Review this one with care.",
+  changesTitle: "What it changes",
+  missingTitle: "This item no longer exists.",
+  missingBody: "It may have been removed. Go back to the Inbox for the others.",
+  /** Until 12.5: someone who can decide is told where to. */
+  decideOnDesktop: "To decide on it, open this link on a computer.",
+  /** A viewer: what their role can't do, from the permission's reason. */
+  viewerTitle: "You can read this item.",
+  emptyPendingTitle: "Nothing to review.",
+  emptyPendingBody: "Your coding agent's suggested changes and approval requests wait here for you.",
+  emptyDoneTitle: "Nothing decided yet.",
+  emptyDoneBody: "Items you accept, reject, approve or that expire move here.",
+} as const;

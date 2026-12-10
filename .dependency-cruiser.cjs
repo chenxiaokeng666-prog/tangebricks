@@ -252,7 +252,9 @@ const RULES = [
     name: "studio-web-phone-imports",
     comment:
       "apps/studio-web/src/phone/ imports directly only src/data, src/copy, src/ui, src/notifications, pages/_shared, its " +
-      "own files and the shared root modules store.ts, types.ts and useProjectLoad.ts.",
+      "own files and the shared root modules store.ts, types.ts and useProjectLoad.ts. Story 12.4: also the Inbox's pure " +
+      "logic modules pages/inbox/items.ts, approvals.ts and changes.ts (no components; the next rule still checks what " +
+      "they reach).",
     from: { path: "^apps/studio-web/src/phone/" },
     to: {
       path: "^apps/studio-web/src/",
@@ -260,6 +262,7 @@ const RULES = [
         "^apps/studio-web/src/(phone|data|copy|ui|notifications)/",
         "^apps/studio-web/src/pages/_shared/",
         "^apps/studio-web/src/(store|types|useProjectLoad)\\.ts$",
+        "^apps/studio-web/src/pages/inbox/(items|approvals|changes)\\.ts$",
       ],
     },
   },
