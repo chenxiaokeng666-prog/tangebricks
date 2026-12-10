@@ -216,6 +216,7 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
       await page.getByTestId("deploys-env-deploy-production").click();
       // Story 11.4: Production's plan is of the build Preview runs (what the promote ships)
       const productionPlan = (await (await productionPlanResponse).json()) as {
+        revision: number;
         promotedFromEnv?: string;
         worker: { nextBuildHash: string };
         d1: { destructiveWarnings: unknown[] };
@@ -236,7 +237,10 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
       await sheetDeploy.click();
       expect(((await promote).postDataJSON() as { confirmDestructive?: boolean }).confirmDestructive).toBeUndefined();
       await expect(sheet).toHaveAttribute("data-state", "deployed", { timeout: 60_000 });
-      await expect(page.getByTestId("deploy-plan-progress")).toContainText(/Production now runs revision r\d+, promoted from Preview's build/);
+      // The promote records the revision Preview's build was made from: the plan's (not the head's)
+      await expect(page.getByTestId("deploy-plan-progress")).toContainText(
+        `Production now runs revision r${productionPlan.revision}, promoted from Preview's build ${productionPlan.worker.nextBuildHash.slice(0, 12)}.`,
+      );
       await page.getByTestId("deploy-plan-cancel").click();
       await expect(sheet).toHaveCount(0);
     };
