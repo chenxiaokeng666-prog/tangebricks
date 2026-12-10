@@ -69,8 +69,8 @@ describe("story 11.26: one Studio deploy's Cloudflare calls", () => {
     expect(count(calls, /^GET .*\/d1\/database$/)).toBe(2);
     expect(count(calls, /^GET \S*\/accounts\/[^/]+\/workers\/subdomain$/)).toBe(1); // the account's workers.dev name
     expect(count(calls, /^GET .*\/queues$/)).toBeLessThanOrEqual(1);
-    // the new database's tables, all nine migrations, then the graphs and deploy-state record: three writes; two drift reads
-    expect(count(calls, /^POST .*\/query$/)).toBe(5);
+    // the new database's tables, all nine migrations (one batch), the graphs, the deploy-state record: four writes; two drift reads
+    expect(count(calls, /^POST .*\/query$/)).toBe(6);
     expect(count(calls, /\/secrets\//)).toBe(0); // the secrets rode on the upload
     // the same account as before: every migration recorded, the graphs and the deploy-state record stored
     const db = `px-${PROJECT}-preview-db`;

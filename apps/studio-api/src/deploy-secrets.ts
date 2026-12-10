@@ -16,7 +16,7 @@ export async function secretValueHashes(
 }
 
 /**
- * Story 11.26: the names of the secrets whose value is not the one Studio last deployed (by its kept hashes). When the Worker
+ * Story 11.26: the names of the secrets Studio deployed before with another value (by its kept hashes). When the Worker
  * is uploaded they ride on the upload as secret_text bindings instead of one secret put each; a secret not carried keeps its
  * value. Only names, never values, leave this function.
  */
@@ -28,5 +28,7 @@ export async function changedUploadSecrets(
   previousHashes: Record<string, string> | undefined,
 ): Promise<string[]> {
   const hashes = await secretValueHashes(rootSecret, project, envName, secrets);
-  return Object.keys(hashes).filter((name) => previousHashes?.[name] !== hashes[name]);
+  // Only a secret an earlier deploy bound (it has a hash) counts as changed: a held secret with no hash keeps going by a
+  // secret put, so a carried secret is an update exactly when it has an earlier hash.
+  return Object.keys(hashes).filter((name) => previousHashes?.[name] !== undefined && previousHashes[name] !== hashes[name]);
 }

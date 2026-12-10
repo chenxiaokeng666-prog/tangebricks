@@ -2086,18 +2086,18 @@ export function createByocProvisioner(options: { apiClient: CloudflareApiClient;
       if (resolvedPlan.action === "hot_apply_graphs" && existingScript && accountCodeMatches) {
         const dbState = existingDbState ?? (await apiClient.ensureDatabase(target.accountId, token, databaseName));
 
-        // Story 11.26: the Cron Triggers first, then the graphs, schedule rows and deploy-state record in one write, state last.
-        if (resolvedPlan.cronTriggers.changed && input.cronTriggers) {
-          await apiClient.putCronTriggers(target.accountId, token, scriptName, input.cronTriggers);
-        }
+        // Story 11.26: the graphs and schedule rows in one write, then the Cron Triggers, the step, and the deploy-state record
+        // last (the order of the item-by-item writes before it).
         const graphEntries = Object.entries(input.graphs ?? {});
         const marker: Array<[string, string]> = [["__workflows__", JSON.stringify({ graphHash: nextGraphHash })]];
         const where = { accountId: target.accountId, token, databaseId: dbState.uuid, scriptName, databaseName };
         await writeDeployRecords(apiClient, where, {
           graphs: (graphEntries.length > 0 ? graphEntries : marker).map(([graphId, graphJson]) => ({ workspaceId: APP_WORKSPACE, graphId, graphJson })),
           ...(input.schedules && input.schedules.length > 0 ? { schedules: scheduleRowsOf(input.schedules) } : {}),
-          state: { buildHash: input.buildHash, codeHash: nextCodeHash, graphHash: nextGraphHash },
         });
+        if (resolvedPlan.cronTriggers.changed && input.cronTriggers) {
+          await apiClient.putCronTriggers(target.accountId, token, scriptName, input.cronTriggers);
+        }
         for (const [graphId] of graphEntries) {
           const summary = `Hot-applied workflow graph ${graphId} to D1 ${databaseName} (Live without redeploy)`;
           appliedActions.push({ kind: "graph", name: graphId, action: "update", summary });
@@ -2115,6 +2115,7 @@ export function createByocProvisioner(options: { apiClient: CloudflareApiClient;
           "succeeded",
           `Live without redeploy — updated workflow graphs (${nextGraphHash.slice(0, 8)}) in ${databaseName}`,
         );
+        await writeDeployRecords(apiClient, where, { state: { buildHash: input.buildHash, codeHash: nextCodeHash, graphHash: nextGraphHash } });
 
         const newCalls = apiClient.calls.slice(callsBefore);
         const mutatingCallCount = newCalls.filter(isMutatingApiCall).length;
@@ -2245,15 +2246,8 @@ export function createByocProvisioner(options: { apiClient: CloudflareApiClient;
         }
       }
 
-      const existingSecrets = new Set(existingScript?.secrets ?? []);
-      for (const [secName, secVal] of Object.entries(input.secrets ?? {})) {
-        if (!existingSecrets.has(secName)) {
-          await apiClient.putScriptSecret(target.accountId, token, scriptName, secName, secVal);
-          appliedActions.push({ kind: "secret", name: secName, action: "update", summary: `Bound secret ${secName} on ${scriptName}` });
-        }
-      }
-
-      // Story 11.26: the graphs, schedule rows and deploy-state record go in one write (deploy-writes.ts), state last.
+      // Story 11.26: the graphs and schedule rows go in one write (deploy-writes.ts); the deploy-state record goes last, after
+      // the step and the secrets (the order of the item-by-item writes before it).
       const graphChanged = (existingDbState?.graphHash ?? existingScript?.graphHash ?? null) !== nextGraphHash;
       const graphEntries = Object.entries(input.graphs ?? {});
       const writeGraphs = graphEntries.length > 0 && (graphChanged || !existingDbState);
@@ -2264,7 +2258,6 @@ export function createByocProvisioner(options: { apiClient: CloudflareApiClient;
         {
           ...(writeGraphs ? { graphs: graphEntries.map(([graphId, graphJson]) => ({ workspaceId: APP_WORKSPACE, graphId, graphJson })) } : {}),
           ...(writeSchedules ? { schedules: scheduleRowsOf(input.schedules!) } : {}),
-          state: { buildHash: input.buildHash, codeHash: nextCodeHash, graphHash: nextGraphHash },
         },
       );
       if (writeGraphs) {
@@ -2281,6 +2274,20 @@ export function createByocProvisioner(options: { apiClient: CloudflareApiClient;
           `Stored ${graphEntries.length} workflow graph(s) in D1 ${databaseName}`,
         );
       }
+
+      const existingSecrets = new Set(existingScript?.secrets ?? []);
+      for (const [secName, secVal] of Object.entries(input.secrets ?? {})) {
+        if (!existingSecrets.has(secName)) {
+          await apiClient.putScriptSecret(target.accountId, token, scriptName, secName, secVal);
+          appliedActions.push({ kind: "secret", name: secName, action: "update", summary: `Bound secret ${secName} on ${scriptName}` });
+        }
+      }
+
+      await writeDeployRecords(
+        apiClient,
+        { ...where, scriptName, databaseName },
+        { state: { buildHash: input.buildHash, codeHash: nextCodeHash, graphHash: nextGraphHash } },
+      );
 
       const newCalls = apiClient.calls.slice(callsBefore);
       const mutatingCallCount = newCalls.filter(isMutatingApiCall).length;

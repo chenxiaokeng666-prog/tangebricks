@@ -11528,8 +11528,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     // success). They are bound already and are not put again.
     const carried = new Set(applied.uploadedSecrets ?? []);
     for (const name of carried) {
-      // The put path's rule: an update when the secret was bound before. The Worker lacked it before this upload (that is
-      // why it was carried; `live` is read after the upload), so only an earlier deploy's hash says it was bound.
+      // The put path's rule: an update when the secret was bound before. A secret is carried because the Worker lacked it,
+      // or (story 11.26) because Studio's earlier deploy bound another value: either way an earlier deploy's hash is what
+      // says it was bound (`live` is read after the upload). A held secret with no earlier hash is never carried.
       const action = previousHashes[name] ? "update" : "create";
       actions.push({ kind: "secret", name, action, summary: `Bound secret ${name} on ${scriptName} with the upload` });
     }

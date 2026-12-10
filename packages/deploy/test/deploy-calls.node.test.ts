@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { createByocProvisioner, createHttpCloudflareApiClient } from "../src/index.ts";
 import type { CloudflareApiClient, DeployTarget, HttpCloudflareApiClient } from "../src/index.ts";
 import { createRequestBudget } from "../src/provisioner/index.ts";
+import { BATCH_LIMITS, migrationsBatches, packBatches } from "../src/d1-deploy-sql.ts";
 import { createFakeCloudflare } from "./support/fake-cloudflare.ts";
 
 // Story 11.26: fewer Cloudflare calls per deploy. One fixture deploy (migrations, graphs, schedules, a queue, secrets) runs on
@@ -98,12 +99,12 @@ describe("story 11.26: a deploy's Cloudflare calls", () => {
     console.log(
       `story 11.26 fixture deploy: ${nowCalls} calls in ${nowMs.toFixed(0)} ms, item by item ${beforeCalls} calls in ${beforeMs.toFixed(0)} ms (15 ms a call)`,
     );
-    expect(nowCalls).toBeLessThanOrEqual(16);
-    expect(nowCalls * 2).toBeLessThanOrEqual(beforeCalls);
+    expect(nowCalls).toBeLessThanOrEqual(17);
+    expect(nowCalls).toBeLessThan(beforeCalls * 0.6);
     expect(nowMs).toBeLessThan(beforeMs);
-    // every pending migration in one /query, the graphs, schedules and deploy-state record in one more
+    // every pending migration in one /query, the graphs and schedules in one more, the deploy-state record last on its own
     const queries = now.fake.requests.filter((r) => r.method === "POST" && r.path.endsWith("/query"));
-    expect(queries).toHaveLength(3); // the new database's tables, the migrations, the records
+    expect(queries).toHaveLength(4); // the new database's tables, the migrations, the graphs and schedules, the state
     // the queue list is read once, the account's databases once, the subdomain once
     expect(now.fake.requests.filter((r) => r.method === "GET" && r.path.endsWith("/queues"))).toHaveLength(1);
     expect(now.fake.requests.filter((r) => r.method === "GET" && r.path.endsWith("/d1/database"))).toHaveLength(1);
@@ -198,5 +199,92 @@ describe("story 11.26: a deploy's Cloudflare calls", () => {
     await w.http.listScriptVersionIds!(ACCOUNT, TOKEN, SCRIPT);
     await w.http.listScriptVersionIds!(ACCOUNT, TOKEN, SCRIPT);
     expect(w.fake.requests.length - n).toBe(4);
+  });
+
+  // Hot apply: the same code, new graphs (and new Cron Triggers): no upload, the graphs and schedule rows in one write.
+  const hotApply = (w: ReturnType<typeof world>, extra: Record<string, unknown> = {}) =>
+    w.apply("v1", {
+      graphHash: "graph_hot",
+      graphs: { wf_one: JSON.stringify({ id: "wf_one", v: "hot" }), wf_three: JSON.stringify({ id: "wf_three" }) },
+      cronTriggers: ["0 * * * *"],
+      schedules: ["0 * * * *"],
+      ...extra,
+    });
+
+  test("a hot apply on the real client leaves the same account as item by item, Cron Triggers included", async () => {
+    for (const graphs of [undefined, {}] as const) {
+      const now = world({ keepReads: true });
+      const before = world({ keepReads: false });
+      for (const w of [now, before]) await w.apply("v1");
+      const n0 = now.fake.requests.length;
+      const b0 = before.fake.requests.length;
+      const a = await hotApply(now, graphs ? { graphs } : {});
+      const b = await hotApply(before, graphs ? { graphs } : {});
+      expect(a.action).toBe("hot_apply_graphs");
+      expect(b.action).toBe("hot_apply_graphs");
+      expect(now.fake.requests.length - n0).toBeLessThanOrEqual(before.fake.requests.length - b0);
+      expect(actionsOf(a)).toEqual(actionsOf(b));
+      const end = await endState(now);
+      expect(end).toEqual(await endState(before));
+      expect(end.crons).toEqual(["0 * * * *"]);
+      expect(end.state).toContainEqual({ key: "graph_hash", value: "graph_hot" });
+      if (graphs) expect(end.graphs.map((g) => g.id)).toContain("__workflows__"); // the marker when there are no graphs
+    }
+  });
+
+  test("a hot apply whose graph write fails changes no Cron Trigger and records no state (as before)", async () => {
+    for (const keepReads of [true, false]) {
+      const w = world({ keepReads });
+      await w.apply("v1");
+      w.fake.fail({
+        when: (method, path) => method === "POST" && path.endsWith("/query"),
+        times: 1,
+        respond: { status: 400, body: { success: false, errors: [{ code: 7500, message: "simulated" }] } },
+      });
+      await expect(hotApply(w)).rejects.toThrow();
+      const end = await endState(w);
+      expect(end.crons).toEqual(["*/5 * * * *"]);
+      expect(end.state).toContainEqual({ key: "graph_hash", value: "graph_v1" });
+    }
+  });
+
+  test("the deploy-state record lands only after the step is emitted: a failing step leaves it unwritten", async () => {
+    const failOn = (name: string) => async (step: { stepName: string }) => {
+      if (step.stepName === name) throw new Error("the step could not be recorded");
+    };
+    // full path, first deploy
+    const first = world({ keepReads: true });
+    await expect(first.apply("v1", { onStep: failOn("workflow_graphs") })).rejects.toThrow("the step could not be recorded");
+    expect(first.fake.rows(DB, "SELECT key FROM _projectx_studio_state WHERE key = 'build_hash'")).toEqual([]);
+    // hot apply
+    const hot = world({ keepReads: true });
+    await hot.apply("v1");
+    await expect(hotApply(hot, { onStep: failOn("workflow_graphs") })).rejects.toThrow("the step could not be recorded");
+    expect(hot.fake.rows(DB, "SELECT value FROM _projectx_studio_state WHERE key = 'graph_hash'")).toEqual([{ value: "graph_v1" }]);
+  });
+
+  test("batches stay under the limits: a large migration set is split, a migration is never split from its ledger row", async () => {
+    const many = Array.from({ length: 70 }, (_, i) => ({
+      name: `${String(i + 1).padStart(4, "0")}_t.sql`,
+      sql: `CREATE TABLE t${i} (id TEXT PRIMARY KEY);`,
+      sha256: `h${i}`,
+    }));
+    const batches = migrationsBatches(many, "2026-12-10T00:00:00.000Z");
+    expect(batches.length).toBeGreaterThan(1);
+    for (const batch of batches) {
+      expect(batch.length).toBeLessThanOrEqual(BATCH_LIMITS.statements);
+      const ledger = batch.filter((st) => st.sql.startsWith("INSERT INTO _projectx_migrations"));
+      const creates = batch.filter((st) => st.sql.startsWith("CREATE TABLE t"));
+      expect(ledger.length).toBe(creates.length); // each migration with its own ledger row
+    }
+    // a group bigger than the limits goes alone, whole; groups keep their order
+    const big = [{ sql: "x".repeat(300 * 1024) }];
+    expect(packBatches([], [[{ sql: "a" }], big, [{ sql: "b" }]]).map((b) => b.map((st) => st.sql.length))).toEqual([[1], [300 * 1024], [1]]);
+
+    const w = world({ keepReads: true });
+    await w.apply("v1", { migrations: many });
+    const queries = w.fake.requests.filter((r) => r.method === "POST" && r.path.endsWith("/query"));
+    expect(queries.length).toBe(1 + batches.length + 2); // the new database, the migration batches, the records, the state
+    expect(w.fake.rows(DB, "SELECT name FROM _projectx_migrations ORDER BY rowid").map((r) => r.name)).toEqual(many.map((m) => m.name));
   });
 });

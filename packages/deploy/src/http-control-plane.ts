@@ -3,7 +3,7 @@ import { ASSETS_BINDING, ASSETS_BINDING_METADATA, assetsMetadata, uploadAssets }
 import type { CallRecord, Client, RequestBudget } from "./provisioner/cloudflare.ts";
 import { storedGraphKey } from "./sandbox-dispatcher.ts";
 import { createControlPlaneMemo } from "./control-plane-memo.ts";
-import { bootstrapBatch, deployRecordsBatch, LIST_TABLES_SQL, migrationsBatch, MIGRATIONS_TABLE, STUDIO_STATE_TABLE } from "./d1-deploy-sql.ts";
+import { bootstrapBatch, deployRecordsBatches, LIST_TABLES_SQL, migrationsBatches, MIGRATIONS_TABLE, STUDIO_STATE_TABLE } from "./d1-deploy-sql.ts";
 import type { D1BatchWriter, D1Statement, DeployRecords } from "./d1-deploy-sql.ts";
 import { REQUIRED_CLOUDFLARE_PERMISSIONS } from "./target.ts";
 import type {
@@ -206,11 +206,12 @@ export function createHttpCloudflareApiClient(options: HttpControlPlaneOptions):
     return db.uuid;
   }
 
-  /** Sends one batch to a database (the caller resolved its id); nothing is sent for an empty batch. */
-  async function writeBatch(accountId: string, token: string, databaseId: string, batch: D1Statement[]): Promise<void> {
-    if (batch.length === 0) return;
+  /** Sends the batches to a database, in order, one /query each; nothing is sent when there are none. */
+  async function writeBatches(accountId: string, token: string, databaseId: string, batches: D1Statement[][]): Promise<void> {
+    if (batches.length === 0) return;
     const c = restClient(accountId, token);
-    await c.queryDatabase(await databaseIdOf(c, accountId, databaseId), batch);
+    const id = await databaseIdOf(c, accountId, databaseId);
+    for (const batch of batches) await c.queryDatabase(id, batch);
   }
 
   const client: HttpCloudflareApiClient = {
@@ -539,17 +540,17 @@ export function createHttpCloudflareApiClient(options: HttpControlPlaneOptions):
 
     async applyDatabaseMigration(accountId, token, databaseId, migration) {
       // One batch: the migration and its record land together or not at all.
-      await writeBatch(accountId, token, databaseId, migrationsBatch([migration], nowIso()));
+      await writeBatches(accountId, token, databaseId, migrationsBatches([migration], nowIso()));
     },
 
     async applyDatabaseMigrations(accountId, token, databaseId, migrations) {
       // Story 11.26: every pending migration in one batch, each followed by its ledger row (see d1-deploy-sql.ts).
-      await writeBatch(accountId, token, databaseId, migrationsBatch(migrations, nowIso()));
+      await writeBatches(accountId, token, databaseId, migrationsBatches(migrations, nowIso()));
     },
 
     async writeDeployRecords(accountId, token, databaseId, records: DeployRecords) {
       const graphs = (records.graphs ?? []).map((g) => ({ ...g, workspaceId: g.workspaceId || APP_WORKSPACE }));
-      await writeBatch(accountId, token, databaseId, deployRecordsBatch({ ...records, graphs }, nowIso()));
+      await writeBatches(accountId, token, databaseId, deployRecordsBatches({ ...records, graphs }, nowIso()));
     },
 
     async getD1Bookmark(accountId, token, databaseId, timestamp) {
@@ -564,17 +565,17 @@ export function createHttpCloudflareApiClient(options: HttpControlPlaneOptions):
 
     async putStoredGraph(accountId, token, databaseId, workspaceId, graphId, graphJson) {
       const updatedAt = nowIso();
-      await writeBatch(
+      await writeBatches(
         accountId,
         token,
         databaseId,
-        deployRecordsBatch({ graphs: [{ workspaceId: workspaceId || APP_WORKSPACE, graphId, graphJson }] }, updatedAt),
+        deployRecordsBatches({ graphs: [{ workspaceId: workspaceId || APP_WORKSPACE, graphId, graphJson }] }, updatedAt),
       );
       return { graphId, updatedAt };
     },
 
     async putScheduleRows(accountId, token, databaseId, schedules) {
-      await writeBatch(accountId, token, databaseId, deployRecordsBatch({ schedules }, nowIso()));
+      await writeBatches(accountId, token, databaseId, deployRecordsBatches({ schedules }, nowIso()));
       return { count: schedules.length, updatedAt: nowIso() };
     },
 
@@ -582,7 +583,7 @@ export function createHttpCloudflareApiClient(options: HttpControlPlaneOptions):
       const c = restClient(accountId, token);
       const db = await findDatabase(c, accountId, databaseName);
       if (!db) return;
-      await writeBatch(accountId, token, db.uuid, deployRecordsBatch({ state: meta }, nowIso()));
+      await writeBatches(accountId, token, db.uuid, deployRecordsBatches({ state: meta }, nowIso()));
     },
 
     async listQueues(accountId, token): Promise<CloudflareQueueState[]> {
