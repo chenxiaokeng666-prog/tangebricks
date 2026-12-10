@@ -20,7 +20,6 @@ export const AGENTS_COPY = {
   filters: { active: "Active", revoked: "Revoked" },
   loading: "Loading the agents",
   connect: "Connect an agent",
-  connectLater: "Connecting an agent from here is coming soon. Until then, use the MCP snippet on Overview.",
   emptyTitle: "No agents yet",
   emptyBody:
     "An agent is a coding tool, like Claude Code, that works on this project through Studio. It suggests changes for you to review, and asks before anything risky.",
@@ -62,3 +61,64 @@ export const AGENTS_COPY = {
   revoked: (agent: string) => `${agent} is revoked.`,
   changed: (agent: string) => `${agent}'s scopes are saved.`,
 };
+
+/**
+ * Story 11.14 (EXPERIENCE.md Agents: "Connect an agent"; AD-10): the Connect an agent sheet. What an agent may do
+ * without approval follows the server's rules: an agent's change is a suggested change unless it is safe to apply, and
+ * the risky kinds (PROPOSAL_REQUIRED: money, removing things, brick upgrades, anything while production is live) always
+ * wait in Inbox; deploys, promotes, rollbacks, reverts and imports are approval requests.
+ */
+export const CONNECT_AGENT_COPY = {
+  title: "Connect an agent",
+  description: "Give a coding agent its own token for this project, then add Studio to the agent. Studio shows when it connects.",
+  nameLabel: "Agent name",
+  nameHelper: "How the agent shows on this page and in Inbox.",
+  nameRequired: "Give the agent a name.",
+  defaultName: "Claude Code",
+  scopesLegend: "What it may do",
+  scopesHelper: "You can change these later on this page.",
+  scopesRequired: "Choose at least one.",
+  canTitle: "Without asking you",
+  can: [
+    "Read this project: its bricks, data tables, workflows and history.",
+    "Suggest changes, which wait in Inbox for you to accept.",
+    "Make safe changes to the project straight away, if you let it edit. Nothing ships until you deploy.",
+  ],
+  cannotTitle: "Only after you say yes",
+  cannot: [
+    "Changes to money, removing things, brick upgrades, and any change while production is live: these are always suggested changes for you to accept in Inbox.",
+    "Deploys, promotes, rollbacks, reverts and imports: the agent asks, and the request waits in Inbox for your approval.",
+  ],
+  issue: "Create the token",
+  issuing: "Creating the token",
+  cancel: "Cancel",
+  done: "Done",
+  tokenTitle: "Copy the token now. Studio shows it only once.",
+  tokenBody: "It lets the agent act for you in this project. Keep it out of files you commit. To stop it, revoke the agent here.",
+  tokenLabel: "Agent token",
+  claudeCodeTitle: "Claude Code",
+  claudeCodeBody: "Run this in your project's folder:",
+  claudeCodeLabel: "Claude Code command, with the token",
+  otherTitle: "Other MCP clients",
+  otherBody: "Add this to the client's MCP configuration (for example .mcp.json):",
+  otherLabel: "MCP client configuration, with the token",
+  copy: "Copy",
+  copyToken: "Copy the token",
+  copyClaudeCode: "Copy the Claude Code command",
+  copyOther: "Copy the MCP configuration",
+  copied: (what: string) => `Copied ${what}.`,
+  copyFailed: "Couldn't copy. Select the text and copy it yourself.",
+  // Closing with the token never copied (the agent not connected yet): the token stays valid on the server.
+  closeUncopied: {
+    title: "Close without copying the token?",
+    consequence: "You haven't copied the token. If you close, you'll need to revoke it and create a new one.",
+    confirm: "Close anyway",
+    cancel: "Keep it open",
+  },
+  copiedWhat: { token: "the token", claudeCode: "the Claude Code command", other: "the MCP configuration" },
+  checkTitle: "Connection",
+  waiting: (agent: string) => `Waiting for ${agent} to connect…`,
+  waitingBody: "Run the command, then ask the agent anything about this project. This updates on its own.",
+  connected: (agent: string) => `${agent} is connected.`,
+  connectedBody: "It's listed on this page. What it suggests waits in Inbox.",
+} as const;

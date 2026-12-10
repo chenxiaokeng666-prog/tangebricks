@@ -136,6 +136,8 @@ export interface StudioView {
   monitorTab: MonitorTab;
   /** Agents page (story 11.13): which agents show (`show=revoked`, the active ones when omitted). */
   agentsShow: AgentsShow;
+  /** Story 11.14: the Connect an agent sheet is open (`connect=1`). Never remembered by the sidebar. */
+  agentsConnect: boolean;
   /**
    * Connected apps page (story 11.19): the selected app (`app`, none when "") and its traffic window (`window=24h|30d`,
    * 7 days when omitted).
@@ -184,6 +186,7 @@ export const DEFAULT_VIEW: StudioView = {
   monitorWindow: "24h",
   monitorTab: "runs",
   agentsShow: "active",
+  agentsConnect: false,
   connectedApp: "",
   connectedWindow: "7d",
   monitorRunsStatus: "",
@@ -254,6 +257,8 @@ export const monitorSearchSchema = z.object({
 export const agentsSearchSchema = z.object({
   ...commonSearch,
   show: choice(AGENTS_SHOWS, "active"),
+  // Story 11.14: the Connect an agent sheet (Overview's and the empty Inbox's connect actions open it).
+  connect: choice(["1"]),
 });
 
 /**
@@ -694,6 +699,7 @@ export function viewFromSearch(nav: StudioNavTab, search: StudioSearch, current:
     view.brickPanel = search.panel === "about" || search.panel === "upgrades" ? search.panel : "settings";
   } else if (nav === "agents") {
     view.agentsShow = search.show === "revoked" ? "revoked" : "active";
+    view.agentsConnect = search.connect === "1";
   } else if (nav === "connected") {
     view.connectedApp = search.app ?? "";
     view.connectedWindow = search.window === "24h" || search.window === "30d" ? search.window : "7d";
@@ -830,6 +836,7 @@ export function hrefForState(state: StudioNavigationState): string | null {
       put("deploy", selection?.kind === "revision" ? null : state.view.historyDeploy);
     } else if (nav === "agents") {
       put("show", state.view.agentsShow === "revoked" ? "revoked" : null);
+      put("connect", state.view.agentsConnect ? "1" : null);
     } else if (nav === "settings") {
       put("section", state.view.settingsSection !== "members" ? state.view.settingsSection : null);
     } else if (nav === "monitor") {

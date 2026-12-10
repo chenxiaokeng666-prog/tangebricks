@@ -315,7 +315,7 @@ test.describe("Story 8.1: the Inbox tracer", () => {
     await seed();
     const pendingId = await propose("Pick the invoice reference");
 
-    // Empty: the teaching empty state, whose action goes where the sidebar's Agents item goes.
+    // Empty: the teaching empty state, whose action opens the Agents page's Connect an agent sheet (story 11.14).
     await page.goto(`/p/${EMPTY_PROJECT}/inbox`);
     const empty = page.locator(`${VIEW} [data-slot="empty-state"]`);
     await expect(empty).toContainText("Your coding agent's suggested changes wait here for your review.", { timeout: 15_000 });
@@ -326,7 +326,9 @@ test.describe("Story 8.1: the Inbox tracer", () => {
     await expectAxeClean(page);
     await expectNoTells(page);
     await empty.getByRole("button", { name: "Connect your coding agent" }).click();
-    await expect.poll(() => path(page)).toBe(`/p/${EMPTY_PROJECT}/overview`);
+    await expect.poll(() => path(page)).toBe(`/p/${EMPTY_PROJECT}/agents`);
+    await expect.poll(() => new URL(page.url()).searchParams.get("connect")).toBe("1");
+    await expect(page.getByRole("dialog", { name: "Connect an agent" })).toBeVisible({ timeout: 15_000 });
     // the done filter is empty too, and says what it is for
     await page.goto(`/p/${EMPTY_PROJECT}/inbox?show=done`);
     await expect(empty).toContainText("Suggested changes you accept or reject move here.", { timeout: 15_000 });

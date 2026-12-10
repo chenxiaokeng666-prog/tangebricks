@@ -7,6 +7,8 @@ import { invalidateProposals, proposalsKey } from "./data/proposals.ts";
 import { ENVIRONMENTS_UPDATED_EVENT, invalidateEnvironmentsOnFrame } from "./data/environments.ts";
 import { applySandboxDeployFrame, invalidateDeployStateOnUpdate, invalidateSandboxOnFrame } from "./data/sandbox.ts";
 import { invalidateLogsOnFrame } from "./data/logs.ts";
+import { applyAgentConnectedFrame } from "./data/agents.ts";
+import type { AgentConnectedFrame } from "./data/agents.ts";
 import { forgetSeenRuns, invalidateRunsOnFrame } from "./data/runs.ts";
 import { invalidateTimelineOnFrame } from "./data/timeline.ts";
 import type { StructuredLogEntryPayload } from "./api.ts";
@@ -46,6 +48,7 @@ type WsFrame =
       envName?: "preview" | "production";
       entry: StructuredLogEntryPayload;
     }
+  | AgentConnectedFrame
   | {
       type: "pong";
     }
@@ -255,6 +258,10 @@ export function useLiveProjectSync(enabled = true, options: LiveProjectSyncOptio
             useStudioStore.getState().applyIncomingTelemetryFrame(frame);
             // Story 9.8 (AD-7): a run that starts or ends changes the runs drawer's list.
             invalidateRunsOnFrame(queryClientRef.current, activeProjectId, frame);
+          } else if (frame.type === "agent-connected") {
+            // Story 11.14 (story 11.24's frame): a token's first use; the Agents list loads again, and the Connect an
+            // agent sheet waiting for that token hears its name.
+            applyAgentConnectedFrame(queryClientRef.current, activeProjectId, frame);
           } else if (frame.type === "log" && frame.entry) {
             // Story 11.8 (AD-7): a new line marks Monitor's logs stale; no polling.
             invalidateLogsOnFrame(queryClientRef.current, activeProjectId, frame);
