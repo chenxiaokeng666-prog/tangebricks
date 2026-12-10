@@ -289,6 +289,19 @@ describe("create", () => {
     expect(one.json.id).toBe(res.json.id);
   });
 
+  test("story 11.11: a pending token is refused on create and on rotate (409 TOKEN_NOT_ACTIVE), and nothing is stored", async () => {
+    const id = (await connect()).json.id;
+    await studioDb.prepare("UPDATE deploy_tokens SET pending_at = ? WHERE token_ref = ?").bind(new Date().toISOString(), tokenRef).run();
+    const created = await connect();
+    expect(created.status).toBe(409);
+    expect(created.json.error.code).toBe("TOKEN_NOT_ACTIVE");
+    const rotated = await call(`/api/orgs/${orgId}/connected-projects/${id}`, { method: "PATCH", token: owner.token, body: { tokenRef } });
+    expect(rotated.status).toBe(409);
+    expect(rotated.json.error.code).toBe("TOKEN_NOT_ACTIVE");
+    const count = await studioDb.prepare("SELECT COUNT(*) AS n FROM connected_projects WHERE org_id = ?").bind(orgId).first<{ n: number }>();
+    expect(Number(count!.n)).toBe(1);
+  });
+
   test.each([
     ["https://10.0.0.5", "URL_NOT_PUBLIC"],
     ["http://shop.example", "URL_NOT_HTTPS"],
@@ -572,6 +585,20 @@ describe("overview", () => {
     expect(res.status).toBe(200);
     expect(res.json.traffic).toEqual({ error: "TOKEN_UNAVAILABLE" });
     expect(aeCalls).toHaveLength(0);
+  });
+
+  test("story 11.11: a token that turned pending is never decrypted for analytics: TOKEN_UNAVAILABLE, no Cloudflare call", async () => {
+    const id = (await connect()).json.id;
+    await studioDb.prepare("UPDATE deploy_tokens SET pending_at = ? WHERE token_ref = ?").bind(new Date().toISOString(), tokenRef).run();
+    const res = await overview(id);
+    expect(res.status).toBe(200);
+    expect(res.json.traffic).toEqual({ error: "TOKEN_UNAVAILABLE" });
+    expect(aeCalls).toHaveLength(0);
+    const decrypts = await studioDb
+      .prepare("SELECT COUNT(*) AS n FROM deploy_token_audit_log WHERE token_ref = ? AND action = 'analytics.read'")
+      .bind(tokenRef)
+      .first<{ n: number }>();
+    expect(Number(decrypts!.n)).toBe(0);
   });
 
   test("a stored dataset that no longer matches the pattern is checked again and never queried", async () => {

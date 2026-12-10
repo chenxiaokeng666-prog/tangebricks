@@ -144,12 +144,18 @@ import {
   computeTokenLast4,
   createStudioTokenResolver,
   createTokenVault,
+  clearDeployTokenPending,
+  isExpiredPendingDeployToken,
+  isUsableDeployToken,
+  revokePendingDeployToken,
+  sweepExpiredPendingDeployTokens,
   decryptToken,
   generateTokenRef,
   generateUuidV7,
   getDeployTokenMetadata,
   listDeployTokenAuditLog,
   listOnboardingFunnelEvents,
+  listPendingDeployTokenRefs,
   listOrgDeployTokens,
   listProjectDeployEnvironments,
   listStudioOnboardingEvents,
@@ -1558,13 +1564,18 @@ export class StudioDeployRefusal extends Error {
   }
 }
 
+/** Story 11.11: why a stored token cannot be used (TOKEN_NOT_ACTIVE's message). */
+function tokenNotActiveMessage(meta: { pending?: true }): string {
+  return meta.pending ? "That Cloudflare token has not passed its permission check yet" : "That Cloudflare token is revoked or expired";
+}
+
 /**
  * Story 2.14: whether an org token may become a project's deploy target when the project has none. An analytics-only
  * token (scopes carry "analytics:read" and nothing else outside "analytics:"), saved from the Connected screen, never
  * does; a token with empty or other scopes stays eligible, as before.
  */
-function isDeployFallbackToken(token: { status: string; scopes: string[] }): boolean {
-  if (token.status !== "active") return false;
+function isDeployFallbackToken(token: { status: DeployTokenStatus; scopes: string[]; pending?: true }): boolean {
+  if (!isUsableDeployToken(token)) return false;
   const analyticsOnly = token.scopes.includes("analytics:read") && token.scopes.every((scope) => scope.startsWith("analytics:"));
   return !analyticsOnly;
 }
@@ -8699,6 +8710,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       return c.json({ error: authz.error }, authz.status);
     }
 
+    await sweepExpiredPendingDeployTokens(db, orgId);
     const tokens = await listOrgDeployTokens(db, orgId);
     return c.json({ orgId, tokens }, 200);
   });
@@ -8745,6 +8757,28 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         details: { tokenRef, code: authz.error.code },
       });
       return c.json({ error: authz.error }, authz.status);
+    }
+
+    // Story 11.11: a pending token is its creator's own until its Re-check passes: another editor cannot delete it.
+    const deleteMeta = await getDeployTokenMetadata(db, tokenRef, orgId);
+    if (deleteMeta?.pending && deleteMeta.createdBy !== resolved.caller.author.id) {
+      return c.json({ error: { code: "TOKEN_NOT_FOUND", message: `Deploy token "${tokenRef}" not found` } }, 404);
+    }
+    // Story 11.11: the connect sheet deletes the pending token it leaves unfinished with ?pending=only. Atomic: the row is
+    // revoked only while it is still pending, so a token whose Re-check connected it a moment earlier (the sheet closed
+    // while it ran) is kept, and nothing else (its environments) is touched.
+    if (c.req.query("pending") === "only") {
+      const revokedPending = await revokePendingDeployToken(db, tokenRef, { orgId, actor: resolved.caller.author.id, deployId: "pending_discarded" });
+      if (!revokedPending) return c.json({ ok: true, tokenRef, kept: true }, 200);
+      await recordStudioAuditLog(db, {
+        orgId,
+        actorType: resolved.caller.author.type,
+        actorId: resolved.caller.author.id,
+        action: "cloudflare_token.revoke",
+        status: "succeeded",
+        details: { tokenRef, revokedAt: revokedPending.revokedAt, pending: true },
+      });
+      return c.json({ ok: true, ...revokedPending }, 200);
     }
 
     try {
@@ -9143,7 +9177,90 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     projectId: z.string().max(128).optional(),
     project: z.string().max(128).optional(),
     replaceTokenRef: z.string().max(128).optional(),
+    /**
+     * Story 11.11: the connect sheet's choice. A working token that only lacks a permission is saved pending (sealed, it
+     * deploys nothing and no list shows it) and its ref returned, so Re-check asks Cloudflare again with the stored token
+     * after the person fixes the token in Cloudflare: the browser never sends or holds the token again.
+     */
+    keepPending: z.boolean().optional(),
   });
+
+  /**
+   * Story 11.11: what connecting a verified token does, for a first save and for a pending token whose Re-check passed:
+   * the replaced token is revoked, the org's projects deploy with this one, and the funnel and the audit log record it.
+   */
+  async function completeTokenConnection(
+    db: D1Like,
+    input: {
+      orgId: string;
+      actor: { type: Parameters<typeof recordStudioAuditLog>[1]["actorType"]; id: string };
+      metadata: { tokenRef: string; accountId: string; accountName: string; tokenLast4: string };
+      requestedProject: string | null;
+      replaceTokenRef: string | undefined;
+    },
+  ) {
+    const { orgId, metadata, requestedProject } = input;
+    if (input.replaceTokenRef && input.replaceTokenRef !== metadata.tokenRef) {
+      await revokeDeployToken(db, input.replaceTokenRef, {
+        orgId,
+        actor: input.actor.id,
+        deployId: "replace",
+      }).catch(() => {});
+    }
+
+    const orgProjectRows = await db
+      .prepare("SELECT project_id FROM projects WHERE org_id = ? ORDER BY project_id ASC")
+      .bind(orgId)
+      .all<{ project_id: string }>();
+
+    const projectSet = new Set<string>();
+    if (requestedProject) {
+      projectSet.add(requestedProject);
+    }
+    for (const r of orgProjectRows.results ?? []) {
+      projectSet.add(r.project_id);
+    }
+    if (projectSet.size === 0) {
+      projectSet.add("default-project");
+    }
+
+    const environments = await upsertProjectDeployEnvironments(db, {
+      orgId,
+      projectIds: [...projectSet],
+      accountId: metadata.accountId,
+      accountName: metadata.accountName,
+      tokenRef: metadata.tokenRef,
+    });
+
+    await recordOnboardingFunnelEvent(db, {
+      orgId,
+      projectId: requestedProject,
+      actorId: input.actor.id,
+      step: "verification_succeeded",
+      metadata: {
+        tokenRef: metadata.tokenRef,
+        accountId: metadata.accountId,
+        accountName: metadata.accountName,
+        environments: ["preview", "production"],
+      },
+    });
+
+    await recordStudioAuditLog(db, {
+      orgId,
+      projectId: requestedProject,
+      actorType: input.actor.type,
+      actorId: input.actor.id,
+      action: "cloudflare_token.verify_and_save",
+      status: "succeeded",
+      details: {
+        tokenRef: metadata.tokenRef,
+        accountId: metadata.accountId,
+        accountName: metadata.accountName,
+        tokenLast4: metadata.tokenLast4,
+      },
+    });
+    return environments;
+  }
 
   app.post("/api/orgs/:orgId/cloudflare-tokens/verify-and-save", async (c) => {
     const resolved = await resolveStudioCaller(c.env, c.req.raw);
@@ -9240,11 +9357,42 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           ? "INVALID_OR_EXPIRED_TOKEN"
           : "MISSING_REQUIRED_PERMISSIONS";
 
+      // Story 11.11: a working token that only lacks a permission is kept pending for the sheet's Re-check. An earlier
+      // pending token of this person (a sheet never finished) is deleted first.
+      let pendingTokenRef: string | undefined;
+      if (parsed.data.keepPending === true && errorCode === "MISSING_REQUIRED_PERMISSIONS" && verification.accountId) {
+        await sweepExpiredPendingDeployTokens(db, orgId);
+        for (const stale of await listPendingDeployTokenRefs(db, orgId, resolved.caller.author.id)) {
+          await revokeDeployToken(db, stale, { orgId, actor: resolved.caller.author.id, deployId: "pending_replaced" }).catch(() => {});
+        }
+        const pending = await sealDeployToken(
+          db,
+          {
+            orgId,
+            accountId: verification.accountId,
+            accountName: parsed.data.accountName?.trim() || verification.accountName || "Cloudflare Account",
+            plaintextToken,
+            scopes: verification.permissions.filter((p) => p.granted).map((p) => p.label),
+            createdBy: resolved.caller.author.id,
+            pending: true,
+          },
+          c.env,
+        );
+        await markDeployTokenVerificationStatus(db, pending.tokenRef, "active", undefined, {
+          ok: false,
+          status: verification.status,
+          isGlobalApiKey: verification.isGlobalApiKey,
+          missingPermissions: [...verification.missingPermissionLabels],
+        });
+        pendingTokenRef = pending.tokenRef;
+      }
+
       return c.json(
         {
           ...verification,
           ok: false,
           verification,
+          ...(pendingTokenRef ? { pendingTokenRef } : {}),
           error: {
             code: errorCode,
             message: verification.summaryMessage,
@@ -9256,14 +9404,6 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         },
         422,
       );
-    }
-
-    if (parsed.data.replaceTokenRef) {
-      await revokeDeployToken(db, parsed.data.replaceTokenRef, {
-        orgId,
-        actor: resolved.caller.author.id,
-        deployId: "replace",
-      }).catch(() => {});
     }
 
     const resolvedAccountName = parsed.data.accountName?.trim() || verification.accountName || "Cloudflare Account";
@@ -9281,56 +9421,19 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       c.env,
     );
 
-    const orgProjectRows = await db
-      .prepare("SELECT project_id FROM projects WHERE org_id = ? ORDER BY project_id ASC")
-      .bind(orgId)
-      .all<{ project_id: string }>();
-
-    const projectSet = new Set<string>();
-    if (requestedProject) {
-      projectSet.add(requestedProject);
-    }
-    for (const r of orgProjectRows.results ?? []) {
-      projectSet.add(r.project_id);
-    }
-    if (projectSet.size === 0) {
-      projectSet.add("default-project");
-    }
-
-    const environments = await upsertProjectDeployEnvironments(db, {
-      orgId,
-      projectIds: [...projectSet],
-      accountId: metadata.accountId,
-      accountName: metadata.accountName,
-      tokenRef: metadata.tokenRef,
+    // Story 11.11: this check is the token's last check, as a Re-check's would be (the account card shows it).
+    await markDeployTokenVerificationStatus(db, metadata.tokenRef, "active", metadata.lastVerifiedAt ?? undefined, {
+      ok: true,
+      status: verification.status,
+      isGlobalApiKey: verification.isGlobalApiKey,
+      missingPermissions: [],
     });
-
-    await recordOnboardingFunnelEvent(db, {
+    const environments = await completeTokenConnection(db, {
       orgId,
-      projectId: requestedProject,
-      actorId: resolved.caller.author.id,
-      step: "verification_succeeded",
-      metadata: {
-        tokenRef: metadata.tokenRef,
-        accountId: metadata.accountId,
-        accountName: metadata.accountName,
-        environments: ["preview", "production"],
-      },
-    });
-
-    await recordStudioAuditLog(db, {
-      orgId,
-      projectId: requestedProject,
-      actorType: resolved.caller.author.type,
-      actorId: resolved.caller.author.id,
-      action: "cloudflare_token.verify_and_save",
-      status: "succeeded",
-      details: {
-        tokenRef: metadata.tokenRef,
-        accountId: metadata.accountId,
-        accountName: metadata.accountName,
-        tokenLast4: metadata.tokenLast4,
-      },
+      actor: resolved.caller.author,
+      metadata,
+      requestedProject,
+      replaceTokenRef: parsed.data.replaceTokenRef,
     });
 
     return c.json(
@@ -9363,8 +9466,10 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       return c.json({ error: authz.error }, authz.status);
     }
 
+    await sweepExpiredPendingDeployTokens(db, orgId);
     const existingMeta = await getDeployTokenMetadata(db, tokenRef, orgId);
-    if (!existingMeta) {
+    // Story 11.11: a pending token is its creator's own until its Re-check passes: another editor cannot recheck it.
+    if (!existingMeta || (existingMeta.pending && existingMeta.createdBy !== resolved.caller.author.id)) {
       return c.json(
         {
           error: {
@@ -9379,7 +9484,30 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const body = (await c.req.json().catch(() => ({}))) as {
       token?: string;
       simulatedStatus?: "active" | "expired" | "revoked" | "disabled";
+      /** Story 11.11: for a pending token whose check passes: the project the sheet was opened on, and the token it replaces. */
+      projectId?: string;
+      replaceTokenRef?: string;
     };
+
+    if (existingMeta.pending) {
+      // Story 11.11: only the stored token is checked: a pending token's Re-check takes no token and no test status.
+      if (body.token !== undefined || body.simulatedStatus !== undefined) {
+        return c.json(
+          { error: { code: "PENDING_RECHECK_TAKES_NO_TOKEN", message: "A pending token's Re-check checks the stored token only: send no token" } },
+          400,
+        );
+      }
+      // Swept above when it was past its TTL (revoked); refused here too in case the clock lands on the boundary.
+      if (isExpiredPendingDeployToken(existingMeta)) {
+        return c.json(
+          { error: { code: "PENDING_TOKEN_EXPIRED", message: "This token waited too long for its Re-check and was removed. Paste it again." } },
+          409,
+        );
+      }
+      if (existingMeta.status !== "active") {
+        return c.json({ error: { code: "PENDING_TOKEN_DISCARDED", message: "This token was removed before its Re-check. Paste it again." } }, 409);
+      }
+    }
 
     if (existingMeta.status === "revoked" && !body.token) {
       // Revoked in Studio: nothing to ask Cloudflare. The report is made locally.
@@ -9413,7 +9541,13 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
           action: "recheck",
         },
         c.env,
+        { allowPending: true },
       );
+      // Story 11.11, TEST-ONLY: the fake classifies a token by its spelling, so a token spelled "..._fixed_on_recheck" stands
+      // for one whose permissions the person fixed in Cloudflare after the first check: its Re-check finds them granted.
+      if (studioDeployClientMode(c.env) === "fake" && /fixed_on_recheck/i.test(tokenToVerify)) {
+        tokenToVerify = tokenToVerify.replace(/(missing|no)_(workers|d1|queues|account)/gi, "granted_$2");
+      }
     }
 
     const recheckVerified = await verifyDeployTokenForRoute(c.env, tokenToVerify, existingMeta.accountId);
@@ -9436,6 +9570,23 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       isGlobalApiKey: verification.isGlobalApiKey,
       missingPermissions: [...verification.missingPermissionLabels],
     });
+
+    // Story 11.11: a pending token whose check passed is connected now, as a first save that passed would be.
+    if (existingMeta.pending && verification.ok && verification.accountId === existingMeta.accountId) {
+      // Atomic: only a row still pending, active and sealed is connected. A token the sheet's close (or a second tab's
+      // save) revoked while this check ran is not revived, and nothing is bound.
+      if (!(await clearDeployTokenPending(db, tokenRef, orgId))) {
+        return c.json({ error: { code: "PENDING_TOKEN_DISCARDED", message: "This token was removed while it was being checked. Paste it again." } }, 409);
+      }
+      const environments = await completeTokenConnection(db, {
+        orgId,
+        actor: resolved.caller.author,
+        metadata: existingMeta,
+        requestedProject: body.projectId?.trim() || null,
+        replaceTokenRef: body.replaceTokenRef?.trim() || undefined,
+      });
+      return c.json({ ok: true, token: (await getDeployTokenMetadata(db, tokenRef, orgId)) ?? updatedMeta ?? existingMeta, verification, environments }, 200);
+    }
 
     return c.json(
       {
@@ -9509,7 +9660,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
 
     const tokenMeta = await getDeployTokenMetadata(db, body.tokenRef, orgId);
     if (!tokenMeta) return reject(404, "TOKEN_NOT_FOUND", "No Cloudflare token with that reference in this organization");
-    if (tokenMeta.status !== "active") return reject(409, "TOKEN_NOT_ACTIVE", "That Cloudflare token is revoked or expired");
+    if (!isUsableDeployToken(tokenMeta)) return reject(409, "TOKEN_NOT_ACTIVE", tokenNotActiveMessage(tokenMeta));
 
     const project = await createConnectedProject(
       db,
@@ -9609,7 +9760,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     if (body.tokenRef !== undefined) {
       const tokenMeta = await getDeployTokenMetadata(db, body.tokenRef, orgId);
       if (!tokenMeta) return reject(404, "TOKEN_NOT_FOUND", "No Cloudflare token with that reference in this organization");
-      if (tokenMeta.status !== "active") return reject(409, "TOKEN_NOT_ACTIVE", "That Cloudflare token is revoked or expired");
+      if (!isUsableDeployToken(tokenMeta)) return reject(409, "TOKEN_NOT_ACTIVE", tokenNotActiveMessage(tokenMeta));
       if (tokenMeta.tokenRef !== row.token_ref) {
         // The dataset lives in the current token's account: a token of another account would silently read another
         // account's dataset of the same name.
@@ -9673,7 +9824,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     if (studioDeployClientMode(env) === "fake" && !appOptions.deploy?.fetch) return { ok: false, error: "ANALYTICS_UNAVAILABLE" };
     const db = env.STUDIO_DB;
     const meta = await getDeployTokenMetadata(db, row.token_ref, row.org_id);
-    if (!meta || meta.status !== "active") return { ok: false, error: "TOKEN_UNAVAILABLE" };
+    // Story 11.11: a pending token is never decrypted for analytics.
+    if (!meta || !isUsableDeployToken(meta)) return { ok: false, error: "TOKEN_UNAVAILABLE" };
     let token: string;
     try {
       token = await decryptToken(db, row.token_ref, { actor, deployId: `connected-project:${row.id}`, action: "analytics.read" }, env);
@@ -9780,7 +9932,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       projectId,
     });
     const tokens = await listOrgDeployTokens(db, orgId);
-    const activeToken = tokens.find((t) => t.status === "active") ?? null;
+    const activeToken = tokens.find((t) => isUsableDeployToken(t)) ?? null;
 
     return c.json(
       {
@@ -10022,7 +10174,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const deployments = await loadEnvironmentDeploymentHistory(db, project, envRecord.envName);
     const latestDeployment = deployments[0] ?? null;
     const tokenMeta = await getDeployTokenMetadata(db, envRecord.target.tokenRef, envRecord.orgId);
-    const controlPlane = tokenMeta && tokenMeta.status === "active" ? getStudioControlPlane(envRecord.target.accountId, env, appOptions.deploy) : undefined;
+    const controlPlane = isUsableDeployToken(tokenMeta) ? getStudioControlPlane(envRecord.target.accountId, env, appOptions.deploy) : undefined;
     // The real client needs the decrypted token to read the account; the fake finds its own registered one.
     const driftTokenResolver = controlPlane && !asFakeControlPlane(controlPlane) ? createStudioTokenResolver(db, env) : undefined;
 
@@ -10352,7 +10504,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     }
 
     const tokenMeta = await getDeployTokenMetadata(db, envRecord.target.tokenRef, orgId);
-    if (!tokenMeta || tokenMeta.status !== "active") {
+    if (!tokenMeta || !isUsableDeployToken(tokenMeta)) {
       return {
         ok: false,
         status: 422,
@@ -13884,6 +14036,20 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       }
     }
     const existingByocToken = !inlineToken && bodyData?.tokenRef ? await getDeployTokenMetadata(db, bodyData.tokenRef, authz.orgId) : null;
+    // Story 11.11: a stored token is used only when it is active and not pending (a pending token deploys nothing).
+    if (existingByocToken && !isUsableDeployToken(existingByocToken)) {
+      return c.json(
+        {
+          error: {
+            code: "TOKEN_NOT_ACTIVE",
+            message: existingByocToken.pending
+              ? "That Cloudflare token has not passed its permission check yet, so it cannot be used to deploy"
+              : "That Cloudflare token is revoked or expired",
+          },
+        },
+        409,
+      );
+    }
 
     // AD-V8: an MCP token's promotion to a Cloudflare account needs a Studio approval bound to the revision, the
     // destination account, the token that would be used (its ref, or a sha256 of an inline token, never the token), the
@@ -13894,7 +14060,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     )?.target;
     const byocDestination = inlineVerification
       ? { accountId: inlineVerification.accountId ?? "", token: `inline-sha256:${await sha256Hex(inlineToken)}` }
-      : existingByocToken && existingByocToken.status === "active"
+      : existingByocToken && isUsableDeployToken(existingByocToken)
         ? { accountId: existingByocToken.accountId, token: `ref:${existingByocToken.tokenRef}` }
         : { accountId: currentPreviewTarget?.accountId ?? "", token: `ref:${currentPreviewTarget?.tokenRef ?? ""}` };
     const byocGate = await gateDestructiveAction(
@@ -13955,7 +14121,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       });
     } else if (bodyData?.tokenRef) {
       const existingToken = existingByocToken;
-      if (existingToken && existingToken.status === "active") {
+      if (existingToken && isUsableDeployToken(existingToken)) {
         await upsertProjectDeployEnvironments(db, {
           orgId: authz.orgId,
           projectIds: [project],
@@ -14171,7 +14337,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     }
 
     const tokenMeta = await getDeployTokenMetadata(db, envRecord.target.tokenRef, authz.orgId);
-    if (!tokenMeta || tokenMeta.status !== "active") {
+    if (!tokenMeta || !isUsableDeployToken(tokenMeta)) {
       return c.json(
         {
           error: {
@@ -14476,7 +14642,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     }
 
     const tokenMeta = await getDeployTokenMetadata(db, envRecord.target.tokenRef, authz.orgId);
-    if (!tokenMeta || tokenMeta.status !== "active") {
+    if (!tokenMeta || !isUsableDeployToken(tokenMeta)) {
       return c.json(
         {
           error: {
