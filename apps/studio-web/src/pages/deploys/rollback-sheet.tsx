@@ -91,6 +91,8 @@ export function RollbackSheet({ open, project, orgId, envName, target, current, 
   const pendingMajors = majorsFromRollback ? refusedMajors : dryMajors;
   const review = refusal?.rollback ?? answer?.rollback ?? null;
   const plan = refusal?.plan ?? answer?.plan ?? null;
+  // Story 11.20: "Cached build reused" only when the dry run (or its plan) says so, never as a constant.
+  const reusesBuild = (answerOk?.reusedCachedBuild ?? plan?.reusedCachedBuild) === true;
   const running = rollback.isPending || (inFlight && otherRunning === null);
   const failed = ownError !== null || (refusal !== null && !majorsFromRollback);
   // A refused dry run blocks the confirm, unless its refusal is the refused target the data review already explains.
@@ -350,7 +352,7 @@ export function RollbackSheet({ open, project, orgId, envName, target, current, 
           {plan ? (
             <div className="grid min-w-0 grid-cols-2 gap-3">
               <div data-testid="rollback-worker-diff-card" className="min-w-0">
-                <Card title={COPY.appCode(plan.worker.scriptName)} meta={<Tag status="ok">{COPY.cachedBuild}</Tag>} headingLevel={4}>
+                <Card title={COPY.appCode(plan.worker.scriptName)} meta={reusesBuild ? <Tag status="ok">{COPY.cachedBuild}</Tag> : undefined} headingLevel={4}>
                   <p className="font-mono type-caption text-text-secondary">
                     {COPY.code(short(plan.worker.currentCodeHash), short(plan.worker.nextCodeHash ?? target.codeHash))}
                   </p>

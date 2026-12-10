@@ -300,6 +300,7 @@ import {
   StudioDeployClientConfigError,
 } from "./deploy-client.ts";
 import type { StudioDeployClientEnv, StudioDeployOptions } from "./deploy-client.ts";
+import { simulationHookRefusal } from "./security/simulation-hooks.ts";
 export {
   deriveWorkerAccessKey,
   getStudioControlPlane,
@@ -9499,6 +9500,10 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       replaceTokenRef?: string;
     };
 
+    // Story 11.20: the made-up answer is the fake client's alone; a Studio on the real client refuses it.
+    const hookRefused = simulationHookRefusal(c.env, "simulatedStatus", body.simulatedStatus !== undefined);
+    if (hookRefused) return c.json(hookRefused, 400);
+
     if (existingMeta.pending) {
       // Story 11.11: only the stored token is checked: a pending token's Re-check takes no token and no test status.
       if (body.token !== undefined || body.simulatedStatus !== undefined) {
@@ -9532,8 +9537,8 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       );
     }
 
-    // simulatedStatus is a test hook understood only by the fake client; the real client always checks the stored token.
-    const simulatedStatus = studioDeployClientMode(c.env) === "fake" ? body.simulatedStatus : undefined;
+    // simulatedStatus reaches here only with the fake client (refused above otherwise); the real one checks the stored token.
+    const simulatedStatus = body.simulatedStatus;
     let tokenToVerify: string;
     if (simulatedStatus === "expired") {
       tokenToVerify = "cf_expired_token";
@@ -14363,6 +14368,9 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     if (!authz.ok) {
       return c.json({ error: authz.error }, authz.status);
     }
+    // Story 11.20: an out-of-band change is made only on the fake's account; a Studio on the real client refuses it.
+    const hookRefused = simulationHookRefusal(c.env, "simulateOutOfBand", bodyData?.simulateOutOfBand !== undefined);
+    if (hookRefused) return c.json(hookRefused, 400);
 
     const environments = await listProjectDeployEnvironments(db, {
       orgId: authz.orgId,
@@ -14397,7 +14405,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     const controlPlane = asFakeControlPlane(getStudioControlPlane(envRecord.target.accountId, c.env, appOptions.deploy));
     const resourceNames = deriveEnvironmentResourceNames(project, envRecord.target);
 
-    // simulateOutOfBand is a test hook of the fake; against a real account it is ignored (drift is read, never made).
+    // simulateOutOfBand is a test hook of the fake (refused above on the real client): drift is read, never made.
     if (bodyData?.simulateOutOfBand && controlPlane) {
       const sim = bodyData.simulateOutOfBand;
       if (sim.workerHash || sim.deleteWorker) {

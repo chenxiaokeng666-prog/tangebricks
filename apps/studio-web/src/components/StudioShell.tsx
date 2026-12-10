@@ -632,7 +632,14 @@ export function StudioShell({ children }: StudioShellProps = {}) {
             >
               <div className="flex items-center gap-3 flex-wrap">
                 <span>
-                  ✓ Promoted Sandbox to your Cloudflare account (BYOC preview) — 0 extra <code className="font-mono">assemble()</code> calls!
+                  {/* Story 11.20: the build claim is the promote answer's, never assumed. */}✓ Promoted Sandbox to your Cloudflare account (BYOC preview) —{" "}
+                  {promotedByocResult.assembleCalledDuringPromote ? (
+                    "built again for your account"
+                  ) : (
+                    <>
+                      0 extra <code className="font-mono">assemble()</code> calls
+                    </>
+                  )}
                 </span>
                 <span className="font-mono text-[11px]">
                   sandboxBuildHash: <strong data-testid="promoted-sandbox-build-hash">{promotedByocResult.sandboxBuildHash}</strong>
@@ -1105,8 +1112,9 @@ export function StudioShell({ children }: StudioShellProps = {}) {
                         sandboxBuildHash: res.sandboxBuildHash,
                         byocBuildHash: res.byocBuildHash ?? res.buildHash,
                         url: res.byocDeploy?.url ?? "",
-                        oldSandboxDestroyed: res.oldSandboxDestroyed ?? true,
-                        assembleCalledDuringPromote: res.assembleCalledDuringPromote ?? false,
+                        // Story 11.20: what the answer says, never a success assumed when it says nothing.
+                        oldSandboxDestroyed: res.oldSandboxDestroyed === true,
+                        assembleCalledDuringPromote: res.assembleCalledDuringPromote !== false,
                       });
                       setTopBarSandbox(null);
                       if (res.environment) {
