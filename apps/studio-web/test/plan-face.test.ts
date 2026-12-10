@@ -1,17 +1,18 @@
 // Story 11.3: the deploy plan sheet's pure logic. What the plan creates, changes and removes, its SQL, the "Before you
-// deploy" checks from the plan response, the Cloudflare token line from the tokens list, the hand-off to the full plan,
-// and a finished deploy's steps. Nothing is assumed to pass: a check no answer carries is not made up.
+// deploy" checks from the plan response, the Cloudflare token line from the tokens list, the majors to acknowledge and the
+// data to confirm (story 11.4), and a finished deploy's steps. Nothing is assumed to pass: a check no answer carries is not made up.
 import { describe, expect, it } from "vitest";
 import type { CloudflareTokenMetadataSummary, DeployExecutionResponse, DeployPlanPayload } from "../src/api.ts";
 import {
   deployedSteps,
-  fullPlanReason,
+  destructiveStep,
   issueTarget,
   needTarget,
   planBlocked,
   planChecks,
   planParts,
   planTokenRef,
+  reviewMajors,
   tokenLine,
 } from "../src/pages/deploys/plan-face.ts";
 
@@ -187,9 +188,9 @@ describe("planChecks", () => {
     expect(planBlocked(plan())).toBe(false);
   });
 
-  it("points brick upgrades at the full plan", () => {
+  it("points brick upgrades at the sheet's Upgrades", () => {
     const checks = planChecks(plan({ upgrades: { upgradeAvailable: true, highest: "minor", review: { bricks: [{}, {}] } } as never }), "acme");
-    expect(checks.at(-1)).toMatchObject({ kind: "upgrades", sentence: "This deploy upgrades 2 bricks. Their review is in the full plan." });
+    expect(checks.at(-1)).toMatchObject({ kind: "upgrades", sentence: "This deploy upgrades 2 bricks. Read what changes under Upgrades below." });
   });
 });
 
@@ -279,22 +280,54 @@ describe("tokenLine", () => {
   });
 });
 
-describe("fullPlanReason", () => {
-  it("hands an unacknowledged major or a destructive migration to the full plan", () => {
-    expect(fullPlanReason(null, "UPGRADE_MAJOR_REQUIRES_ACK")).toBe("major");
-    expect(fullPlanReason(plan(), null)).toBeNull();
-    const destructive = plan();
-    destructive.d1.destructiveWarnings = [{ migrationName: "m", statement: "s", kind: "drop_table", affectedTable: "t", message: "x" }];
-    expect(fullPlanReason(destructive, null)).toBe("destructive");
-    expect(fullPlanReason(null, "DEPLOY_FAILED")).toBeNull();
+describe("reviewMajors (story 11.4)", () => {
+  const brick = { id: "core-auth", from: "1.2.0", to: "2.0.0", changelog: [], migrations: [], settings: [], settingErrors: [] };
+  it("names each major the plan's review needs acknowledged, until it is", () => {
+    const major = plan({
+      upgrades: {
+        upgradeAvailable: true,
+        highest: "major",
+        review: {
+          bricks: [
+            { ...brick, kind: "major", acknowledgement: { key: "core-auth@2", acknowledged: false } },
+            { ...brick, id: "wallet", kind: "major", acknowledgement: { key: "wallet@2", acknowledged: true } },
+            { ...brick, id: "audit", to: "1.3.0", kind: "minor", acknowledgement: null },
+          ],
+        },
+      },
+    });
+    expect(reviewMajors(major, [])).toEqual([{ brick: "core-auth", from: "1.2.0", to: "2.0.0", acknowledge: "core-auth@2" }]);
+    expect(reviewMajors(major, ["core-auth@2"])).toEqual([]);
+    expect(reviewMajors(major, ["core-auth@2.0.0"])).toEqual([]);
+    expect(reviewMajors(plan(), [])).toEqual([]);
+    expect(reviewMajors(null, [])).toEqual([]);
   });
+});
 
-  it("hands a major upgrade the plan shows to the full plan before any deploy", () => {
-    const brick = { id: "core-auth", from: "1.2.0", to: "2.0.0", acknowledgement: null, changelog: [], migrations: [], settings: [], settingErrors: [] };
-    const major = plan({ upgrades: { upgradeAvailable: true, highest: "major", review: { bricks: [{ ...brick, kind: "major" }] } } });
-    expect(fullPlanReason(major, null)).toBe("major");
-    const minor = plan({ upgrades: { upgradeAvailable: true, highest: "minor", review: { bricks: [{ ...brick, to: "1.3.0", kind: "minor" }] } } });
-    expect(fullPlanReason(minor, null)).toBeNull();
+describe("destructiveStep (story 11.4)", () => {
+  const warning = (migrationName: string, kind: "drop_table" | "drop_column", column?: string) => ({
+    migrationName,
+    statement: "s",
+    kind,
+    affectedTable: "invoices",
+    ...(column ? { affectedColumn: column } : {}),
+    message: "x",
+  });
+  it("lists each migration that deletes data once, from the plan and a refusal", () => {
+    expect(destructiveStep(plan(), null)).toBeNull();
+    const p = plan();
+    p.d1.destructiveWarnings = [warning("0009_drop.sql", "drop_table"), warning("0009_drop.sql", "drop_column", "title")];
+    expect(destructiveStep(p, null)).toEqual({ migrationNames: ["0009_drop.sql"], warnings: p.d1.destructiveWarnings });
+    // A refusal naming another migration adds it; another refusal code adds nothing.
+    const refused = destructiveStep(p, {
+      code: "DESTRUCTIVE_MIGRATION_CONFIRMATION_REQUIRED",
+      destructiveWarnings: [warning("0009_drop.sql", "drop_table")],
+      requiredMigrationNames: ["0009_drop.sql", "0010_more.sql"],
+    });
+    expect(refused?.migrationNames).toEqual(["0009_drop.sql", "0010_more.sql"]);
+    expect(refused?.warnings).toHaveLength(2);
+    expect(destructiveStep(plan(), { code: "DEPLOY_FAILED", requiredMigrationNames: ["x"] })).toBeNull();
+    expect(destructiveStep(null, { code: "DESTRUCTIVE_MIGRATION_CONFIRMATION_REQUIRED", requiredMigrationNames: ["x"] })?.migrationNames).toEqual(["x"]);
   });
 });
 

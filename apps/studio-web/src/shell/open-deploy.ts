@@ -12,6 +12,8 @@ export interface OpenDeployDetail {
   project: string;
   /** The environment the deploy plan opens on; the plan's own default (Preview) when absent. Story 11.3: or the sandbox. */
   envName?: "preview" | "production" | "sandbox";
+  /** Story 11.4: the section the deploy plan sheet opens at (its Upgrades, scrolled to and focused once loaded). */
+  section?: "upgrades";
 }
 
 export function openDeploy(detail: OpenDeployDetail): void {

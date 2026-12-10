@@ -16,7 +16,7 @@ export function openEnvironmentMenu(): Promise<HTMLElement> {
   return openMenu("env-chip");
 }
 
-/** Opens the environment chip's menu and picks its Upgrades line once it offers an upgrade (it opens the review). */
+/** Opens the environment chip's menu and picks its Upgrades line once it offers an upgrade (story 11.4: the deploy plan at its Upgrades). */
 export async function openUpgradeReviewFromMenu(): Promise<void> {
   await openEnvironmentMenu();
   const item = await screen.findByTestId("env-menu-upgrades");

@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { DeployPlanModal } from "../src/components/DeployPlanModal.tsx";
 import { ConnectionsPage } from "../src/pages/connections/index.tsx";
+import { DeployPlanSheet } from "../src/pages/deploys/plan-sheet.tsx";
 import { useStudioStore } from "../src/store.ts";
 
 /** Story 11.10: the Connections page, which holds the button in its header. */
@@ -72,7 +72,8 @@ describe("Story 10.5 — Studio Web Download OpenAPI 3.1 Spec button", () => {
     });
   });
 
-  test("renders Download OpenAPI 3.1 Spec button in DeployPlanModal and the Connections page", async () => {
+  // Story 11.4: the deploy plan sheet holds the download now (the legacy full plan is gone), at the plan's revision.
+  test("renders Download OpenAPI 3.1 Spec button in the deploy plan sheet and the Connections page", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes("/connections/requests")) {
@@ -86,6 +87,24 @@ describe("Story 10.5 — Studio Web Download OpenAPI 3.1 Spec button", () => {
           status: 200,
           headers: { "Content-Type": "application/json" },
         });
+      }
+      if (url.includes("/environments/preview/plan")) {
+        return new Response(
+          JSON.stringify({
+            project: "invoice-flow",
+            envName: "preview",
+            revision: 3,
+            action: "update",
+            worker: { scriptName: "px-invoice-flow-preview", currentBuildHash: "a".repeat(64), nextBuildHash: "b".repeat(64), changed: true },
+            d1: { databaseName: "db", createDatabase: false, pendingMigrations: [], pendingMigrationSql: {}, destructiveWarnings: [] },
+            queues: [],
+            cronTriggers: { currentCrons: [], nextCrons: [], schedulesCount: 0, changed: false },
+            workflows: [],
+            secrets: [],
+            blockers: [],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
       }
       if (url.includes("/secrets")) {
         return new Response(JSON.stringify({ secrets: [] }), {
@@ -103,9 +122,14 @@ describe("Story 10.5 — Studio Web Download OpenAPI 3.1 Spec button", () => {
       );
     });
 
-    const { unmount } = render(<DeployPlanModal open={true} projectSlug="invoice-flow" orgId="org_1" onClose={() => {}} />);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { unmount } = render(
+      <QueryClientProvider client={client}>
+        <DeployPlanSheet open project="invoice-flow" orgId="org_1" envName="preview" onClose={() => {}} onFix={() => {}} />
+      </QueryClientProvider>,
+    );
 
-    const modalBtn = screen.getByTestId("download-openapi-btn");
+    const modalBtn = await screen.findByTestId("download-openapi-btn");
     expect(modalBtn).toBeDefined();
     expect(modalBtn.getAttribute("data-openapi-url")).toBe("/api/projects/invoice-flow/openapi.json?rev=3");
     fireEvent.click(modalBtn);

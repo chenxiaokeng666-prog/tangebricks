@@ -12196,11 +12196,20 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
     if (!authz.ok) {
       return c.json({ error: authz.error }, authz.status);
     }
+    // Story 11.4: Production is reached by promoting what Preview runs, so its plan is the promote's plan: Preview's
+    // deployed build (its diff, majors, destructive migrations and notes), as POST promote ships it. With nothing on
+    // Preview yet, the plan is of the head revision, as before.
+    const previewEnv =
+      envName === "production"
+        ? ((await listProjectDeployEnvironments(db, { orgId: authz.orgId, projectId: project })).find((e) => e.envName === "preview") ?? null)
+        : null;
+    const previewBuildHash = previewEnv?.buildHash ?? undefined;
     const ctx = await buildEnvironmentPlanContext({
       env: c.env,
       project,
       orgId: authz.orgId,
       envName,
+      ...(previewBuildHash ? { preferredBuildHash: previewBuildHash, allowPreviewScopedSecrets: true } : {}),
       customMigrationsInput: customMigs,
       persistCustomMigrations: Boolean(customMigs && customMigs.length > 0),
       ...(bodyData?.acknowledgeUpgrades ? { acknowledgeUpgrades: bodyData.acknowledgeUpgrades } : {}),
@@ -12257,11 +12266,14 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
         project,
         orgId: authz.orgId,
         envName,
-        revision: ctx.current.revision,
+        // Story 11.4: a plan of Preview's build is of the revision that build was made from (what ships), not the head's.
+        revision: previewBuildHash && typeof previewEnv?.deployedRev === "number" ? previewEnv.deployedRev : ctx.current.revision,
         deployedRev: ctx.envRecord.deployedRev,
         codeHash: ctx.codeHash,
         graphHash: ctx.graphHash,
         reusedCachedBuild: ctx.reusedCachedBuild,
+        // Story 11.4: this plan is of Preview's deployed build (what promoting ships), not a build of the head revision.
+        ...(previewBuildHash ? { promotedFromEnv: "preview" as const } : {}),
         assembleCount: ctx.assembleCount,
         liveWithoutRedeploy: ctx.plan.action === "hot_apply_graphs",
         identity: ctx.current.state.identity,
