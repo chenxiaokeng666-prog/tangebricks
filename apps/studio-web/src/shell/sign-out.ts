@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { signOutSession } from "../api.ts";
+import { releasePushOnSignOut } from "../notifications/push-subscribe.ts";
 import { useStudioStore } from "../store.ts";
 import { dismissToast } from "../ui/toast.tsx";
 import { forgetPlaces } from "./sidebar-memory.ts";
@@ -95,6 +96,9 @@ export function signOutEverywhere({
   if (inFlight) return inFlight;
   inFlight = (async () => {
     try {
+      // Story 12.6: push goes off on this device first, while the session can still delete its rows (never throws).
+      const releasing = releasePushOnSignOut();
+      if (releasing) await releasing;
       await request();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

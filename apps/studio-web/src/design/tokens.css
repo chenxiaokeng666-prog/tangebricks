@@ -116,6 +116,7 @@
   --spacing-page-max: 1080px;
 
   /* Breakpoints (DESIGN.md Layout): `<name>:` from the width up, `max-<name>:` below it */
+  --breakpoint-phone: 1024px;
   --breakpoint-hints: 1180px;
   --breakpoint-sidebar: 1280px;
 
