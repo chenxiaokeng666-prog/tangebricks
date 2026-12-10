@@ -259,9 +259,9 @@ const RULES = [
       pathNot: [
         "^apps/studio-web/src/(phone|data|copy|ui|notifications)/",
         "^apps/studio-web/src/pages/_shared/",
-        "^apps/studio-web/src/(store|types|useProjectLoad)\.ts$",
-        "^apps/studio-web/src/routeTree\.gen\.ts$",
-        "^apps/studio-web/src/design/tokens\.json$",
+        "^apps/studio-web/src/(store|types|useProjectLoad)\\.ts$",
+        "^apps/studio-web/src/routeTree\\.gen\\.ts$",
+        "^apps/studio-web/src/design/tokens\\.json$",
       ],
     },
   },
