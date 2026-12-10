@@ -38,6 +38,13 @@ export interface PushEnvironment {
   pushSupported: boolean;
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
   userAgent: string;
+  /**
+   * Story 12.11: Studio runs as a home-screen web app (display-mode standalone). iOS gives web push only there. Unset
+   * (tests' stubs) means unknown, and nothing is gated on it.
+   */
+  standalone?: boolean;
+  /** Touch points, to tell an iPad (whose Safari says "Macintosh") from a Mac. */
+  maxTouchPoints?: number;
   /** The signed-in user's id, or null. */
   userId: string | null;
   now: () => number;
@@ -65,9 +72,35 @@ function browserPushEnvironment(): PushEnvironment {
     pushSupported: typeof PushManager !== "undefined",
     storage,
     userAgent: nav?.userAgent ?? "",
+    standalone: runsStandalone(nav),
+    maxTouchPoints: nav?.maxTouchPoints ?? 0,
     userId: useStudioStore.getState().user?.id ?? null,
     now: () => Date.now(),
   };
+}
+
+/** Whether Studio runs as a home-screen web app: `display-mode: standalone`, or iOS Safari's `navigator.standalone`. */
+function runsStandalone(nav: Navigator | null): boolean {
+  if ((nav as (Navigator & { standalone?: boolean }) | null)?.standalone === true) return true;
+  try {
+    return typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches;
+  } catch {
+    return false;
+  }
+}
+
+/** An iPhone, iPod or iPad (iPadOS Safari reports itself as a Mac, with touch). */
+function isAppleMobile(env: PushEnvironment): boolean {
+  if (/iPhone|iPad|iPod/.test(env.userAgent)) return true;
+  return /Macintosh/.test(env.userAgent) && (env.maxTouchPoints ?? 0) > 1;
+}
+
+/**
+ * Story 12.11: iOS and iPadOS deliver web push only to Studio added to the Home Screen. In Safari's tab the control says
+ * to add it first instead of offering a button that cannot work.
+ */
+export function needsHomeScreen(env: PushEnvironment = browserPushEnvironment()): boolean {
+  return env.standalone === false && isAppleMobile(env);
 }
 
 /** A failure the control words with copy (AD-10): the code is in copy/errors.ts. */
@@ -92,7 +125,13 @@ export interface PushDevice {
   expiresAt: string | null;
 }
 
-export type PushState = { kind: "unsupported" } | { kind: "not-configured" } | { kind: "blocked" } | { kind: "off" } | { kind: "on"; deviceId: string };
+export type PushState =
+  | { kind: "add-to-home-screen" }
+  | { kind: "unsupported" }
+  | { kind: "not-configured" }
+  | { kind: "blocked" }
+  | { kind: "off" }
+  | { kind: "on"; deviceId: string };
 
 interface PushRecord {
   /** The user who turned push on here; the record means nothing to anyone else. */
@@ -161,9 +200,9 @@ export function thisDeviceId(orgId: string, env: PushEnvironment = browserPushEn
   return readRecord(env)?.orgs[orgId]?.deviceId ?? null;
 }
 
-/** Whether this browser can get web push at all (service worker, notifications and the Push API). */
+/** Whether this browser can get web push at all (service worker, notifications and the Push API; on iOS, from the Home Screen). */
 export function pushSupported(env: PushEnvironment = browserPushEnvironment()): boolean {
-  return isSupported(env);
+  return isSupported(env) && !needsHomeScreen(env);
 }
 
 function isSupported(env: PushEnvironment): boolean {
@@ -298,6 +337,7 @@ async function subscriptionFor(reg: ServiceWorkerRegistration, key: { publicKey:
 
 /** The honest state of push in `orgId` on this device, without asking or registering anything. */
 export async function readPushState(orgId: string, env: PushEnvironment = browserPushEnvironment()): Promise<PushState> {
+  if (needsHomeScreen(env)) return { kind: "add-to-home-screen" };
   if (!isSupported(env)) return { kind: "unsupported" };
   if (!(await fetchPushPublicKey())) return { kind: "not-configured" };
   if (env.notifications?.permission === "denied") return { kind: "blocked" };
@@ -310,7 +350,7 @@ export async function readPushState(orgId: string, env: PushEnvironment = browse
 
 /** Turns push on for `orgId` on this device. Call it only from a button: it may ask the browser for permission. */
 export async function turnOnPush(orgId: string, env: PushEnvironment = browserPushEnvironment()): Promise<PushDevice> {
-  if (!isSupported(env) || !env.notifications) throw new PushError("PUSH_UNSUPPORTED", "This browser can't get push notifications");
+  if (needsHomeScreen(env) || !isSupported(env) || !env.notifications) throw new PushError("PUSH_UNSUPPORTED", "This browser can't get push notifications");
   const userId = env.userId;
   if (!userId) throw new PushError("UNAUTHORIZED", "Sign in to turn on push");
   // Asked first, inside the click (browsers ignore a request made later without one).

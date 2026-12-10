@@ -4,6 +4,7 @@ import type { RegisteredRouter, RouteIds } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 import { PHONE_COPY } from "../copy/phone.ts";
 import { PhoneDeploys } from "./deploys/index.tsx";
+import { PhoneHistory } from "./history/index.tsx";
 import { PhoneInboxItem } from "./inbox/item.tsx";
 import { PhoneInboxList } from "./inbox/list.tsx";
 import { PhoneOverview } from "./overview/index.tsx";
@@ -52,8 +53,10 @@ const PHONE_PAGES: Partial<Record<StudioRouteId, PhonePage>> = {
   "/p/$project/overview": PhoneOverview, // story 12.8
   "/p/$project/inbox": PhoneInboxList,
   "/p/$project/inbox/$itemId": PhoneInboxItem,
-  "/p/$project/workflows": PhoneWorkflowsList,
-  "/p/$project/workflows/$workflowId": PhoneWorkflow,
+  "/p/$project/history": PhoneHistory, // story 12.9
+  "/p/$project/history/$revision": PhoneHistory, // story 12.9
+  "/p/$project/workflows": PhoneWorkflowsList, // story 12.10
+  "/p/$project/workflows/$workflowId": PhoneWorkflow, // story 12.10
   "/p/$project/deploys": PhoneDeploys, // story 12.13
 };
 

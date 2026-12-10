@@ -7,6 +7,9 @@ export const PUSH_COPY = {
   on: "On. This device gets a notification when an agent needs you, even when Studio is closed.",
   off: "Off. Turn it on to get a notification when an agent needs you, even when Studio is closed.",
   unsupported: "This browser can't get push notifications. On an iPhone or iPad, add Studio to your Home Screen and open it from there.",
+  /** Story 12.11: iOS gives web push only to Studio opened from the Home Screen. */
+  addToHomeScreen:
+    "To get push notifications on this iPhone or iPad, add Studio to your Home Screen first: tap Share, then Add to Home Screen, and open Studio from there.",
   notConfigured: "Push notifications aren't set up on this Studio yet.",
   blocked: "Notifications are blocked for Studio in this browser. Allow them in the browser's site settings, then reload.",
   checking: "Checking this device…",
