@@ -62,7 +62,8 @@ test("the phone shell on the deployed Studio", async ({ page }) => {
   await page.getByTestId("auth-email-input").fill(`phone-${suffix}@example.com`);
   await page.getByTestId("auth-password-input").fill(`pw-${randomBytes(12).toString("hex")}`);
   await page.getByTestId("auth-submit-button").click();
-  await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 30_000 });
+  // A fresh Worker's first sign-up can take a while (live attempt 3 waited over 30s on "Authenticating…").
+  await expect(page.getByTestId("studio-shell")).toBeVisible({ timeout: 90_000 });
   await newProject(page);
   await expect
     .poll(
