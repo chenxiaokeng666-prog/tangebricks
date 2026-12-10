@@ -568,6 +568,51 @@ describe("Story 5.5 — Studio API Drift Detection & One-Click Rollback", () => 
     return JSON.parse(row!.state_json) as Record<string, unknown>;
   }
 
+  it("says the cached build is reused only when the target's stored build is found: without it no reuse is claimed (story 11.20)", async () => {
+    const project = `cp5-rollback-reuse-${testCounter}`;
+    await seedProjectRevision1(project);
+    await connectCloudflareForOrg(project);
+    const depV1 = (await (await callStudio(`/api/projects/${project}/environments/preview/deploy`, { token: ownerSessionToken, body: {} })).json()) as {
+      deployId: string;
+      buildHash: string;
+    };
+    const opsR2 = await callStudio(`/api/projects/${project}/ops`, {
+      token: ownerSessionToken,
+      headers: { "x-org-id": orgId },
+      body: {
+        summary: "r2 for the reuse check",
+        ops: [{ opId: "op_reuse_r2", type: "update_node", workflowId: "wf_orders", nodeId: "n_debit", data: { amount: 31 } }],
+      },
+    });
+    expect(opsR2.status).toBe(200);
+    const depV2Res = await callStudio(`/api/projects/${project}/environments/preview/deploy`, { token: ownerSessionToken, body: {} });
+    expect(depV2Res.status).toBe(200);
+
+    // The target's stored build is there: the plan says it is reused.
+    const stored = await studioDb
+      .prepare("SELECT build_hash FROM builds WHERE build_hash = ? AND project_id = ?")
+      .bind(depV1.buildHash, project)
+      .first<{ build_hash: string }>();
+    expect(stored?.build_hash).toBe(depV1.buildHash);
+    const dry = (await (
+      await callStudio(`/api/projects/${project}/environments/preview/rollback`, {
+        token: ownerSessionToken,
+        body: { targetDeploymentId: depV1.deployId, dryRun: true },
+      })
+    ).json()) as { reusedCachedBuild?: boolean };
+    expect(dry.reusedCachedBuild).toBe(true);
+
+    // Without it there is nothing to reuse: the rollback is refused and no reuse is claimed, in the plan or the rollback.
+    await studioDb.prepare("DELETE FROM builds WHERE build_hash = ? AND project_id = ?").bind(depV1.buildHash, project).run();
+    for (const body of [{ targetDeploymentId: depV1.deployId, dryRun: true }, { targetDeploymentId: depV1.deployId }]) {
+      const res = await callStudio(`/api/projects/${project}/environments/preview/rollback`, { token: ownerSessionToken, body });
+      expect(res.status).toBe(409);
+      const answer = (await res.json()) as { error: { code: string }; reusedCachedBuild?: unknown };
+      expect(answer.error.code).toBe("BUILD_NOT_FOUND");
+      expect(answer.reusedCachedBuild).toBeUndefined();
+    }
+  });
+
   it("records a bookmark before a migration on an existing D1, none on a first deploy, and rollback with restoreData restores D1 to it", async () => {
     const project = `cp5-restore-data-${testCounter}`;
     const { conn, depV1, depV2 } = await deployTwiceWithMigration(project);

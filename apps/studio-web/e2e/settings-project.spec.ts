@@ -3,7 +3,7 @@
 // Settings), changes the log retention in Settings and sees it saved after a reload, and finds that History has no
 // retention tab, links to Settings, and sends an old `?tab=retention` link there. Axe and the tells check pass on both
 // sections. (The API refusing an agent's rename is studio-api's project-name.test.ts.) The project is this test's own,
-// named uniquely, as other specs' projects are; Studio has no project delete.
+// named uniquely, as other specs' projects are.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";

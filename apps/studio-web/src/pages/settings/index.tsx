@@ -22,12 +22,13 @@ import { Tag } from "../../ui/tag.tsx";
 import { toast } from "../../ui/toast.tsx";
 import { DEFAULT_INVITE_ROLE, inviteEmailReason, joinedDate, memberRows, roleChoices } from "./members-face.ts";
 import type { MemberRow } from "./members-face.ts";
+import { DangerSection } from "./danger.tsx";
 import { ProjectSection } from "./project.tsx";
 import { RetentionSection } from "./retention.tsx";
 
 // Story 11.16 (EXPERIENCE.md Settings; AD-2, AD-7, AD-10, AD-13; epic R13): the Settings page. Its sections are in the
 // URL (`section=`, Members when omitted). Story 11.17 adds Project (project.tsx: the name and the read-only slug) and
-// Data retention (retention.tsx, moved from History); 11.18 adds Danger zone.
+// Data retention (retention.tsx, moved from History); 11.18 adds Danger zone (danger.tsx: deleting the project).
 //
 // Members: the org's members (name, email for owners and admins, role, joined) and its open invites. "Add member"
 // invites someone by email; they join when they accept the invite in Studio (the API answers the same whether or not
@@ -54,7 +55,16 @@ export function SettingsPage() {
             if (next) setView({ settingsSection: next });
           },
           items: BUILT_SETTINGS_SECTIONS.map((value) => ({ value, label: SETTINGS_COPY.sections[value] })),
-          panel: section === "project" ? <ProjectSection /> : section === "retention" ? <RetentionSection project={project} /> : <MembersSection />,
+          panel:
+            section === "project" ? (
+              <ProjectSection />
+            ) : section === "retention" ? (
+              <RetentionSection project={project} />
+            ) : section === "danger" ? (
+              <DangerSection />
+            ) : (
+              <MembersSection />
+            ),
         }}
       />
     </div>
