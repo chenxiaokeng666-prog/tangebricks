@@ -200,6 +200,12 @@ test.describe("Story 8.6: in-tab notifications", () => {
     await expectAxeClean(page, STACK);
     await expectNoTells(page, STACK);
     await ask.getByRole("button", { name: "Turn on notifications" }).click();
+    // The browser ask is answered and goes. Story 12.6: with notifications allowed, the same slot then offers push on
+    // this device (the e2e Studio has a fixture VAPID key), once its public key has loaded. So the browser ask is gone
+    // and the push offer takes its place; Not now declines it, and then nothing asks.
+    await expect(ask.getByRole("button", { name: "Turn on notifications" })).toHaveCount(0);
+    await expect(ask).toContainText("Get a push notification on this device when an agent needs you, even when Studio is closed.", { timeout: 15_000 });
+    await ask.getByRole("button", { name: "Not now" }).click();
     await expect(ask).toHaveCount(0);
     expect(await notifyRecord(page)).toMatchObject({ requests: 1, permission: "granted" });
 
