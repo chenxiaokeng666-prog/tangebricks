@@ -79,6 +79,16 @@ export interface StudioApiEnv {
   PX_ENVIRONMENT?: string;
   /** "fake" deploys to the in-memory Cloudflare fake (tests only; refused in production). Absent: the real Cloudflare client. */
   PX_DEPLOY_CLIENT?: string;
+  /**
+   * Story 11.2: the deploy kits, in Studio's own static assets (/__kits/<catalogVersion>/{manifest.json,kit.pack}). With it,
+   * a real deploy composes the Worker from the kit; without it (and without an injected bundler) a deploy refuses with
+   * DEPLOY_BUNDLER_NOT_CONFIGURED.
+   */
+  KITS?: { fetch(request: Request): Promise<Response> };
+  /** Story 11.2: the hash of the kit built with this Studio (its own catalog's kit, pinned at its deploy). */
+  PX_KIT_HASH?: string;
+  /** Story 11.2: "esbuild" uses the injected Node bundler (a dev fallback) even where kits are configured. */
+  PX_DEPLOY_BUILDER?: string;
   /** Story 8.15: the hosted sandboxes, one Durable Object (SandboxDO) per project sandbox. Required unless PX_SANDBOX_PLATFORM=memory. */
   SANDBOX_DO?: DurableObjectNamespace;
   /** "memory" runs hosted sandboxes in one isolate's memory (tests and local harnesses only; refused outside test/development). */
