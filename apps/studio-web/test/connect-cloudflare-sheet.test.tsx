@@ -63,6 +63,8 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 interface Server {
   activeToken: Record<string, unknown> | null;
   recheckPasses: boolean;
+  /** When set, a Re-check answers only once it resolves. */
+  recheckGate?: Promise<void>;
   sent: Array<{ url: string; method: string; body: Record<string, unknown> }>;
   funnel: string[];
 }
@@ -118,6 +120,7 @@ function serve(server: Server) {
       );
     }
     if (url.includes(`/cloudflare-tokens/${PENDING_REF}/recheck`)) {
+      if (server.recheckGate) await server.recheckGate;
       if (!server.recheckPasses) {
         return json({ ok: false, token: tokenMeta(PENDING_REF, { pending: true }), verification: verification(["workers_scripts_edit"]) });
       }
@@ -276,6 +279,28 @@ describe("Connect Cloudflare sheet (story 11.11)", () => {
       ]),
     );
     expect(screen.getByTestId("cloudflare-connection-status").textContent).toBe("Not connected");
+  });
+
+  it("while a Re-check runs, Cancel and Esc wait for it: nothing is deleted under it", async () => {
+    let release = () => {};
+    const server = newServer({ recheckGate: new Promise<void>((r) => (release = r)) });
+    serve(server);
+    renderPage();
+    fireEvent.click(await screen.findByTestId("connect-cloudflare-button"));
+    const sheet = await screen.findByRole("dialog", { name: "Connect Cloudflare" });
+    fireEvent.change(within(sheet).getByTestId("cf-token-input"), { target: { value: MISSING_TOKEN } });
+    fireEvent.click(within(sheet).getByTestId("cf-verify-submit-button"));
+    await within(sheet).findByTestId("cf-recheck-button");
+    fireEvent.click(within(sheet).getByTestId("cf-recheck-button"));
+    await waitFor(() => expect(within(sheet).getByTestId("cf-cancel-button").getAttribute("aria-disabled")).toBe("true"));
+    fireEvent.click(within(sheet).getByTestId("cf-cancel-button"));
+    fireEvent.keyDown(sheet, { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: "Connect Cloudflare" })).toBeTruthy();
+    expect(server.sent.filter((s) => s.method === "DELETE")).toEqual([]);
+
+    release();
+    await within(sheet).findByTestId("cf-done-button");
+    expect(server.sent.filter((s) => s.method === "DELETE")).toEqual([]);
   });
 
   it("an empty token is refused in the field; a working token connects at once", async () => {

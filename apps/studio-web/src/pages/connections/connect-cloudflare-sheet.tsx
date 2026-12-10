@@ -65,9 +65,12 @@ export function ConnectCloudflareSheet({ projectId, orgId, replacing, onClose }:
   // A pending token the sheet leaves unfinished is deleted when it closes (or unmounts: another project, a role change).
   const pendingRefNow = useRef<string | null>(null);
   pendingRefNow.current = pendingRef;
+  const mounted = useRef(true);
   useEffect(() => {
+    mounted.current = true;
     recordCloudflareFunnelStep(orgId, projectId, "wizard_opened");
     return () => {
+      mounted.current = false;
       if (pendingRefNow.current) discardPendingCloudflareToken(orgId, pendingRefNow.current);
     };
     // Once per sheet: the org and project don't change while it is open (the page closes it on a project change).
@@ -97,6 +100,11 @@ export function ConnectCloudflareSheet({ projectId, orgId, replacing, onClose }:
       ...(accountId.trim() ? { accountId: accountId.trim() } : {}),
       ...(replacing ? { replaceTokenRef: replacing.tokenRef } : {}),
     });
+    // Closed while the check ran: a token it saved pending is deleted as soon as the answer names it.
+    if (!mounted.current) {
+      if (!("thrown" in answer) && !answer.ok && answer.pendingTokenRef) discardPendingCloudflareToken(orgId, answer.pendingTokenRef);
+      return;
+    }
     if ("thrown" in answer) {
       setFailure({ title: copy.failed, error: describeError(answer.thrown) });
       return;
@@ -176,7 +184,8 @@ export function ConnectCloudflareSheet({ projectId, orgId, replacing, onClose }:
     <Sheet
       open
       onOpenChange={(next) => {
-        if (!next) close();
+        // Esc and the overlay wait for a running Re-check: closing would delete the token it may be connecting.
+        if (!next && !recheck.isPending) close();
       }}
       title={replacing ? copy.replaceTitle(replacing.accountName) : copy.title}
       description={copy.description}
@@ -187,7 +196,7 @@ export function ConnectCloudflareSheet({ projectId, orgId, replacing, onClose }:
           </Button>
         ) : (
           <>
-            <Button data-testid="cf-cancel-button" onClick={close}>
+            <Button data-testid="cf-cancel-button" disabled={recheck.isPending} disabledReason={recheck.isPending ? copy.recheckRunning : ""} onClick={close}>
               {copy.cancel}
             </Button>
             <Button

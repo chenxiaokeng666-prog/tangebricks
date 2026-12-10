@@ -243,6 +243,14 @@ export const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   INVALID_TOKEN_INPUT: { sentence: "The token or account id is empty.", fix: "Paste both." },
   TOKEN_NOT_FOUND: { sentence: "No Cloudflare token is saved for this project.", fix: "Connect your Cloudflare account.", action: "Connect Cloudflare" },
   TOKEN_REVOKED: { sentence: "The saved Cloudflare token was removed.", fix: "Connect your Cloudflare account again.", action: "Connect Cloudflare" },
+  TOKEN_NOT_ACTIVE: {
+    sentence: "That Cloudflare token can't be used: it's revoked, expired, or hasn't passed its permission check yet.",
+    fix: "Pick a connected token, or connect your Cloudflare account again.",
+    action: "Connect Cloudflare",
+  },
+  PENDING_TOKEN_EXPIRED: { sentence: "This token waited too long for its Re-check and was removed.", fix: "Paste the token again." },
+  PENDING_TOKEN_DISCARDED: { sentence: "This token was removed before its Re-check finished.", fix: "Paste the token again." },
+  PENDING_RECHECK_TAKES_NO_TOKEN: { sentence: "A Re-check checks the token you already pasted.", fix: "Run Re-check again without a new token." },
   TOKEN_TAMPERED: {
     sentence: "The saved Cloudflare token can't be trusted any more.",
     fix: "Connect your Cloudflare account again.",

@@ -84,6 +84,7 @@ export const CONNECTIONS_COPY = {
     fix: "Fix in Cloudflare",
     recheck: "Re-check",
     recheckHelper: "Studio checks the token it saved again. You don't paste it twice.",
+    recheckRunning: "Wait for the Re-check to finish.",
     failed: "The token wasn't connected",
     stillMissing: "Still missing a permission",
     connected: (account: string) => `Connected ${account}.`,
