@@ -17,7 +17,7 @@ import { toast } from "../../ui/toast.tsx";
 
 // The shell of story 7.7 (EXPERIENCE.md Shell; component-specs 7 and 20): the top bar and the environment switcher,
 // each in every state; from story 7.13 also the sidebar (component-specs 6), expanded and collapsed, with an Inbox count
-// of 0, 7 and 120, and with real and stand-in items around the current page; from story 7.14 the account menu for an
+// of 0, 7 and 120, and around the current page; from story 7.14 the account menu for an
 // owner and a viewer, and a sign-out that fails (its toast says the user is still signed in, with Retry); from story 7.9
 // the sync status on the chip (Saved, Saving, Offline) and the offline banner. Every cell carries `data-testid="gallery-shell-<component>-<state>"`, which e2e/top-bar.spec.ts
 // checks against its list of states. Sample data held in this file: no store, router or API.

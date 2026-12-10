@@ -128,7 +128,6 @@ test.describe("Story 8.1: the Inbox tracer", () => {
     await page.getByTestId("sidebar-item-inbox").click();
     await expect.poll(() => path(page)).toBe(`/p/${PROJECT}/inbox`);
     await expect(page.getByTestId("sidebar-item-inbox")).toHaveAttribute("aria-current", "page");
-    await expect(page.getByTestId("sidebar-item-inbox")).not.toHaveAttribute("data-stand-in");
 
     // Pending list: newest first; each row the title, the agent and change count, and the age.
     await expect(rows(page)).toHaveCount(2, { timeout: 15_000 });

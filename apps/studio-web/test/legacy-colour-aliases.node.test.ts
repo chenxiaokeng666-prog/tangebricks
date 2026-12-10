@@ -38,7 +38,6 @@ const LEGACY_TOKENS: Record<string, string> = {
   "color-accent": "#f59e0b",
   "color-accent-hover": "#fbbf24",
   "radius-lg": "8px",
-  "radius-xl": "12px",
   "font-sans": "Inter, system-ui, -apple-system, sans-serif",
   "font-mono": "JetBrains Mono, ui-monospace, SFMono-Regular, monospace",
 };
@@ -46,6 +45,7 @@ const LEGACY_TOKENS: Record<string, string> = {
 // Story 7.11: names from the @theme block in src/styles.css (once tailwind.config.ts) that no page used any more, removed with their :root variables.
 // Story 8.13: the violet shades, whose last user was the old pending-approvals panel (replaced by the Inbox in epic 8).
 // Story 9.12: slate-600 and slate-800, whose last user was the canvas's old run history drawer (replaced in story 9.8).
+// Story 11.21: the shades and radius-xl no page used once the shell's deploy and promote chrome moved to the tokens.
 const REMOVED_UNUSED = [
   "color-success",
   "color-success-text",
@@ -58,6 +58,39 @@ const REMOVED_UNUSED = [
   "color-violet-500",
   "color-slate-600",
   "color-slate-800",
+  // Story 11.21: no user left once the shell's deploy and promote chrome moved to the tokens.
+  "color-amber-50",
+  "color-amber-600",
+  "color-emerald-100",
+  "color-emerald-400",
+  "color-emerald-600",
+  "color-emerald-700",
+  "color-emerald-800",
+  "color-emerald-900",
+  "color-emerald-950",
+  "color-indigo-300",
+  "color-indigo-500",
+  "color-purple-200",
+  "color-purple-400",
+  "color-red-100",
+  "color-red-800",
+  "color-red-900",
+  "color-rose-100",
+  "color-rose-400",
+  "color-rose-600",
+  "color-rose-700",
+  "color-rose-900",
+  "color-sky-600",
+  "color-sky-700",
+  "color-sky-900",
+  "color-sky-950",
+  "color-slate-100",
+  "color-slate-200",
+  "color-slate-300",
+  "color-slate-400",
+  "color-slate-500",
+  "color-black",
+  "radius-xl",
 ];
 
 // Default-palette shades the e2e suite reads through getComputedStyle; Tailwind 4 would give them as oklch().

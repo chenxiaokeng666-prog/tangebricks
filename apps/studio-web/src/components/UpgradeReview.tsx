@@ -94,7 +94,7 @@ export function UpgradeReview({ review, acknowledged = [], testIdPrefix, id, hea
                     <div key={entry.version} data-testid={`${p}-notes-${b.id}-${entry.version}`} className="flex min-w-0 flex-col gap-0.5">
                       <p className="font-mono type-caption text-text-secondary">{entry.version}</p>
                       {/* plain text, as written in the brick's changelog: React renders it as text, never as markup */}
-                      <p className="max-h-48 overflow-y-auto type-body break-words whitespace-pre-wrap text-text-primary">{entry.notes}</p>
+                      <p className="max-h-code-block-height overflow-y-auto type-body break-words whitespace-pre-wrap text-text-primary">{entry.notes}</p>
                     </div>
                   ) : (
                     <p key={entry.version} data-testid={`${p}-notes-${b.id}-${entry.version}`} className={LINE}>

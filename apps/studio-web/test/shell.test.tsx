@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioApp } from "../src/App.tsx";
 import { useStudioStore } from "../src/store.ts";
-import { PRESET_BLUEPRINTS } from "../src/types.ts";
+import { DEFAULT_CATALOG, PRESET_BLUEPRINTS, computeStudioValidationIssues } from "../src/types.ts";
 import type { BlueprintState } from "../src/types.ts";
 import { openMenu } from "./top-bar-helpers.ts";
 
@@ -195,6 +195,78 @@ describe("Story 2.2: Clean-room apps/studio-web scaffold, login flow, and 3-pane
     expect(screen.getByTestId("studio-topbar")).toBeDefined();
     // The sidebar needs the router (story 7.13); the unit tests render the shell without one.
     expect(screen.queryByTestId("studio-sidebar")).toBeNull();
+  });
+
+  describe("3b. the issues drawer says nothing to fix only after its checks ran on this project's data (story 11.21)", () => {
+    const user = { id: "usr_1", email: "asha@example.com", name: "Asha" };
+    const orgs = [{ id: "org_1", slug: "acme", name: "Acme", role: "owner" as const }];
+    // A blueprint the checks find nothing in, with a ready readiness: pinned, so the clean claim is always asserted.
+    const ready = { ready: true, needs: [] };
+    const clean: BlueprintState = { ...sampleBlueprint, project: "clean-app", bricks: [], entities: [], workflows: [], secretRefs: [] };
+    const drawerText = () => screen.getByTestId("studio-issues-drawer").textContent ?? "";
+    const status = () => screen.queryByTestId("issues-drawer-status")?.textContent;
+
+    /** Answers the secrets list as given (others 404), and never settles it when `secrets` is "hang". */
+    function stubSecrets(secrets: "ok" | "fail" | "hang") {
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url.includes("/secrets")) {
+          if (secrets === "hang") return new Promise<Response>(() => {});
+          return secrets === "ok"
+            ? new Response(JSON.stringify({ secrets: [] }), { status: 200, headers: { "content-type": "application/json" } })
+            : new Response(JSON.stringify({ error: { code: "INTERNAL", message: "boom" } }), { status: 500, headers: { "content-type": "application/json" } });
+        }
+        return new Response(JSON.stringify({ error: { code: "NOT_FOUND", message: "no" } }), { status: 404, headers: { "content-type": "application/json" } });
+      });
+    }
+
+    function open(project: Partial<{ projectState: BlueprintState; activeProjectId: string }>) {
+      useStudioStore.getState().resetStore({ user, orgs, activeOrgId: "org_1", issuesDrawerOpen: true, currentRevision: 4, readiness: ready, ...project });
+      render(<StudioApp />);
+    }
+
+    it("the pinned blueprint has no issues", () => {
+      expect(computeStudioValidationIssues(clean, DEFAULT_CATALOG, [], ready)).toEqual([]);
+    });
+
+    it("before the project loads: no count and no clean claim", () => {
+      stubSecrets("ok");
+      open({ activeProjectId: "clean-app" });
+      expect(screen.getByTestId("issues-drawer-title").textContent).toBe("Blueprint validation");
+      expect(status()).toBe("The project is still loading; its checks run once it has loaded.");
+      expect(drawerText()).not.toMatch(/✓|nothing to fix/);
+    });
+
+    it("another project's blueprint still in the store is not reported as this one's", () => {
+      stubSecrets("ok");
+      open({ projectState: clean, activeProjectId: "next-app" });
+      expect(screen.getByTestId("issues-drawer-title").textContent).toBe("Blueprint validation");
+      expect(status()).toBe("The project is still loading; its checks run once it has loaded.");
+      expect(drawerText()).not.toContain("nothing to fix");
+    });
+
+    it("while the secrets load: the secret checks are still running, no clean claim", () => {
+      stubSecrets("hang");
+      open({ projectState: clean, activeProjectId: "clean-app" });
+      expect(screen.getByTestId("issues-drawer-title").textContent).toBe("Blueprint validation: 0 issues");
+      expect(status()).toBe("The secret checks are still running.");
+      expect(drawerText()).not.toContain("nothing to fix");
+    });
+
+    it("when the secrets failed: says the secret checks could not run, no clean claim", async () => {
+      stubSecrets("fail");
+      open({ projectState: clean, activeProjectId: "clean-app" });
+      await waitFor(() => expect(status()).toBe("The secrets could not be loaded, so the secret checks could not run."));
+      expect(drawerText()).not.toContain("nothing to fix");
+    });
+
+    it("with the project and its secrets loaded: nothing to fix in this revision, with no check mark", async () => {
+      stubSecrets("ok");
+      open({ projectState: clean, activeProjectId: "clean-app" });
+      await waitFor(() => expect(status()).toBe("Studio's checks found nothing to fix in revision r4."));
+      expect(screen.getByTestId("issues-drawer-title").textContent).toBe("Blueprint validation: 0 issues");
+      expect(drawerText()).not.toContain("✓");
+    });
   });
 
   it("4. the Right Dock holds the Inspector only (story 8.5) and supports collapsing/expanding (AC 4, AC 6)", () => {

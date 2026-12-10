@@ -1,5 +1,5 @@
 // Story 7.13: the grouped sidebar (EXPERIENCE.md Shell, component-specs 6). Every one of its twelve items lands on its
-// route (no stand-ins are left); only the item whose own page is shown is current. The Inbox count is
+// route; only the item whose own page is shown is current. The Inbox count is
 // pending suggested changes plus approval requests ("99+" above 99), and Inbox opens its own page (story 8.1). Below
 // 1280px the sidebar is icons only, with tooltips on hover and focus and the count as a dot. A real item goes back to
 // where its page was left; the current item goes to its page's root. With the legacy 1280px minimum gone, no page or
@@ -30,8 +30,6 @@ const ITEMS = [
   "connected-apps",
   "settings",
 ] as const;
-// Every sidebar page is built now (11.13 Agents, 11.16 Settings); none is a stand-in.
-const STAND_INS: string[] = [];
 
 // Every sidebar state the gallery shows (src/pages/gallery/shell.tsx).
 const GALLERY_STATES = ["expanded", "collapsed", "count-0", "count-120", "collapsed-120", "connections", "connected-apps"];
@@ -195,8 +193,6 @@ test.describe("Story 7.13: the grouped sidebar", () => {
       // Connected apps is an org page; come back to the project before the next item.
       if (path(page).startsWith("/o/")) await page.goto(`/p/${PROJECT}/overview`);
       const item = page.getByTestId(`sidebar-item-${id}`);
-      if (STAND_INS.includes(id)) await expect(item).toHaveAttribute("data-stand-in", "true");
-      else await expect(item).not.toHaveAttribute("data-stand-in");
       await item.click();
       const want = expected[id];
       await expect.poll(() => path(page), { message: id }).toMatch(want.path);

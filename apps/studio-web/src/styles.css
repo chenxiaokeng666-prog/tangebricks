@@ -20,7 +20,9 @@
  * more (success, success-text, info, the base, left-panel-width and canvas-grid spacings, and the matching :root
  * variables); every name left here still has a user in src/components. Story 8.13 removed the violet shades, whose last
  * user was the old pending-approvals panel (replaced by the Inbox in epic 8). Story 9.12 removed slate-600 and slate-800,
- * whose last user was the canvas's old run history drawer (replaced by the runs drawer in story 9.8).
+ * whose last user was the canvas's old run history drawer (replaced by the runs drawer in story 9.8). Story 11.21
+ * removed the shades and the 12px radius-xl that no page used once the shell's deploy and promote chrome moved to the
+ * tokens (the ship pages have their own, epic 11).
  */
 @theme {
   --color-surface-base: #020617;
@@ -34,7 +36,6 @@
   --color-accent-hover: #fbbf24;
 
   --radius-lg: 8px;
-  --radius-xl: 12px;
 
   --font-sans: Inter, system-ui, -apple-system, sans-serif;
   --font-mono: JetBrains Mono, ui-monospace, SFMono-Regular, monospace;
@@ -43,68 +44,37 @@
    * Tailwind 4's default palette is OKLCH. The shades Studio uses keep their Tailwind 3 hex values, so computed colours
    * stay the same rgb() as before.
    */
-  --color-amber-50: #fffbeb;
   --color-amber-100: #fef3c7;
   --color-amber-200: #fde68a;
   --color-amber-300: #fcd34d;
   --color-amber-400: #fbbf24;
   --color-amber-500: #f59e0b;
-  --color-amber-600: #d97706;
   --color-amber-950: #451a03;
   --color-cyan-300: #67e8f9;
   --color-cyan-500: #06b6d4;
-  --color-emerald-100: #d1fae5;
   --color-emerald-200: #a7f3d0;
   --color-emerald-300: #6ee7b7;
-  --color-emerald-400: #34d399;
   --color-emerald-500: #10b981;
-  --color-emerald-600: #059669;
-  --color-emerald-700: #047857;
-  --color-emerald-800: #065f46;
-  --color-emerald-900: #064e3b;
-  --color-emerald-950: #022c22;
-  --color-indigo-300: #a5b4fc;
-  --color-indigo-500: #6366f1;
-  --color-purple-200: #e9d5ff;
   --color-purple-300: #d8b4fe;
-  --color-purple-400: #c084fc;
   --color-purple-500: #a855f7;
-  --color-red-100: #fee2e2;
   --color-red-200: #fecaca;
   --color-red-300: #fca5a5;
   --color-red-500: #ef4444;
   --color-red-700: #b91c1c;
-  --color-red-800: #991b1b;
-  --color-red-900: #7f1d1d;
   --color-red-950: #450a0a;
-  --color-rose-100: #ffe4e6;
   --color-rose-200: #fecdd3;
   --color-rose-300: #fda4af;
-  --color-rose-400: #fb7185;
   --color-rose-500: #f43f5e;
-  --color-rose-600: #e11d48;
-  --color-rose-700: #be123c;
-  --color-rose-900: #881337;
   --color-rose-950: #4c0519;
   --color-sky-100: #e0f2fe;
   --color-sky-200: #bae6fd;
   --color-sky-300: #7dd3fc;
   --color-sky-400: #38bdf8;
   --color-sky-500: #0ea5e9;
-  --color-sky-600: #0284c7;
-  --color-sky-700: #0369a1;
-  --color-sky-900: #0c4a6e;
-  --color-sky-950: #082f49;
-  --color-slate-100: #f1f5f9;
-  --color-slate-200: #e2e8f0;
-  --color-slate-300: #cbd5e1;
-  --color-slate-400: #94a3b8;
-  --color-slate-500: #64748b;
   --color-slate-700: #334155;
   --color-slate-900: #0f172a;
   --color-slate-950: #020617;
   --color-white: #fff;
-  --color-black: #000;
 
   /*
    * Tailwind 3 gave text sizes a fixed line height (text-xs: 1rem), which children with their own font size inherited

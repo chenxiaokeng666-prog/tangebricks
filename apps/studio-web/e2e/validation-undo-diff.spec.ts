@@ -122,7 +122,8 @@ test.describe("Inline Validation, Multi-Step Undo/Redo, Canvas Visual Diff & Con
         height: rect.height,
       };
     });
-    expect(drawerStyle.bg).toBe("rgb(15, 23, 42)");
+    // story 11.21: the drawer is on the tokens (surface-2, #121417)
+    expect(drawerStyle.bg).toBe("rgb(18, 20, 23)");
     expect(drawerStyle.width).toBeGreaterThan(280);
     expect(drawerStyle.height).toBeGreaterThan(80);
 

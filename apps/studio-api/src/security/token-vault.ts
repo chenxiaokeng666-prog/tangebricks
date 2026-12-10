@@ -588,9 +588,28 @@ export async function revokePendingDeployToken(
   return { tokenRef, orgId: options.orgId, status: "revoked", revokedAt: nowIso, cloudflareDashboardUrl: CLOUDFLARE_API_TOKENS_DASHBOARD_URL };
 }
 
-/** Story 11.11: revokes the org's pending tokens older than the TTL (no scheduled handler, so token calls run it). */
+/**
+ * Story 11.21: drops the sealed copy of pending tokens that are no longer active (a Re-check found them invalid, expired
+ * or revoked at Cloudflare). Such a token can never connect and no use may decrypt a pending token, so the blob is dead.
+ */
+async function wipeDeadPendingCiphertext(db: D1Like, where: { tokenRef: string } | { orgId: string }): Promise<void> {
+  const [column, value] = "tokenRef" in where ? ["token_ref", where.tokenRef] : ["org_id", where.orgId];
+  await db
+    .prepare(
+      `UPDATE deploy_tokens SET ciphertext = NULL, iv = NULL, wrapped_dek = NULL, dek_iv = NULL
+       WHERE ${column} = ? AND pending_at IS NOT NULL AND status <> 'active' AND ciphertext IS NOT NULL`,
+    )
+    .bind(value)
+    .run();
+}
+
+/**
+ * Story 11.11: revokes the org's pending tokens older than the TTL (no scheduled handler, so token calls run it). Story
+ * 11.21: and drops the sealed copy of any pending token that is no longer active, whatever its age.
+ */
 export async function sweepExpiredPendingDeployTokens(db: D1Like, orgId: string, nowMs = Date.now()): Promise<string[]> {
   await ensureStudioD1Schema(db);
+  await wipeDeadPendingCiphertext(db, { orgId });
   const cutoff = new Date(nowMs - PENDING_DEPLOY_TOKEN_TTL_MS).toISOString();
   const rows = await db
     .prepare("SELECT token_ref FROM deploy_tokens WHERE org_id = ? AND status = 'active' AND pending_at IS NOT NULL AND pending_at <= ?")
@@ -1486,6 +1505,8 @@ export async function markDeployTokenVerificationStatus(
   } else {
     // Story 11.11: a revoked row stays revoked (a Re-check racing the sheet's close must not revive it).
     await db.prepare("UPDATE deploy_tokens SET status = ? WHERE token_ref = ? AND status <> 'revoked'").bind(status, tokenRef).run();
+    // Story 11.21: a pending token whose Re-check found it invalid or expired can never connect: its sealed copy goes.
+    if (status !== "active") await wipeDeadPendingCiphertext(db, { tokenRef });
   }
   if (check) {
     const lastCheck: DeployTokenLastCheck = { at: nowIso, ...check };

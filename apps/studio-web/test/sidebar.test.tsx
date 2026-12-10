@@ -8,7 +8,7 @@ import { Sidebar } from "../src/shell/sidebar.tsx";
 import type { SidebarProps } from "../src/shell/sidebar.tsx";
 import { formatCount } from "../src/ui/count-badge.tsx";
 
-// Story 7.13: the grouped sidebar. Its items and groups, where each item links (stand-ins to the nearest existing view),
+// Story 7.13: the grouped sidebar. Its items and groups, where each item links (each to its own page, story 11.21),
 // which item is current, and the Inbox count; rendered under a memory router, expanded and collapsed.
 
 afterEach(cleanup);
@@ -23,11 +23,9 @@ describe("sidebar items", () => {
     expect(byGroup("review")).toEqual(["Inbox", "History"]);
     expect(byGroup("ship")).toEqual(["Deploys", "Monitor", "Connections", "Agents", "Connected apps"]);
     expect(byGroup("pinned")).toEqual(["Settings"]);
-    // Story 8.1: Inbox has its own page now; story 11.1: so has Deploys; story 11.6: so has Monitor; 11.13: Agents; 11.16: Settings
-    expect(SIDEBAR_ITEMS.filter((i) => i.page === null).map((i) => i.id)).toEqual([]);
   });
 
-  it("links each item to its page, and each stand-in to the nearest existing view", () => {
+  it("links each item to its own page", () => {
     const to = (id: SidebarItemId, ctx = CTX) => {
       const t = sidebarTarget(id, ctx);
       return { to: t.to, params: t.params, search: t.search };
@@ -43,7 +41,6 @@ describe("sidebar items", () => {
     expect(to("inbox")).toEqual({ to: "/p/$project/inbox", params: project, search: {} });
     expect(to("deploys")).toEqual({ to: "/p/$project/deploys", params: project, search: {} });
     expect(to("monitor")).toEqual({ to: "/p/$project/monitor", params: project, search: {} });
-    // 11.13 Agents and 11.16 Settings (no stand-ins are left)
     expect(to("agents")).toEqual({ to: "/p/$project/agents", params: project, search: {} });
     expect(to("settings")).toEqual({ to: "/p/$project/settings", params: project, search: {} });
   });
@@ -96,7 +93,7 @@ describe("sidebar items", () => {
     expect(rememberedPlace("acme saas", "org_acme", "workflows")).toBeUndefined();
   });
 
-  it("makes only the item whose own page is shown current; stand-ins never are", () => {
+  it("makes only the item whose own page is shown current", () => {
     const current = (page: Parameters<typeof isSidebarItemCurrent>[1]) => SIDEBAR_ITEMS.filter((i) => isSidebarItemCurrent(i, page)).map((i) => i.id);
     expect(current("overview")).toEqual(["overview"]);
     expect(current("connections")).toEqual(["connections"]);

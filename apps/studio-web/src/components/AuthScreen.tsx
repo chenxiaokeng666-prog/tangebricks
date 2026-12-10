@@ -37,7 +37,7 @@ export function AuthScreen() {
 
   return (
     <div data-testid="auth-screen" className="min-h-screen bg-surface-base text-text-primary flex items-center justify-center p-6">
-      <div className="w-full max-w-md bg-surface-raised border border-border rounded-lg p-6 shadow-xl">
+      <div className="w-full max-w-md bg-surface-raised border border-border rounded-md p-6 shadow-xl">
         <div className="mb-6">
           <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded bg-surface-control text-accent text-xs font-bold tracking-wider uppercase mb-3">
             <span>◆</span>
