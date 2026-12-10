@@ -1108,6 +1108,16 @@ export async function ensureStudioD1Schema(db: D1Like): Promise<void> {
         console.error("studio_org_invites.issued_at column not added:", error instanceof Error ? error.message : error);
       }
     });
+  // Story 11.11: a token saved while it still lacks a permission (the connect sheet's Re-check finishes it). Added here
+  // only, as last_used_at is (migration 0015 is a no-op for the same reason as 0011).
+  await db
+    .prepare("ALTER TABLE deploy_tokens ADD COLUMN pending_at TEXT")
+    .run()
+    .catch((error: unknown) => {
+      if (!/duplicate column name/i.test(error instanceof Error ? `${error.message} ${String((error as { cause?: unknown }).cause ?? "")}` : String(error))) {
+        console.error("deploy_tokens.pending_at column not added:", error instanceof Error ? error.message : error);
+      }
+    });
   // Story 11.17: a project's display name (migration 0016 is a no-op; the column is added here). Null means none: the
   // slug is shown. The Blueprint DO's own projects table is not touched; the name lives on STUDIO_DB only.
   await db
