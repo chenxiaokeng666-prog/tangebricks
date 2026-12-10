@@ -3576,6 +3576,20 @@ export async function renameProject(project: string, displayName: string): Promi
   return readJsonOrThrow<{ project: string; orgId: string; displayName: string | null }>(res, "Failed to rename the project");
 }
 
+/**
+ * Story 11.18: `DELETE /api/projects/:project`: deletes the project and Studio's state for it (owner or admin, a person
+ * only). `confirmProject` is the slug as typed; the server compares it exactly. The app on Cloudflare keeps running.
+ */
+export async function deleteProject(project: string, confirmProject: string): Promise<{ deletedProject: string; orgId: string; pendingPurge: boolean }> {
+  const res = await studioFetch(`/api/projects/${encodeURIComponent(project)}`, {
+    method: "DELETE",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ confirmProject }),
+  });
+  return readJsonOrThrow<{ deletedProject: string; orgId: string; pendingPurge: boolean }>(res, "Failed to delete the project");
+}
+
 export interface MyInvite {
   id: string;
   orgId: string;

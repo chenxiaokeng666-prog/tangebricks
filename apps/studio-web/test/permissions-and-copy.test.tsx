@@ -19,7 +19,7 @@ import { useStudioStore } from "../src/store.ts";
 import type { StudioOrgRole } from "../src/types.ts";
 
 // The expected matrix, written out separately from PERMISSIONS so a slip in either shows.
-const OWNER_ADMIN_ACTIONS = new Set(["manage_members", "manage_agents"]);
+const OWNER_ADMIN_ACTIONS = new Set(["manage_members", "manage_agents", "delete_project"]);
 const BUILDER_ACTIONS = new Set(STUDIO_ACTIONS.filter((a) => !OWNER_ADMIN_ACTIONS.has(a)));
 function expected(role: StudioOrgRole, action: (typeof STUDIO_ACTIONS)[number]): boolean {
   if (role === "viewer") return false;

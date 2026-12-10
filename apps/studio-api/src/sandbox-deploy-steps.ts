@@ -151,8 +151,10 @@ export class SandboxDeployReporter {
     this.enqueue(async () => {
       await this.write(
         "the deploy's start",
+        // Story 11.18: the deploy's claim (sandbox-deploy-guard.ts) wrote this row already; the start takes it over.
         `INSERT INTO sandbox_deploys (deploy_id, project_id, sandbox_id, env_name, status, started_at)
-         VALUES (?, ?, ?, ?, 'running', ?)`,
+         VALUES (?, ?, ?, ?, 'running', ?)
+         ON CONFLICT(deploy_id) DO UPDATE SET sandbox_id = excluded.sandbox_id, started_at = excluded.started_at`,
         [this.deployId, this.project, this.context.sandboxId, SANDBOX_DEPLOY_ENV_NAME, iso(startedMs)],
       );
       await this.broadcast("deploy_started", { startedAt: iso(startedMs) });

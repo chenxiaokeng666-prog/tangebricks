@@ -54,6 +54,7 @@ import { DataPage } from "../pages/data/index.tsx";
 import { DeploysPage } from "../pages/deploys/index.tsx";
 import { MonitorPage } from "../pages/monitor/index.tsx";
 import { ConnectedAppsPage } from "../pages/connected/index.tsx";
+import { ProjectsPage } from "../pages/projects/index.tsx";
 import { AgentsPage } from "../pages/agents/index.tsx";
 import { SettingsPage } from "../pages/settings/index.tsx";
 import { WorkflowsPage } from "../pages/workflows/index.tsx";
@@ -91,6 +92,9 @@ export function StudioPageView({ nav }: { nav: StudioNavTab }) {
     case "connected":
       // Story 11.19: the Connected apps page (src/pages/connected); its route renders it too.
       return <ConnectedAppsPage />;
+    case "projects":
+      // Story 11.18: the org's project list (src/pages/projects); its route renders it too.
+      return <ProjectsPage />;
     case "bricks":
     case "data":
     case "overview":
@@ -843,6 +847,9 @@ export function StudioShell({ children }: StudioShellProps = {}) {
                 ) : activeNav === "connected" ? (
                   // Story 11.19: the Connected apps page (src/pages/connected), on the store's app and window.
                   <ConnectedAppsPage />
+                ) : activeNav === "projects" ? (
+                  // Story 11.18: the org's project list (src/pages/projects).
+                  <ProjectsPage />
                 ) : (
                   <HistoryAndLedgerView />
                 )}

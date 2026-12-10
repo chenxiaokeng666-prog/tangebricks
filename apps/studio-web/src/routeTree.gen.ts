@@ -16,6 +16,7 @@ import { Route as SignInRouteImport } from "./routes/sign-in";
 import { Route as OOrgRouteImport } from "./routes/o.$org";
 import { Route as PProjectRouteImport } from "./routes/p.$project";
 import { Route as OOrgConnectedRouteImport } from "./routes/o.$org.connected";
+import { Route as OOrgProjectsRouteImport } from "./routes/o.$org.projects";
 import { Route as PProjectIndexRouteImport } from "./routes/p.$project.index";
 import { Route as PProjectAgentsRouteImport } from "./routes/p.$project.agents";
 import { Route as PProjectBricksRouteImport } from "./routes/p.$project.bricks";
@@ -67,6 +68,11 @@ const PProjectRoute = PProjectRouteImport.update({
 const OOrgConnectedRoute = OOrgConnectedRouteImport.update({
   id: "/connected",
   path: "/connected",
+  getParentRoute: () => OOrgRoute,
+} as any);
+const OOrgProjectsRoute = OOrgProjectsRouteImport.update({
+  id: "/projects",
+  path: "/projects",
   getParentRoute: () => OOrgRoute,
 } as any);
 const PProjectIndexRoute = PProjectIndexRouteImport.update({
@@ -164,6 +170,7 @@ export interface FileRoutesByFullPath {
   "/o/$org": typeof OOrgRouteWithChildren;
   "/p/$project": typeof PProjectRouteWithChildren;
   "/o/$org/connected": typeof OOrgConnectedRoute;
+  "/o/$org/projects": typeof OOrgProjectsRoute;
   "/p/$project/agents": typeof PProjectAgentsRoute;
   "/p/$project/bricks": typeof PProjectBricksRouteWithChildren;
   "/p/$project/connections": typeof PProjectConnectionsRoute;
@@ -189,6 +196,7 @@ export interface FileRoutesByTo {
   "/sign-in": typeof SignInRoute;
   "/o/$org": typeof OOrgRouteWithChildren;
   "/o/$org/connected": typeof OOrgConnectedRoute;
+  "/o/$org/projects": typeof OOrgProjectsRoute;
   "/p/$project/agents": typeof PProjectAgentsRoute;
   "/p/$project/bricks": typeof PProjectBricksRouteWithChildren;
   "/p/$project/connections": typeof PProjectConnectionsRoute;
@@ -216,6 +224,7 @@ export interface FileRoutesById {
   "/o/$org": typeof OOrgRouteWithChildren;
   "/p/$project": typeof PProjectRouteWithChildren;
   "/o/$org/connected": typeof OOrgConnectedRoute;
+  "/o/$org/projects": typeof OOrgProjectsRoute;
   "/p/$project/agents": typeof PProjectAgentsRoute;
   "/p/$project/bricks": typeof PProjectBricksRouteWithChildren;
   "/p/$project/connections": typeof PProjectConnectionsRoute;
@@ -244,6 +253,7 @@ export interface FileRouteTypes {
     | "/o/$org"
     | "/p/$project"
     | "/o/$org/connected"
+    | "/o/$org/projects"
     | "/p/$project/agents"
     | "/p/$project/bricks"
     | "/p/$project/connections"
@@ -269,6 +279,7 @@ export interface FileRouteTypes {
     | "/sign-in"
     | "/o/$org"
     | "/o/$org/connected"
+    | "/o/$org/projects"
     | "/p/$project/agents"
     | "/p/$project/bricks"
     | "/p/$project/connections"
@@ -295,6 +306,7 @@ export interface FileRouteTypes {
     | "/o/$org"
     | "/p/$project"
     | "/o/$org/connected"
+    | "/o/$org/projects"
     | "/p/$project/agents"
     | "/p/$project/bricks"
     | "/p/$project/connections"
@@ -372,6 +384,13 @@ declare module "@tanstack/react-router" {
       path: "/connected";
       fullPath: "/o/$org/connected";
       preLoaderRoute: typeof OOrgConnectedRouteImport;
+      parentRoute: typeof OOrgRoute;
+    };
+    "/o/$org/projects": {
+      id: "/o/$org/projects";
+      path: "/projects";
+      fullPath: "/o/$org/projects";
+      preLoaderRoute: typeof OOrgProjectsRouteImport;
       parentRoute: typeof OOrgRoute;
     };
     "/p/$project/": {
@@ -498,10 +517,12 @@ declare module "@tanstack/react-router" {
 
 interface OOrgRouteChildren {
   OOrgConnectedRoute: typeof OOrgConnectedRoute;
+  OOrgProjectsRoute: typeof OOrgProjectsRoute;
 }
 
 const OOrgRouteChildren: OOrgRouteChildren = {
   OOrgConnectedRoute: OOrgConnectedRoute,
+  OOrgProjectsRoute: OOrgProjectsRoute,
 };
 
 const OOrgRouteWithChildren = OOrgRoute._addFileChildren(OOrgRouteChildren);
