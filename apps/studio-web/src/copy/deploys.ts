@@ -295,6 +295,28 @@ export const UPGRADE_REVIEW_COPY = {
   refused: (e: string) => `Refused: ${e}`,
 } as const;
 
+/** Story 11.23: the Deploys page's Upgrades section. Applying an upgrade happens in the deploy plan, which Review opens. */
+export const DEPLOYS_UPGRADES_COPY = {
+  title: "Upgrades",
+  description: "Newer brick versions the next deploy to each environment would bring. They're applied when you deploy.",
+  loading: (env: string) => `Checking ${env} for upgrades`,
+  failed: (env: string) => `Couldn't check ${env} for upgrades.`,
+  retry: "Try again",
+  notDeployed: (env: string) => `Nothing is deployed to ${env} yet, so there's nothing to upgrade.`,
+  none: (env: string) => `Every brick in ${env} is on its latest version.`,
+  count: (n: number) => (n === 1 ? "1 upgrade" : `${n} upgrades`),
+  listLabel: (env: string) => `${env} upgrades`,
+  kind: { patch: "Patch", minor: "Minor", major: "Major" },
+  move: (from: string, to: string) => `${from} → ${to}`,
+  moveLabel: (from: string, to: string) => `From version ${from} to ${to}`,
+  needsAck: "Needs your acknowledgement before it deploys.",
+  notesLabel: (brick: string) => `${brick} release notes`,
+  notes: (version: string) => `What's new in ${version}`,
+  noNotes: (version: string) => `No release notes for ${version}.`,
+  downgrades: (bricks: string) => `Runs newer versions than Studio's catalog, which the next deploy won't move back: ${bricks}.`,
+  review: (env: string) => `Review ${env} upgrades`,
+} as const;
+
 /** Story 11.5: the rollback sheet (EXPERIENCE.md Deploys, rollback sheet). */
 export const ROLLBACK_SHEET_COPY = {
   title: (env: string) => `Roll back ${env}`,

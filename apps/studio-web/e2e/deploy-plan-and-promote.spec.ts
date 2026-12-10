@@ -220,6 +220,7 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
       await page.getByTestId("deploys-env-deploy-production").click();
       // Story 11.4: Production's plan is of the build Preview runs (what the promote ships)
       const productionPlan = (await (await productionPlanResponse).json()) as {
+        revision: number;
         promotedFromEnv?: string;
         worker: { nextBuildHash: string };
         d1: { destructiveWarnings: unknown[] };
@@ -240,7 +241,10 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
       await sheetDeploy.click();
       expect(((await promote).postDataJSON() as { confirmDestructive?: boolean }).confirmDestructive).toBeUndefined();
       await expect(sheet).toHaveAttribute("data-state", "deployed", { timeout: 60_000 });
-      await expect(page.getByTestId("deploy-plan-progress")).toContainText(/Production now runs revision r\d+, promoted from Preview's build/);
+      // The promote records the revision Preview's build was made from: the plan's (not the head's)
+      await expect(page.getByTestId("deploy-plan-progress")).toContainText(
+        `Production now runs revision r${productionPlan.revision}, promoted from Preview's build ${productionPlan.worker.nextBuildHash.slice(0, 12)}.`,
+      );
       await page.getByTestId("deploy-plan-cancel").click();
       await expect(sheet).toHaveCount(0);
     };
@@ -445,11 +449,13 @@ test.describe("Story 5.3: Pre-deploy Plan & Diff Modal, Destructive-Migration Gu
     await stubUpgradeReview(page);
     await signIn(page);
 
-    // ---- from the environment chip's menu (the old top bar's badge): story 11.4, the deploy plan sheet at its Upgrades
+    // ---- from the environment chip's menu (the old top bar's badge): story 11.23, Deploys' Upgrades, whose Review opens
+    // the deploy plan sheet at its Upgrades (story 11.4)
     await openEnvironmentMenu(page);
     const upgrades = page.getByTestId("env-menu-upgrades");
     await expect(upgrades).toContainText("Upgrade available (major)", { timeout: 15_000 });
     await upgrades.click();
+    await page.getByTestId("deploys-upgrades-review-preview").click();
     const modal = page.getByTestId("deploy-plan-sheet");
     await expect(modal).toBeVisible();
     await expect(page.getByTestId("upgrade-review-dialog")).toHaveCount(0);

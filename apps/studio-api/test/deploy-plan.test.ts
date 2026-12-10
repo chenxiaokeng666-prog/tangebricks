@@ -457,7 +457,7 @@ describe("Story 5.3 — Pre-deploy Plan & Diff, Destructive-Migration Guard, and
   });
   // Story 11.4: Production is reached by promoting what Preview runs. After an edit that isn't deployed to Preview yet,
   // Production's plan is still of Preview's deployed build (the one a promote ships), not of the head revision's.
-  it("story 11.4: plans Production with Preview's deployed build, which is what the promote ships", async () => {
+  it("story 11.4: plans Production with Preview's deployed build, which is what the promote ships and records", async () => {
     const projectId = "plan-production-is-preview-build";
     await seedProjectAndConnectCloudflare(projectId, "core-auth");
     const call = (path: string, body: Record<string, unknown>) =>
@@ -505,12 +505,61 @@ describe("Story 5.3 — Pre-deploy Plan & Diff, Destructive-Migration Guard, and
     expect(productionPlan.revision).toBe(preview.deployedRev);
     expect(productionPlan.reusedCachedBuild).toBe(true);
 
-    // The promote ships exactly that build.
+    // The promote ships exactly that build, and records and answers the revision it was made from (Preview's), not
+    // the head's.
     const promoted = await call("/environments/production/promote", {});
     expect(promoted.status).toBe(200);
-    const body = (await promoted.json()) as { ok: boolean; buildHash?: string; deployment: { buildHash: string } };
+    const body = (await promoted.json()) as { ok: boolean; revision: number; buildHash?: string; deployment: { buildHash: string } };
     expect(body.ok).toBe(true);
     expect(body.buildHash ?? body.deployment.buildHash).toBe(productionPlan.worker.nextBuildHash);
+    expect(body.revision).toBe(preview.deployedRev);
+
+    type Env = {
+      envName: string;
+      deployedRev?: number | null;
+      currentRev: number;
+      buildHash?: string | null;
+      driftReport: { blueprintDrift: { deployedRev: number; currentRev: number; hasCodeDrift: boolean } };
+      deployments: Array<{ deployId: string; revision: number; buildHash: string }>;
+    };
+    const environments = async () =>
+      (
+        (await (await callStudio(`/api/projects/${projectId}/environments`, { token: ownerSessionToken, headers: { "x-org-id": orgId } })).json()) as {
+          environments: Env[];
+        }
+      ).environments;
+    const productionAfter = (await environments()).find((e) => e.envName === "production")!;
+    expect(productionAfter.deployedRev).toBe(preview.deployedRev);
+    expect(productionAfter.deployments[0]!.revision).toBe(preview.deployedRev);
+    // Drift tells the truth: Production runs Preview's revision, behind the head (the edit isn't deployed anywhere).
+    expect(productionAfter.currentRev).toBeGreaterThan(preview.deployedRev!);
+    expect(productionAfter.driftReport.blueprintDrift.deployedRev).toBe(preview.deployedRev);
+    expect(productionAfter.driftReport.blueprintDrift.currentRev).toBe(productionAfter.currentRev);
+    expect(productionAfter.driftReport.blueprintDrift.hasCodeDrift).toBe(true);
+    const firstProductionDeploy = productionAfter.deployments[0]!;
+
+    // The edit goes to Preview, another edit stays on the head, and Production promotes again: it records the second
+    // Preview revision. A rollback from there targets the first promote's revision.
+    expect((await call("/environments/preview/deploy", {})).status).toBe(200);
+    const previewSecond = (await environments()).find((e) => e.envName === "preview")!;
+    expect(previewSecond.deployedRev).toBeGreaterThan(preview.deployedRev!);
+    const edit2 = await call("/ops", {
+      summary: "Describe the app",
+      ops: [{ opId: "op_11_4_meta", type: "set_metadata", metadata: { description: "a newer head" } }],
+    });
+    expect(edit2.status).toBe(200);
+    const promotedAgain = (await (await call("/environments/production/promote", {})).json()) as { ok: boolean; revision: number };
+    expect(promotedAgain.ok).toBe(true);
+    expect(promotedAgain.revision).toBe(previewSecond.deployedRev);
+    const productionSecond = (await environments()).find((e) => e.envName === "production")!;
+    expect(productionSecond.deployedRev).toBe(previewSecond.deployedRev);
+    expect(productionSecond.currentRev).toBeGreaterThan(previewSecond.deployedRev!);
+
+    const dry = await call("/environments/production/rollback", { targetDeploymentId: firstProductionDeploy.deployId, dryRun: true });
+    expect(dry.status).toBe(200);
+    const review = (await dry.json()) as { currentRevision: number; targetRevision: number };
+    expect(review.currentRevision).toBe(previewSecond.deployedRev);
+    expect(review.targetRevision).toBe(preview.deployedRev);
   });
   // Story 6.18: plan detection. core-auth's authProfile left unset (a new app): the plan reads the account's subscriptions
   // with the deploy token (the fake control plane plays Cloudflare) and suggests authProfile paid on Workers Paid. Shown

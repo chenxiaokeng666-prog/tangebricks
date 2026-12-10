@@ -219,17 +219,15 @@ describe("the environment chip's menu", () => {
     expect(handlers.onMoveToByoc).not.toHaveBeenCalled();
   });
 
-  it("story 11.4: a viewer's Upgrades line is disabled with the reason, and opens nothing", async () => {
+  it("story 11.23: the Upgrades line opens the Deploys list for any role (its Review asks for deploy there)", async () => {
     const handlers = chip({
       upgrade: { label: "Upgrade available (major)", title: "audit-trail 1.3.1 → 2.0.0 (major)", major: true, kind: "major" },
-      upgradesDisabledReason: "Viewers can't deploy. Ask an owner, admin or builder.",
     });
     const menu = await openEnvironmentMenu();
     const item = within(menu).getByTestId("env-menu-upgrades");
-    expect(item.getAttribute("aria-disabled")).toBe("true");
-    expect(item.textContent).toContain("Viewers can't deploy.");
+    expect(item.getAttribute("aria-disabled")).not.toBe("true");
     await userEvent.setup().click(item);
-    expect(handlers.onOpenUpgrades).not.toHaveBeenCalled();
+    expect(handlers.onOpenUpgrades).toHaveBeenCalledTimes(1);
   });
 });
 

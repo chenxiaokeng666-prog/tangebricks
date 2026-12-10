@@ -282,7 +282,7 @@ export const BRICK_UPGRADES_COPY = {
   notes: (version: string) => `What's new in ${version}`,
   noNotes: (version: string) => `No release notes for ${version}.`,
   major: "A major upgrade can change how the brick works. The deploy plan asks you to acknowledge it first.",
-  openDeploy: "Review in the deploy plan",
+  openDeploy: "See upgrades on Deploys",
   failed: (env: string) => `Couldn't check ${env} for upgrades.`,
   retry: "Try again",
 } as const;

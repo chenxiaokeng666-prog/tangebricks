@@ -16,12 +16,17 @@ export function openEnvironmentMenu(): Promise<HTMLElement> {
   return openMenu("env-chip");
 }
 
-/** Opens the environment chip's menu and picks its Upgrades line once it offers an upgrade (story 11.4: the deploy plan at its Upgrades). */
-export async function openUpgradeReviewFromMenu(): Promise<void> {
+/**
+ * Opens the environment chip's menu and picks its Upgrades line once it offers an upgrade (story 11.23: the Deploys
+ * page's Upgrades), then that environment's Review there (the deploy plan at its Upgrades).
+ */
+export async function openUpgradeReviewFromMenu(envName: "preview" | "production" = "preview"): Promise<void> {
   await openEnvironmentMenu();
   const item = await screen.findByTestId("env-menu-upgrades");
   await waitFor(() => expect(item.getAttribute("data-upgrade-kind")).toBeTruthy());
-  await userEvent.setup().click(item);
+  const user = userEvent.setup();
+  await user.click(item);
+  await user.click(await screen.findByTestId(`deploys-upgrades-review-${envName}`));
 }
 
 /**

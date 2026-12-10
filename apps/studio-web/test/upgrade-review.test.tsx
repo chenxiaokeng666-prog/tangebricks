@@ -164,7 +164,7 @@ describe("the upgrade review (story 6.3)", () => {
     expect(screen.queryByTestId("deploy-plan-review-upgrade-toggle")).toBeNull();
   });
 
-  it("the environment chip's Upgrades line opens the deploy plan at its Upgrades, the review shown and focused", async () => {
+  it("the environment chip's Upgrades line leads, through Deploys' Review, to the deploy plan at its Upgrades, the review shown and focused", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       if (/\/environments\/[a-z]+\/upgrades/.test(url)) return json(upgrades);
@@ -200,7 +200,7 @@ describe("the upgrade review (story 6.3)", () => {
     expect(screen.queryByTestId("upgrade-review-dialog")).toBeNull();
   });
 
-  it("the review from the chip's menu opens the environment it reviewed, and Escape returns focus to the chip", async () => {
+  it("Review opens the environment it reviews, and Escape returns focus to that Review", async () => {
     const production = { ...upgrades, envName: "production" };
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -227,15 +227,15 @@ describe("the upgrade review (story 6.3)", () => {
       return json({});
     });
     render(<StudioApp />);
-    await openUpgradeReviewFromMenu();
-    const badge = screen.getByTestId("env-chip");
+    await openUpgradeReviewFromMenu("production");
+    const opener = screen.getByTestId("deploys-upgrades-review-production");
     const sheet = await screen.findByTestId("deploy-plan-sheet");
     expect(sheet.getAttribute("data-env")).toBe("production");
     const review = await screen.findByTestId("deploy-plan-upgrade-review");
     await waitFor(() => expect(review.contains(document.activeElement)).toBe(true));
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("deploy-plan-sheet")).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(badge));
+    await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 
   it("once the plan has loaded, the review is the plan's own (the build it deploys); before, the next new revision's", async () => {

@@ -221,7 +221,7 @@ describe("the brick inspector's About, Upgrades and footer (story 10.5)", () => 
     expect(screen.queryByTestId("inspector-brick-settings")).toBeNull();
   });
 
-  it("Upgrades shows a major move with its notes as text in each environment, and a way to the deploy plan, never an apply action", async () => {
+  it("Upgrades shows a major move with its notes as text in each environment, and a link to Deploys' Upgrades, never an apply action", async () => {
     const { calls } = stubUpgrades({ preview: json(upgrades("preview")), production: json(NOT_DEPLOYED) });
     signIn("owner", "credit-wallet", "upgrades");
     const opened = vi.fn();
@@ -242,8 +242,16 @@ describe("the brick inspector's About, Upgrades and footer (story 10.5)", () => 
       expect.arrayContaining([expect.stringContaining("/environments/preview/upgrades"), expect.stringContaining("/environments/production/upgrades")]),
     );
     expect(calls.every((c) => c.signal instanceof AbortSignal)).toBe(true);
+    // Story 11.23: the Deploys page at its Upgrades (every environment's list, its Review into the deploy plan).
+    // Review fix 4: at its Upgrades, not just the page (the section is set before the page changes).
+    const pages: Array<[string, string]> = [];
+    const stop = useStudioStore.subscribe((st) => pages.push([st.activeNav, st.view.deploysSection]));
     fireEvent.click(screen.getByTestId("brick-upgrade-open-deploy-preview"));
-    expect((opened.mock.calls[0]![0] as CustomEvent).detail).toEqual({ project: "acme-saas", envName: "preview" });
+    stop();
+    await waitFor(() => expect(useStudioStore.getState().activeNav).toBe("deploys"));
+    expect(pages).toContainEqual(["deploys", "upgrades"]);
+    expect(await screen.findByTestId("view-deploys")).toBeTruthy();
+    expect(opened).not.toHaveBeenCalled();
     window.removeEventListener(OPEN_DEPLOY_EVENT, opened);
   });
 
