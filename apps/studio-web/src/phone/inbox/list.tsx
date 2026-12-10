@@ -1,5 +1,5 @@
 import { useSearch } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { useId, useMemo, useState } from "react";
 import { APPROVALS_FAILED } from "../../copy/approvals.ts";
 import { describeError } from "../../copy/errors.ts";
 import { PHONE_INBOX_COPY } from "../../copy/phone.ts";
@@ -13,6 +13,7 @@ import type { ListRowItem } from "../../ui/list-row.tsx";
 import { Loading, Skeleton } from "../../ui/skeleton.tsx";
 import { cn } from "../../ui/lib/utils.ts";
 import { Tag } from "../../ui/tag.tsx";
+import { PhonePushEntry, PhonePushPanel, useProjectOrgId } from "../push-panel.tsx";
 import { phoneEntries, usePhoneInbox } from "./use-phone-inbox.ts";
 
 // Story 12.4 (EXPERIENCE.md Responsive & Platform, the phone Inbox): `/p/$project/inbox` at phone width. To review and
@@ -36,10 +37,18 @@ export function PhoneInboxList({ project }: { project: string }) {
   const pending = useMemo(() => phoneEntries(inbox, "pending"), [inbox]);
   const done = useMemo(() => phoneEntries(inbox, "done"), [inbox]);
   const shown = show === "done" ? done : pending;
+  const orgId = useProjectOrgId(project);
+  const [pushOpen, setPushOpen] = useState(false);
+  const pushPanelId = useId();
 
   return (
     <div data-testid="phone-inbox" data-show={show} className="flex min-w-0 flex-col gap-4 px-4 py-4">
-      <h1 className="type-h2 text-text-primary">{PHONE_INBOX_COPY.title}</h1>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <h1 className="type-h2 text-text-primary">{PHONE_INBOX_COPY.title}</h1>
+        {/* Story 12.11: push for this phone, in context; it asks the browser only from the panel's Turn on button. */}
+        {orgId ? <PhonePushEntry open={pushOpen} controls={pushPanelId} onToggle={() => setPushOpen((open) => !open)} /> : null}
+      </div>
+      {orgId && pushOpen ? <PhonePushPanel id={pushPanelId} orgId={orgId} testId="phone-inbox-push" onClose={() => setPushOpen(false)} /> : null}
       {inbox.approvalsError ? (
         <div data-testid="phone-inbox-approvals-error">
           <Callout

@@ -1,7 +1,7 @@
-import { SignOutIcon, UserCircleIcon } from "@phosphor-icons/react";
+import { BellRingingIcon, SignOutIcon, UserCircleIcon } from "@phosphor-icons/react";
 import { useMatches, useRouter } from "@tanstack/react-router";
-import { useLayoutEffect, useMemo } from "react";
-import { PHONE_COPY } from "../copy/phone.ts";
+import { useId, useLayoutEffect, useMemo, useState } from "react";
+import { PHONE_COPY, PHONE_PUSH_COPY } from "../copy/phone.ts";
 import { useApprovalClock, useApprovals } from "../data/approvals.ts";
 import { useCan } from "../data/permissions.ts";
 import { useProposalList } from "../data/proposals.ts";
@@ -14,6 +14,7 @@ import { Menu } from "../ui/menu.tsx";
 import { Toaster } from "../ui/toast.tsx";
 import { useProjectLoad } from "../useProjectLoad.ts";
 import { OpenOnDesktop } from "./open-on-desktop.tsx";
+import { PhonePushPanel, useProjectOrgId } from "./push-panel.tsx";
 import { openOnDesktopCopy, phonePageFor, phoneTabOf } from "./routes.ts";
 import type { StudioRouteId } from "./routes.ts";
 import { PhoneTabBar } from "./tab-bar.tsx";
@@ -72,6 +73,11 @@ export function PhoneFrame({ project = null, org, notice, onChooseDesktop }: Pho
   const now = useApprovalClock(approvals);
   const signOut = useSignOut();
   const approveGate = useCan("approve_requests");
+  // Story 12.11: "Notify me on this phone" from the account menu opens the push panel under the header.
+  const projectOrgId = useProjectOrgId(project);
+  const pushOrgId = org ? org.id : projectOrgId;
+  const [pushOpen, setPushOpen] = useState(false);
+  const pushPanelId = useId();
 
   const Page = notice ? null : phonePageFor(routeId);
   const title = org ? org.name : known ? projectLabel(known) : (project ?? PHONE_COPY.noProject);
@@ -98,12 +104,19 @@ export function PhoneFrame({ project = null, org, notice, onChooseDesktop }: Pho
             }
             items={[
               { header: user.name, lines: [user.email], testId: "phone-account-header" },
+              ...(pushOrgId ? [{ label: PHONE_PUSH_COPY.entry, icon: BellRingingIcon, onSelect: () => setPushOpen(true), testId: "phone-account-push" }] : []),
               { separator: true, key: "before-sign-out" },
               { label: PHONE_COPY.signOut, icon: SignOutIcon, onSelect: signOut, testId: "phone-sign-out" },
             ]}
           />
         ) : null}
       </header>
+
+      {pushOpen && pushOrgId ? (
+        <div className="shrink-0 border-b border-border-1 px-4 py-3">
+          <PhonePushPanel id={pushPanelId} orgId={pushOrgId} testId="phone-account-push-panel" onClose={() => setPushOpen(false)} />
+        </div>
+      ) : null}
 
       <main data-testid="phone-page" className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
         {Page && project ? <Page project={project} /> : <OpenOnDesktop page={fallback.page} title={fallback.title} body={fallback.body} />}
