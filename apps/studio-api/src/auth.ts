@@ -4,6 +4,7 @@ import { bearer } from "better-auth/plugins/bearer";
 import { Hono } from "hono";
 import { z } from "zod";
 import { sha256Hex } from "@tangebricks/assembler";
+import { boundProjectRefusal } from "@tangebricks/mcp-server";
 import { PROJECT_SLUG_PATTERN, createEmptyBlueprint, semanticHash } from "@tangebricks/blueprint";
 import { hardenedBetterAuthOptions, hashedSessionDatabase, isPlatformOperator, rateLimit } from "@tangebricks/sdk";
 import type { D1Like, RateLimitRule } from "@tangebricks/sdk";
@@ -721,7 +722,8 @@ export async function authorizeProjectAccess(
         role: null,
         error: {
           code: "FORBIDDEN_PROJECT",
-          message: "Access denied: this MCP token is bound to a different project",
+          // Story 4.15: names the token's own project only, never anything about the one asked for.
+          message: `Access denied: ${boundProjectRefusal(caller.projectId)}`,
         },
       };
     }
