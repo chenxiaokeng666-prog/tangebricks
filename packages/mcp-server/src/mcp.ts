@@ -6,7 +6,18 @@ import { isMcpScope, requiredScopeForTool, scopesAllow } from "./auth.ts";
 import type { McpTokenVerifier, McpVerifiedToken } from "./auth.ts";
 import { ProjectOutOfScopeError, createInMemoryBlueprintClient, pinBlueprintClient, resolveBlueprintClient, withinRateLimit } from "./store.ts";
 import type { BlueprintAuthor, BlueprintClient, BlueprintDoNamespaceLike } from "./store.ts";
-import { ALL_TOOLS, LEGACY_TOOLS, TOOLS, checkArguments, revertToRevisionTool, toolDescriptions, type StudioRequestFn, type Tool } from "./tools.ts";
+import {
+  ALL_TOOLS,
+  LEGACY_TOOLS,
+  TOOLS,
+  checkArguments,
+  revertToRevisionTool,
+  toolDescriptions,
+  type StandaloneRunSources,
+  type StudioRequestFn,
+  type Tool,
+} from "./tools.ts";
+import { boundProjectInstructions, boundProjectRefusal, withBoundProject } from "./project-binding.ts";
 
 // A stateless MCP server over HTTP, written against the 2025-11-25 revision of the protocol (Streamable HTTP, JSON
 // responses only). "Stateless" means the Worker keeps nothing between calls: it assigns no session id (the revision
@@ -63,6 +74,8 @@ export interface McpOptions {
   standaloneWorkspaceId?: string;
   /** Optional custom tool registry (used for negative tamper testing of token budgets). */
   tools?: ReadonlyArray<Tool>;
+  /** Fixed run ids and clock for standalone test_workflow: the token budget harness only (ToolContext.runSources). */
+  runSources?: StandaloneRunSources;
 }
 
 type Id = string | number;
@@ -177,13 +190,13 @@ export function createMcpApp(options: McpOptions): Hono<McpEnv> {
               protocolVersion: PROTOCOL_VERSION,
               capabilities: { tools: { listChanged: false } },
               serverInfo: SERVER_INFO,
-              instructions: SERVER_INSTRUCTIONS,
+              instructions: `${SERVER_INSTRUCTIONS} ${boundProjectInstructions(caller.projectId)}`,
             }),
           );
         case "ping":
           return json(c, 200, rpcResult(id, {}));
         case "tools/list":
-          return json(c, 200, rpcResult(id, { tools: toolDescriptions(options.tools ?? TOOLS) }));
+          return json(c, 200, rpcResult(id, { tools: withBoundProject(toolDescriptions(options.tools ?? TOOLS), caller.projectId) }));
         case "tools/call": {
           const name = params.name;
           let rawArgs =
@@ -205,7 +218,7 @@ export function createMcpApp(options: McpOptions): Hono<McpEnv> {
           // allow, is refused before any work.
           if (rawArgs !== undefined && !("project" in rawArgs)) rawArgs = { ...rawArgs, project: caller.projectId };
           const targetProject = rawArgs !== undefined && typeof rawArgs.project === "string" ? rawArgs.project : caller.projectId;
-          if (targetProject !== caller.projectId) return json(c, 403, rpcError(id, ERR.invalidRequest, "this token is bound to a different project"));
+          if (targetProject !== caller.projectId) return json(c, 403, rpcError(id, ERR.invalidRequest, boundProjectRefusal(caller.projectId)));
           const requiredScope = requiredScopeForTool(tool.name, tool.readOnly);
           if (!scopesAllow(caller.scopes, requiredScope))
             return json(c, 403, rpcError(id, ERR.invalidRequest, `this token lacks the "${requiredScope}" scope for ${tool.name}`));
@@ -260,6 +273,7 @@ export function createMcpApp(options: McpOptions): Hono<McpEnv> {
               baseUrl,
               projectId: caller.projectId,
               ...(options.standaloneWorkspaceId ? { workspaceId: options.standaloneWorkspaceId } : {}),
+              ...(options.runSources ? { runSources: options.runSources } : {}),
             },
             checked.value,
           );
