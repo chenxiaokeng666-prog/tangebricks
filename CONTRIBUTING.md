@@ -12,6 +12,8 @@ need no checkout: see the [quick start](docs/quick-start.md).
   [`good first issue`](https://github.com/tangebricks/tangebricks/labels/good%20first%20issue) are small, checked gaps,
   each with the files to look at and what "done" means. Say in the issue that you are taking it.
 - **Vulnerabilities** never go in a public issue, pull request or discussion: see [Security issues](#security-issues).
+- **Conduct**: everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). Report problems to
+  [conduct@tangebricks.com](mailto:conduct@tangebricks.com).
 
 ### Set up
 
