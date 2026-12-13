@@ -55,14 +55,16 @@ jobs:
           done <<< "$files"
           echo "changed files:"; echo "$files"
           echo "code=$code" >> "$GITHUB_OUTPUT"
-  # The gate is split into eight parallel jobs. The first five together run every check the old single
+  # The gate is split into eight parallel jobs, plus e2e-report after e2e. The first five (with e2e-report) run every check the old single
   # sequential `cp0` job ran (ci:cp4 -> cp0..cp3, then cp5..cp10 and mcp:budget), each exactly once; eject, registry and
   # create are new:
   #   vitest (3 shards) - the full `vitest run` (workers, dom and node projects). It covers every
   #                       `vitest run <subset>` in ci:cp1..cp10 and the @tangebricks/studio-web unit tests.
-  #   e2e               - `pnpm ci:e2e`: the full Playwright suite (covers studio:a11y, the Studio tells check
-  #                       e2e/tells.spec.ts, the cp5..cp7 test:e2e subsets and sandbox-to-byoc), then
-  #                       studio:scorecard, which reads its JSON report.
+  #   e2e (4 shards)    - the full Playwright suite of `pnpm ci:e2e` (covers studio:a11y, the Studio tells check
+  #                       e2e/tells.spec.ts, the cp5..cp7 test:e2e subsets and sandbox-to-byoc), split with --shard
+  #                       (issue #266); each shard starts its own local Studio in global setup and runs one worker.
+  #   e2e-report        - merges the shards' blob reports into test-results/playwright-report.json, then runs
+  #                       studio:scorecard once on the merged report.
   #   gates             - `pnpm lint` (oxlint correctness), `pnpm lint:types` (type-aware oxlint on the money, auth
   #                       and deploy paths), `pnpm format:check` (Prettier), `pnpm lint:deps` (import boundaries,
   #                       dependency-cruiser), `pnpm lint:unused` (unused files, exports and dependencies,
@@ -137,9 +139,15 @@ jobs:
   e2e:
     needs: scope
     if: needs.scope.outputs.code == 'true'
+    name: e2e (shard ${{ matrix.shard }}/4)
     # Pinned: on the ubuntu-latest (26.04) runner image from 2026-12-07, Playwright's --with-deps install fails
     # (fonts-freefont-ttf and other font packages have no install candidate).
     runs-on: ubuntu-24.04
+    strategy:
+      # Every shard runs to the end even if another fails; any failed shard fails the job.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -163,8 +171,59 @@ jobs:
       - name: Install Playwright Chromium and WebKit
         run: pnpm exec playwright install --with-deps chromium webkit
 
-      - name: Run full Playwright suite, then the parity scorecard
-        run: pnpm ci:e2e
+      # The same files `pnpm ci:e2e` runs, one quarter per shard. The blob report (blob-report/report-N.zip) is what
+      # e2e-report merges; list keeps the log readable.
+      - name: Run Playwright shard ${{ matrix.shard }}/4
+        run: pnpm playwright test apps/studio-web/e2e --shard=${{ matrix.shard }}/4 --reporter=list,blob
+
+      - name: Upload the shard's blob report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-blob-report-${{ matrix.shard }}
+          path: blob-report
+          retention-days: 3
+          if-no-files-found: error
+
+  # The second half of `pnpm ci:e2e`: the parity scorecard needs every shard's results in one JSON report.
+  e2e-report:
+    needs: [scope, e2e]
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm 10.18.0
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10.18.0
+
+      - name: Setup Node.js >= 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: "pnpm"
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Download the shards' blob reports
+        uses: actions/download-artifact@v8
+        with:
+          pattern: e2e-blob-report-*
+          path: all-blob-reports
+          merge-multiple: true
+
+      - name: Merge them into test-results/playwright-report.json
+        run: |
+          ls all-blob-reports
+          [ "$(ls all-blob-reports/*.zip | wc -l)" = "4" ] || { echo "expected 4 shard blob reports"; exit 1; }
+          PLAYWRIGHT_JSON_OUTPUT_FILE=test-results/playwright-report.json pnpm playwright merge-reports --reporter=json all-blob-reports
+          node -e 'const s=require("./test-results/playwright-report.json").stats; console.log(JSON.stringify(s)); if (s.unexpected) process.exit(1)'
+
+      - name: Run the parity scorecard on the merged report
+        run: pnpm studio:scorecard
 
   gates:
     needs: scope
@@ -381,10 +440,10 @@ jobs:
       - name: npm create @tangebricks from a local registry outside the repo, install, typecheck, build, npm run dev /readyz
         run: pnpm create:check
 
-  # The required check. Fails closed: passes only when every parallel job ended in success.
+  # The required check. Fails closed: passes only when every gate job ended in success.
   # A matrix job's result is success only when all of its shards succeeded.
   cp0:
-    needs: [scope, vitest, e2e, gates, proof, coverage, eject, registry, create]
+    needs: [scope, vitest, e2e, e2e-report, gates, proof, coverage, eject, registry, create]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -392,7 +451,7 @@ jobs:
         run: |
           [ "${{ needs.scope.result }}" = "success" ] || { echo "the prose-only check ended: ${{ needs.scope.result }}"; exit 1; }
           if [ "${{ needs.scope.outputs.code }}" = "false" ]; then echo "prose-only pull request: the gate jobs were skipped"; exit 0; fi
-          for r in "${{ needs.vitest.result }}" "${{ needs.e2e.result }}" "${{ needs.gates.result }}" "${{ needs.proof.result }}" "${{ needs.coverage.result }}" "${{ needs.eject.result }}" "${{ needs.registry.result }}" "${{ needs.create.result }}"; do
+          for r in "${{ needs.vitest.result }}" "${{ needs.e2e.result }}" "${{ needs.e2e-report.result }}" "${{ needs.gates.result }}" "${{ needs.proof.result }}" "${{ needs.coverage.result }}" "${{ needs.eject.result }}" "${{ needs.registry.result }}" "${{ needs.create.result }}"; do
             [ "$r" = "success" ] || { echo "a required job ended: $r"; exit 1; }
           done
           echo "all parallel jobs succeeded"
