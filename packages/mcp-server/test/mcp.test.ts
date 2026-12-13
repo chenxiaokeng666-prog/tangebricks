@@ -112,6 +112,8 @@ describe("the protocol", () => {
       },
     });
     expect(reply.body.result.instructions).toMatch(/enable_brick/);
+    // Story 4.15: the build guidance stays, and the token's one project ("p", this call's default token) is named.
+    expect(reply.body.result.instructions).toMatch(/bound to the project "p"\./);
     // stateless: no session is assigned
     expect(reply.headers.get("mcp-session-id")).toBeNull();
   });
@@ -186,7 +188,14 @@ describe("the protocol", () => {
       "deploy_plan",
     ]);
     expect(tools.filter((t) => t.annotations?.destructiveHint).map((t) => t.name)).toEqual(["apply_ops", "deploy_apply"]);
-    expect(tools.find((t) => t.name === "apply_ops")!.inputSchema.required).toEqual(["project", "ops"]);
+    // Story 4.15: every caller here holds a token bound to one project, so `project` is advertised as optional.
+    expect(tools.find((t) => t.name === "apply_ops")!.inputSchema.required).toEqual(["ops"]);
+    for (const tool of tools.filter((t) => t.inputSchema.properties && "project" in (t.inputSchema.properties as object))) {
+      expect((tool.inputSchema.required as string[] | undefined) ?? [], tool.name).not.toContain("project");
+      expect((tool.inputSchema.properties as Record<string, { description?: string }>).project!.description, tool.name).toBe(
+        'Optional: defaults to this connection\'s project ("p").',
+      );
+    }
     expect(tools.find((t) => t.name === "deploy_apply")!.inputSchema.additionalProperties).not.toBe(true);
   });
 
@@ -363,7 +372,9 @@ describe("a token bound to one project (story 0.15, STANDALONE_VERIFIER)", () =>
     ] as const) {
       const reply = await callTool(tool, args, { token: TOKEN });
       expect(reply.status, tool).toBe(403);
-      expect(reply.body.error.message).toMatch(/different project/);
+      // Story 4.15: the refusal names the token's own project, and nothing about the one asked for.
+      expect(reply.body.error.message).toMatch(/bound to the project "p1"/);
+      expect(reply.text).not.toContain("p2");
     }
     expect(await count("mcp_projects", "p2")).toBe(0);
     expect(await stored("p2")).toBeNull();

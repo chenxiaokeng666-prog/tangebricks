@@ -42,11 +42,16 @@ live checks ([live-deploy.md](live-deploy.md), [benchmark.md](benchmark.md#what-
 | `deploy` | `deploy_apply`, which still waits for the owner's approval |
 | `connect` | `request_connection`: asking the owner, through a consent link, for a secret |
 
-Only a signed-in organization owner or admin can issue one, with `POST /api/orgs/<org id>/mcp-tokens` and a body such as
-`{"projectId": "<project>", "scopes": ["read", "edit", "deploy"], "clientName": "claude-code"}`. Without `scopes`, the
-token gets `read` and `edit`, or only `read` for a viewer. The answer holds the token (`px_mcp_...`) once. An MCP token cannot
-issue another token. Studio's web pages have no button for this yet: call the route with your signed-in session. Revoke a
-token with `DELETE /api/orgs/<org id>/mcp-tokens/<token id>`.
+Only a signed-in organization owner or admin can issue one. In Studio, open the project's Agents page and choose
+**Connect an agent**: name the agent, choose its scopes, and copy the token, a ready `claude mcp add` command or a JSON
+config. The token is shown once. Without the page, call `POST /api/orgs/<org id>/mcp-tokens` with your signed-in session
+and a body such as `{"projectId": "<project>", "scopes": ["read", "edit", "deploy"], "clientName": "claude-code"}`.
+Without `scopes`, the token gets `read` and `edit`, or only `read` for a viewer. The answer holds the token (`px_mcp_...`)
+once. An MCP token cannot issue another token. Revoke a token with `DELETE /api/orgs/<org id>/mcp-tokens/<token id>`.
+
+**The project.** The agent does not have to name its project. When it connects, the server's `instructions` name the
+project the token is bound to, every tool's `project` argument is optional and defaults to that project, and a call
+naming any other project is refused with a message that names the token's own project.
 
 ## Claude Code
 

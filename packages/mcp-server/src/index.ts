@@ -53,3 +53,4 @@ export {
   toolDescriptions,
 } from "./tools.ts";
 export type { ApplyRisk, OpSafetyMetadata, StudioRequestFn, Tool, ToolAnnotations, ToolContext } from "./tools.ts";
+export { boundProjectInstructions, boundProjectRefusal, withBoundProject } from "./project-binding.ts";

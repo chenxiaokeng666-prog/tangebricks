@@ -62,8 +62,6 @@ import {
 import type { ProposalActor, ProposalRecord, ProposalSelectionEvaluation, ProposalStatus } from "@tangebricks/blueprint";
 import {
   ALL_TOOLS,
-  PROTOCOL_VERSION,
-  SERVER_INFO,
   ProjectOutOfScopeError,
   checkArguments,
   createDurableObjectBlueprintClient,
@@ -71,8 +69,8 @@ import {
   proposalRequiredError,
   revertToRevisionTool,
   summarizeSemanticDiff,
-  toolDescriptions,
 } from "@tangebricks/mcp-server";
+import { studioMcpInitializeResult, studioMcpToolList } from "./mcp/connection.ts";
 import {
   computePlanFingerprint,
   decideApprovalRequest,
@@ -1711,11 +1709,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       return Response.json({
         jsonrpc: "2.0",
         id,
-        result: {
-          protocolVersion: PROTOCOL_VERSION,
-          capabilities: { tools: { listChanged: false } },
-          serverInfo: SERVER_INFO,
-        },
+        result: studioMcpInitializeResult(resolved.caller),
       });
     }
 
@@ -1727,7 +1721,7 @@ export function createStudioApiApp(appOptions: StudioApiAppOptions = {}) {
       return Response.json({
         jsonrpc: "2.0",
         id,
-        result: { tools: toolDescriptions() },
+        result: { tools: studioMcpToolList(resolved.caller) },
       });
     }
 
